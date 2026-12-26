@@ -2,7 +2,7 @@
 // Use served stations for routing. A draw_map may also include express pass-through
 // stations, which provide geometry but must not become boarding/transfer points.
 var trip_trace = {
-    open: false, route: null, parts: [], marker: null, endpoints: [],
+    open: false, follow: true, route: null, parts: [], marker: null, endpoints: [],
     frame: null, elapsed: 0, duration: 0, previousTime: null, refreshTimer: null
 };
 
@@ -255,6 +255,37 @@ function trip_trace_endpoint(id, label) {
     }).addTo(map);
 }
 
+// Center in the usable map area, not underneath the trip planner or the
+// game sidebar. In fullscreen the game sidebar is outside the map.
+function trip_trace_camera_target() {
+    var size = map.getSize();
+    var control = document.getElementById('trip-trace-control');
+    var left = control.offsetLeft + document.getElementById('trip-trace-panel').offsetWidth;
+    var right = size.x - ((map.isFullscreen && map.isFullscreen()) ? 0 : document.getElementById('options').offsetWidth);
+    var x = right - left >= 24 ? (left + right) / 2 : size.x / 2;
+    return L.point(x, size.y / 2);
+}
+
+function trip_trace_follow_marker() {
+    if (!trip_trace.open || !trip_trace.follow || !trip_trace.marker) return;
+    // Avoid interrupting Leaflet's zoom transition or a touch pinch.
+    if (map._animatingZoom || (map.touchZoom && map.touchZoom._zooming)) return;
+    var offset = map.latLngToContainerPoint(trip_trace.marker.getLatLng())
+        .subtract(trip_trace_camera_target()).round();
+    // Follow on the same animation frame as the marker. A second animated
+    // pan would lag behind the dot and repeatedly restart its easing.
+    if (offset.x || offset.y) map.panBy(offset, {animate: false, noMoveStart: true});
+}
+
+function trip_trace_set_follow(enabled) {
+    trip_trace.follow = enabled;
+    $('#trip-trace-follow').prop('checked', enabled);
+    if (enabled && trip_trace.marker) {
+        map.stop();
+        trip_trace_follow_marker();
+    }
+}
+
 function trip_trace_set_progress(fraction) {
     var parts = trip_trace.parts, position = Math.max(0, Math.min(1, fraction));
     var distance = position * trip_trace.totalLength;
@@ -266,6 +297,7 @@ function trip_trace_set_progress(fraction) {
     }
     trip_trace.marker.setLatLng(trip_trace_position(part, Math.min(1, distance / part.animationLength)));
     $('#trip-trace-progress').val(Math.round(position * 100));
+    trip_trace_follow_marker();
 }
 
 function trip_trace_tick(time) {
@@ -348,7 +380,9 @@ function trip_trace_run() {
     trip_trace.totalLength = trip_trace.parts.reduce(function (sum, part) { return sum + part.animationLength; }, 0);
     // A compressed preview, not an estimate of actual travel time.
     trip_trace.duration = Math.max(5000, Math.min(45000, trip_trace.totalLength / 0.8));
-    trip_trace_fit(route);
+    // Follow mode retains the chosen zoom; overview mode fits the entire trip.
+    if (!trip_trace.follow) trip_trace_fit(route);
+    else map.stop();
     trip_trace.endpoints = [trip_trace_endpoint(Number(from), 'A'), trip_trace_endpoint(Number(to), 'B')];
     trip_trace.marker = L.marker(trip_trace_station(Number(from)).marker.getLatLng(), {
         icon: L.divIcon({className: 'trip-trace-dot', iconSize: [14, 14], iconAnchor: [7, 7]}),
@@ -377,6 +411,12 @@ function initialize_trip_trace() {
     $('#trip-trace-run').on('click', trip_trace_run);
     $('#trip-trace-play').on('click', trip_trace_toggle_play);
     $('#trip-trace-replay').on('click', trip_trace_replay);
+    $('#trip-trace-follow').on('change', function () { trip_trace_set_follow(this.checked); });
+    // A manual map drag releases the camera without interrupting playback.
+    map.on('dragstart', function () {
+        if (trip_trace.open && trip_trace.marker && trip_trace.follow) trip_trace_set_follow(false);
+    });
+    map.on('resize fullscreenchange', trip_trace_follow_marker);
     $('#trip-trace-from, #trip-trace-to').on('change', function () {
         trip_trace_clear_result();
         trip_trace_status('Select Trace route when both stations are chosen.');

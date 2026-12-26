@@ -14,6 +14,8 @@ function set_game_controls_enabled(enabled) {
     $('#game-start-scratch, .game-start-button:not(.game-start-greyed), #game-load')
         .attr('aria-disabled', String(!enabled));
     $('#metro-preset, #fileElem').prop('disabled', !enabled);
+    $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
+    if (!enabled && trip_trace_is_open()) trip_trace_close();
 }
 
 function can_start_game() {
@@ -86,6 +88,7 @@ function initialize_game_state() {
 
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
+    trip_trace_close();
     station_layer.clearLayers();
     curve_layer.clearLayers();
     station_layer.bringToFront();
@@ -226,6 +229,7 @@ var CUSTOM_CITY_NAME = "";
 
 $(function() {
 
+    initialize_trip_trace();
     initialize_startup_assets();
     calculate_total_ridership();
 
@@ -247,6 +251,7 @@ $(function() {
             var station_id = sn.attr('id').replace('station-', '');
             var station = N_stations[station_id];
             station.name = newText;
+            trip_trace_network_changed();
             station.generate_popup();
             generate_route_diagram(N_active_line);
         });
@@ -348,6 +353,7 @@ $(function() {
     $("#game-start-scratch").click(function() {
         if (!can_start_game()) return;
         N_game_started = true;
+        $("#trip-trace-toggle").prop("disabled", false);
         $("#starter").hide();
     });
 
@@ -361,6 +367,7 @@ $(function() {
         var coords = this.value.split(',').map(Number);
         map.setView(coords, 13);
         N_game_started = true;
+        $("#trip-trace-toggle").prop("disabled", false);
         $("#starter").hide();
     });
 });

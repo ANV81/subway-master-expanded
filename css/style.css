@@ -638,3 +638,85 @@ div.game-start-greyed {
     #game-start { grid-template-columns: 1fr; }
     #game-header { font-size: 2em; }
 }
+
+/* Trip planner: a small independent map control; the existing build panel stays intact. */
+#trip-trace-control {
+    position: absolute;
+    top: 10px;
+    left: 58px;
+    z-index: 1000;
+    width: min(310px, calc(70vw - 70px));
+    font: 13px 'Montserrat', sans-serif;
+    color: #17212b;
+}
+#trip-trace-control button {
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 7px 10px;
+    border: 1px solid #aab4bd;
+    border-radius: 4px;
+    color: #17212b;
+    background: #fff;
+}
+#trip-trace-control button:disabled { opacity: .5; cursor: not-allowed; }
+#trip-trace-control button:focus-visible, #trip-trace-control select:focus-visible {
+    outline: 2px solid #1676ba;
+    outline-offset: 2px;
+}
+#trip-trace-toggle { box-shadow: 0 1px 4px #0003; }
+#trip-trace-toggle[aria-expanded="true"], #trip-trace-run:not(:disabled) {
+    color: white;
+    background: #185d86;
+    border-color: #185d86;
+}
+#trip-trace-panel {
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #c6cdd2;
+    border-radius: 5px;
+    box-shadow: 0 2px 9px #0003;
+    max-height: calc(100vh - 60px);
+    overflow: auto;
+}
+#trip-trace-panel[hidden] { display: none; }
+.trip-trace-heading { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+#trip-trace-close { padding: 1px 8px !important; font-size: 20px !important; }
+#trip-trace-panel label { display: block; font-weight: 600; margin: 9px 0 4px; }
+#trip-trace-panel select {
+    width: 100%;
+    padding: 7px 4px;
+    border: 1px solid #b7c0c7;
+    border-radius: 4px;
+    font: inherit;
+    background: #fff;
+}
+.trip-trace-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+#trip-trace-status { margin: 10px 0 6px; min-height: 1.3em; }
+#trip-trace-progress { width: 100%; accent-color: #185d86; }
+#trip-trace-summary { margin: 10px 0 0; padding-left: 20px; }
+#trip-trace-summary:empty { display: none; }
+#trip-trace-summary li { margin-bottom: 7px; overflow-wrap: anywhere; }
+#trip-trace-summary span { display: block; margin-top: 2px; }
+.trip-trace-note { margin: 11px 0 0; font-size: 11px; color: #536372; }
+.trip-trace-dot {
+    box-sizing: border-box;
+    border: 3px solid #fff;
+    background: #02a6e4;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px #17212b, 0 1px 5px #000b;
+    pointer-events: none !important;
+}
+.trip-trace-endpoint {
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    background: #17212b;
+    color: #fff;
+    font: bold 11px/14px sans-serif;
+    text-align: center;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #17212b;
+    pointer-events: none !important;
+}

@@ -29,6 +29,21 @@ Use **Show Additional Lines** to access created lines and connectors. Use **Save
 to keep a JSON copy before deleting a line or changing maps. Existing saved
 station and line IDs are kept stable.
 
+## Trace a trip
+After opening a map or building a connected network, select **Trace trip** at
+the upper left of the map. Choose an origin and destination from the station
+lists, or click two existing stations directly on the map. Select **Trace route**
+to view an itinerary and follow the blue dot along the actual drawn tracks and
+explicit transfer paths. Pause, resume, replay, or clear the trace; close the
+panel to resume building. A route is calculated from the current network,
+including custom lines and connectors. Express trains cannot board at skipped
+stations. Unconnected stations show a clear no-route message.
+
+The route balances distance against a transfer/walking penalty. It is a
+compressed animation, not real-time train movement or a timetable-based ETA.
+Trips do not modify saved games, ridership or ratings. Network changes clear the
+current trace. With reduced-motion enabled, select Play to start the animation.
+
 ## Validate and test
 
 From the repository root:

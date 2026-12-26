@@ -1,0 +1,390 @@
+// Trip traces are a temporary view of the current game, never part of a save.
+// Use served stations for routing. A draw_map may also include express pass-through
+// stations, which provide geometry but must not become boarding/transfer points.
+var trip_trace = {
+    open: false, route: null, parts: [], marker: null, endpoints: [],
+    frame: null, elapsed: 0, duration: 0, previousTime: null, refreshTimer: null
+};
+
+function trip_trace_station(id) {
+    var station = N_stations[id];
+    return station && station.active ? station : null;
+}
+
+function trip_trace_distance(from, to) {
+    return trip_trace_station(from).marker.getLatLng().distanceTo(
+        trip_trace_station(to).marker.getLatLng());
+}
+
+function trip_trace_reverse_parts(parts) {
+    return parts.slice().reverse().map(function (part) {
+        return {track: part.track, from: part.to, to: part.from, reverse: !part.reverse, length: part.length};
+    });
+}
+
+function trip_trace_graph() {
+    var graph = new Map();
+    function add(edge) {
+        if (!graph.has(edge.from)) graph.set(edge.from, []);
+        graph.get(edge.from).push(edge);
+    }
+    function connect(from, to, line, parts) {
+        if (!parts.length || from === to) return;
+        var distance = parts.reduce(function (sum, part) { return sum + part.length; }, 0);
+        add({from: from, to: to, line: line, parts: parts, distance: distance});
+        add({from: to, to: from, line: line, parts: trip_trace_reverse_parts(parts), distance: distance});
+    }
+    N_lines.forEach(function (line) {
+        if (!line || line.name === 'N/A') return;
+        var previous = -1;
+        line.stations.forEach(function (id) {
+            if (!trip_trace_station(id)) { previous = -1; return; }
+            var index = line.draw_map.indexOf(id, previous + 1);
+            if (index === -1) { previous = -1; return; }
+            if (previous !== -1) {
+                var parts = [];
+                for (var i = previous; i < index; i++) {
+                    var from = line.draw_map[i], to = line.draw_map[i + 1], track = line.tracks[i];
+                    if (!track || !trip_trace_station(from) || !trip_trace_station(to)) { parts = []; break; }
+                    parts.push({track: track, from: from, to: to, reverse: false, length: trip_trace_distance(from, to)});
+                }
+                connect(line.draw_map[previous], id, line, parts);
+            }
+            previous = index;
+        });
+    });
+    N_transfers.forEach(function (transfer) {
+        var from = Number(transfer.origin), to = Number(transfer.end);
+        if (!trip_trace_station(from) || !trip_trace_station(to) || !transfer.track) return;
+        connect(from, to, null, [{track: transfer.track, from: from, to: to, reverse: false,
+            length: trip_trace_distance(from, to)}]);
+    });
+    return graph;
+}
+
+// Dijkstra over (station, last line), so changing lines has a cost only when
+// necessary. Cost is distance with a transfer/walking penalty, not a live ETA.
+function find_trip_trace_route(origin, destination) {
+    if (!trip_trace_station(origin) || !trip_trace_station(destination) || origin === destination) return null;
+    var graph = trip_trace_graph();
+    var initial = {station: origin, line: null, cost: 0, previous: null, edge: null};
+    var queue = [initial], best = new Map();
+    function key(station, line) { return station + ':' + (line ? line.id : 'walk'); }
+    best.set(key(origin, null), 0);
+    while (queue.length) {
+        var min = 0;
+        for (var i = 1; i < queue.length; i++) if (queue[i].cost < queue[min].cost) min = i;
+        var current = queue.splice(min, 1)[0];
+        if (current.cost !== best.get(key(current.station, current.line))) continue;
+        if (current.station === destination) {
+            var edges = [];
+            while (current.edge) { edges.push(current.edge); current = current.previous; }
+            return edges.reverse();
+        }
+        (graph.get(current.station) || []).forEach(function (edge) {
+            var cost = current.cost + Math.max(1, edge.distance);
+            if (!edge.line) cost += edge.distance * 3 + 750;
+            else if (current.line && current.line !== edge.line) cost += 750;
+            var nextKey = key(edge.to, edge.line);
+            if (best.has(nextKey) && best.get(nextKey) <= cost) return;
+            best.set(nextKey, cost);
+            queue.push({station: edge.to, line: edge.line, cost: cost, previous: current, edge: edge});
+        });
+    }
+    return null;
+}
+
+// Interpolate in the Leaflet layer's pixel space, where the existing Curve plugin
+// renders the cubic including its multi-line offset. Read the current projection
+// every frame so panning and zooming do not detach the dot from the track.
+function trip_trace_position(part, fraction) {
+    var t = part.reverse ? 1 - fraction : fraction;
+    var track = part.track, p = track._points;
+    if (p && p.length === 6 && p[0] === 'M' && p[2] === 'C') {
+        var a = 1 - t;
+        var point = L.point(
+            a*a*a*p[1].x + 3*a*a*t*p[3].x + 3*a*t*t*p[4].x + t*t*t*p[5].x,
+            a*a*a*p[1].y + 3*a*a*t*p[3].y + 3*a*t*t*p[4].y + t*t*t*p[5].y
+        );
+        return map.layerPointToLatLng(point);
+    }
+    // Straight tracks and explicitly drawn pedestrian transfers.
+    var from = trip_trace_station(part.from).marker.getLatLng();
+    var to = trip_trace_station(part.to).marker.getLatLng();
+    var start = map.latLngToLayerPoint(from), end = map.latLngToLayerPoint(to);
+    return map.layerPointToLatLng(L.point(
+        start.x + (end.x - start.x) * fraction,
+        start.y + (end.y - start.y) * fraction
+    ));
+}
+
+function trip_trace_is_open() { return trip_trace.open; }
+
+function trip_trace_cancel_frame() {
+    if (trip_trace.frame !== null) window.cancelAnimationFrame(trip_trace.frame);
+    trip_trace.frame = null;
+    trip_trace.previousTime = null;
+}
+
+function trip_trace_clear_result() {
+    trip_trace_cancel_frame();
+    trip_trace.endpoints.forEach(function (marker) { map.removeLayer(marker); });
+    trip_trace.endpoints = [];
+    if (trip_trace.marker) map.removeLayer(trip_trace.marker);
+    trip_trace.marker = null;
+    trip_trace.route = null;
+    trip_trace.parts = [];
+    trip_trace.elapsed = 0;
+    $('#trip-trace-summary').empty();
+    $('#trip-trace-play, #trip-trace-replay').prop('disabled', true);
+    $('#trip-trace-play').text('Pause');
+    $('#trip-trace-progress').val(0);
+}
+
+function trip_trace_status(message) { $('#trip-trace-status').text(message); }
+
+function trip_trace_refresh_stations() {
+    var stations = N_stations.filter(function (s) { return s && s.active && s.lines.length; });
+    stations.sort(function (a, b) { return a.name.localeCompare(b.name) || a.id - b.id; });
+    var labels = new Map();
+    function stationLabel(station) {
+        var lines = station.lines.map(function (id) { return N_lines[id].name; }).join(', ');
+        var borough = station.borough && station.borough !== 'None' ? ' · ' + station.borough : '';
+        return station.name + borough + ' (' + lines + ')';
+    }
+    stations.forEach(function (station) {
+        var label = stationLabel(station);
+        labels.set(label, (labels.get(label) || 0) + 1);
+    });
+    var options = stations.map(function (station) {
+        var label = stationLabel(station);
+        // Only show the internal ID where a duplicate would otherwise be ambiguous.
+        if (labels.get(label) > 1) label += ' #' + station.id;
+        return $('<option>').val(station.id).text(label);
+    });
+    $('#trip-trace-from, #trip-trace-to').each(function () {
+        var select = $(this), previous = select.val();
+        select.empty().append($('<option>').val('').text('Choose a station'));
+        options.forEach(function (option) { select.append(option.clone()); });
+        if (stations.some(function (s) { return String(s.id) === previous; })) select.val(previous);
+    });
+    $('#trip-trace-run').prop('disabled', stations.length < 2);
+    if (stations.length < 2) trip_trace_status('Build at least two stations before tracing a trip.');
+}
+
+function trip_trace_clear() {
+    trip_trace_clear_result();
+    $('#trip-trace-from, #trip-trace-to').val('');
+    trip_trace_status('Choose two stations, or click them on the map.');
+}
+
+function trip_trace_open() {
+    if (!can_start_game() || !N_game_started) return;
+    trip_trace.open = true;
+    N_transfer_state = 0;
+    N_transfer_origin = N_transfer_end = -1;
+    map.closePopup();
+    $('#trip-trace-panel').prop('hidden', false);
+    $('#trip-trace-toggle').attr('aria-expanded', 'true');
+    trip_trace_clear();
+    trip_trace_refresh_stations();
+}
+
+function trip_trace_close() {
+    trip_trace_clear();
+    trip_trace.open = false;
+    if (trip_trace.refreshTimer !== null) clearTimeout(trip_trace.refreshTimer);
+    trip_trace.refreshTimer = null;
+    $('#trip-trace-panel').prop('hidden', true);
+    $('#trip-trace-toggle').attr('aria-expanded', 'false');
+}
+
+function trip_trace_network_changed() {
+    if (!trip_trace.open) return;
+    if (trip_trace.route) trip_trace_clear_result();
+    trip_trace_status('Network changed. Select stations and trace again.');
+    // Many tracks may redraw during the same edit. Refresh only once, after
+    // station membership has been updated.
+    if (trip_trace.refreshTimer === null) trip_trace.refreshTimer = setTimeout(function () {
+        trip_trace.refreshTimer = null;
+        if (trip_trace.open) trip_trace_refresh_stations();
+    }, 0);
+}
+
+function trip_trace_pick_station(id) {
+    if (!trip_trace.open) return false;
+    var station = trip_trace_station(id);
+    if (!station || !station.lines.length) return true;
+    var from = $('#trip-trace-from'), to = $('#trip-trace-to');
+    trip_trace_clear_result();
+    if (!from.val() || to.val()) {
+        from.val(String(id)); to.val('');
+        trip_trace_status('Now choose the destination station.');
+    } else {
+        to.val(String(id));
+        trip_trace_status('Ready to trace. Select Trace route.');
+    }
+    return true;
+}
+
+function trip_trace_summary(route) {
+    var legs = [];
+    route.forEach(function (edge) {
+        var previous = legs[legs.length - 1];
+        if (edge.line && previous && previous.line === edge.line) {
+            previous.to = edge.to; previous.stops++;
+        } else {
+            legs.push({line: edge.line, from: edge.from, to: edge.to, stops: edge.line ? 1 : 0});
+        }
+    });
+    var list = $('#trip-trace-summary').empty();
+    legs.forEach(function (leg) {
+        var item = $('<li>');
+        var label = leg.line ? leg.line.name : 'Walk transfer';
+        $('<strong>').text(label).appendTo(item);
+        $('<span>').text(trip_trace_station(leg.from).name + ' → ' + trip_trace_station(leg.to).name +
+            (leg.line ? ' (' + leg.stops + (leg.stops === 1 ? ' stop)' : ' stops)') : '')).appendTo(item);
+        list.append(item);
+    });
+}
+
+function trip_trace_endpoint(id, label) {
+    return L.marker(trip_trace_station(id).marker.getLatLng(), {
+        icon: L.divIcon({className: 'trip-trace-endpoint', html: label, iconSize: [18, 18], iconAnchor: [9, 9]}),
+        interactive: false, keyboard: false, zIndexOffset: 900
+    }).addTo(map);
+}
+
+function trip_trace_set_progress(fraction) {
+    var parts = trip_trace.parts, position = Math.max(0, Math.min(1, fraction));
+    var distance = position * trip_trace.totalLength;
+    var part = parts[parts.length - 1];
+    for (var i = 0; i < parts.length; i++) {
+        part = parts[i];
+        if (distance <= part.animationLength || i === parts.length - 1) break;
+        distance -= part.animationLength;
+    }
+    trip_trace.marker.setLatLng(trip_trace_position(part, Math.min(1, distance / part.animationLength)));
+    $('#trip-trace-progress').val(Math.round(position * 100));
+}
+
+function trip_trace_tick(time) {
+    trip_trace.frame = null;
+    if (!trip_trace.route) return;
+    if (trip_trace.previousTime !== null) {
+        // Do not skip an entire journey when the tab is in the background.
+        trip_trace.elapsed += Math.min(100, time - trip_trace.previousTime);
+    }
+    trip_trace.previousTime = time;
+    var fraction = Math.min(1, trip_trace.elapsed / trip_trace.duration);
+    trip_trace_set_progress(fraction);
+    if (fraction >= 1) {
+        trip_trace.previousTime = null;
+        $('#trip-trace-play').prop('disabled', true).text('Pause');
+        trip_trace_status('Arrived at ' + trip_trace_station(trip_trace.route[trip_trace.route.length - 1].to).name + '.');
+    } else {
+        trip_trace.frame = window.requestAnimationFrame(trip_trace_tick);
+    }
+}
+
+function trip_trace_play() {
+    if (!trip_trace.route || trip_trace.frame !== null) return;
+    trip_trace.previousTime = null;
+    $('#trip-trace-play').prop('disabled', false).text('Pause');
+    trip_trace_status('Tracing route…');
+    trip_trace.frame = window.requestAnimationFrame(trip_trace_tick);
+}
+
+function trip_trace_toggle_play() {
+    if (!trip_trace.route) return;
+    if (trip_trace.frame !== null) {
+        trip_trace_cancel_frame();
+        $('#trip-trace-play').text('Resume');
+        trip_trace_status('Paused.');
+    } else trip_trace_play();
+}
+
+function trip_trace_replay() {
+    if (!trip_trace.route) return;
+    trip_trace_cancel_frame();
+    trip_trace.elapsed = 0;
+    trip_trace_set_progress(0);
+    trip_trace_play();
+}
+
+function trip_trace_fit(route) {
+    var bounds = L.latLngBounds([]);
+    route.forEach(function (edge) {
+        edge.parts.forEach(function (part) { bounds.extend(part.track.getBounds()); });
+    });
+    var sidebar = document.getElementById('options').offsetWidth;
+    var panel = document.getElementById('trip-trace-panel').offsetWidth + 66;
+    // Leave both existing sidebars visible, without asking Leaflet for a
+    // negative viewing area on a small screen.
+    if (map.getSize().x > sidebar + panel + 120) {
+        map.fitBounds(bounds, {paddingTopLeft: [panel, 24], paddingBottomRight: [sidebar + 24, 24], maxZoom: 15, animate: false});
+    } else {
+        map.fitBounds(bounds, {padding: [24, 24], maxZoom: 15, animate: false});
+    }
+}
+
+function trip_trace_run() {
+    if (!trip_trace.open || !can_start_game()) return;
+    trip_trace_clear_result();
+    var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
+    if (from === '' || to === '' || from === null || to === null) {
+        trip_trace_status('Choose a starting station and a destination.'); return;
+    }
+    if (from === to) { trip_trace_status('Choose two different stations.'); return; }
+    var route = find_trip_trace_route(Number(from), Number(to));
+    if (!route) { trip_trace_status('No connected route between those stations.'); return; }
+    trip_trace.route = route;
+    route.forEach(function (edge) {
+        edge.parts.forEach(function (part) {
+            part.animationLength = Math.max(1, part.length);
+            trip_trace.parts.push(part);
+        });
+    });
+    trip_trace.totalLength = trip_trace.parts.reduce(function (sum, part) { return sum + part.animationLength; }, 0);
+    // A compressed preview, not an estimate of actual travel time.
+    trip_trace.duration = Math.max(5000, Math.min(45000, trip_trace.totalLength / 0.8));
+    trip_trace_fit(route);
+    trip_trace.endpoints = [trip_trace_endpoint(Number(from), 'A'), trip_trace_endpoint(Number(to), 'B')];
+    trip_trace.marker = L.marker(trip_trace_station(Number(from)).marker.getLatLng(), {
+        icon: L.divIcon({className: 'trip-trace-dot', iconSize: [14, 14], iconAnchor: [7, 7]}),
+        interactive: false, keyboard: false, zIndexOffset: 2000
+    }).addTo(map);
+    trip_trace_summary(route);
+    trip_trace_set_progress(0);
+    $('#trip-trace-replay').prop('disabled', false);
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        $('#trip-trace-play').prop('disabled', false).text('Play');
+        trip_trace_status('Route ready. Select Play to animate.');
+    } else trip_trace_play();
+}
+
+function initialize_trip_trace() {
+    // The panel is inside the map so it also works in fullscreen. Keep
+    // its buttons, selects and scrolling separate from map-build gestures.
+    var control = document.getElementById('trip-trace-control');
+    L.DomEvent.disableClickPropagation(control);
+    L.DomEvent.disableScrollPropagation(control);
+    $('#trip-trace-toggle').on('click', function () {
+        if (trip_trace.open) trip_trace_close(); else trip_trace_open();
+    });
+    $('#trip-trace-close').on('click', trip_trace_close);
+    $('#trip-trace-clear').on('click', trip_trace_clear);
+    $('#trip-trace-run').on('click', trip_trace_run);
+    $('#trip-trace-play').on('click', trip_trace_toggle_play);
+    $('#trip-trace-replay').on('click', trip_trace_replay);
+    $('#trip-trace-from, #trip-trace-to').on('change', function () {
+        trip_trace_clear_result();
+        trip_trace_status('Select Trace route when both stations are chosen.');
+    });
+    // Keep a paused dot aligned after zoom changes, too.
+    map.on('zoomend', function () {
+        if (trip_trace.route && trip_trace.marker) {
+            trip_trace_set_progress(Math.min(1, trip_trace.elapsed / trip_trace.duration));
+        }
+    });
+}

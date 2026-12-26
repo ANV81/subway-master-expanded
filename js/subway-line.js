@@ -227,6 +227,7 @@ class Line {
     }
 
     draw() {
+        trip_trace_network_changed();
 
         // Remove existing tracks.
         for (var i = 0; i < this.tracks.length; i++) {

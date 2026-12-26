@@ -142,6 +142,7 @@ class Station {
 
     del() {
         if (!this.active) return;
+        trip_trace_network_changed();
 
         // Remove the marker.
         if (!HEADLESS_MODE) {

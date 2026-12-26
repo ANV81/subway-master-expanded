@@ -122,6 +122,20 @@ function assertNoInactiveLinks(run) {
     run("trip_trace_run(); trip_trace_toggle_play();");
     assert(run('trip_trace.route.length > 0 && trip_trace.marker && trip_trace.frame === null'));
     assert(run("$('#trip-trace-summary li').length > 0"));
+    const bulletLabel = () => run("trip_trace.marker.getElement().querySelector('.trip-trace-bullet').textContent");
+    const bulletColors = () => JSON.parse(run("JSON.stringify([trip_trace.marker.getElement().firstElementChild.style.backgroundColor, trip_trace.marker.getElement().firstElementChild.style.color])"));
+    assert.equal(bulletLabel(), 'A');
+    assert.deepEqual(bulletColors(), ['rgb(0, 57, 166)', 'rgb(255, 255, 255)']);
+    assert(run("trip_trace.marker.getElement().firstElementChild.getAttribute('aria-label') === 'A route'"));
+    run('var iconBeforeProgress = trip_trace.marker.options.icon; trip_trace_set_progress(0.1)');
+    assert(run('trip_trace.marker.options.icon === iconBeforeProgress'), 'Do not recreate the icon on each animation frame');
+    run("var airportIcon = trip_trace_bullet_icon(find_line_by_name('AirTrain JFK')).createIcon()");
+    assert.equal(run('airportIcon.textContent'), '✈');
+    assert.equal(run('airportIcon.firstElementChild.style.color'), 'rgb(0, 0, 0)');
+    // User-provided label text must not be inserted as executable markup.
+    run(`var escapedBullet = trip_trace_bullet_icon({name:'Custom test',html:'<img src=x onerror=alert(1)>',css:'subway-line-long',color_bg:'#112233',color_text:'#FFFFFF'}).createIcon()`);
+    assert.equal(run('escapedBullet.textContent'), '<img src=x onerror=alert(1)>');
+    assert.equal(run("escapedBullet.querySelector('img')"), null);
     assert.deepEqual(snapshot(run), beforeTrace, 'Tracing must not change the save');
     assert(run("$('#trip-trace-follow').prop('checked') && trip_trace.follow"));
     const centered = () => assert(run('map.latLngToContainerPoint(trip_trace.marker.getLatLng()).distanceTo(trip_trace_camera_target()) <= 1.5'), 'Follow should keep the dot centered');
@@ -174,13 +188,14 @@ function assertNoInactiveLinks(run) {
     load(run, {lines: [], stations: [], transfers: []});
     run(`var traceStations = [
        [40.75,-73.99,'Origin'], [40.751,-73.989,'Local Only'], [40.752,-73.99,'Junction'],
-       [40.754,-73.99,'Walk To'], [40.756,-73.989,'Destination'], [40.76,-73.98,'Disconnected']
+       [40.754,-73.99,'Walk To'], [40.756,-73.989,'Destination'], [40.76,-73.98,'Disconnected'], [40.757,-73.987,'Direct transfer destination']
        ];
        traceStations.forEach(function(p) { var station = new Station(p[0],p[1],p[2],'Test'); N_stations.push(station); });
-       var express = find_line_by_name('A'), local = find_line_by_name('C'), onward = find_line_by_name('1');
+       var express = find_line_by_name('A'), local = find_line_by_name('C'), onward = find_line_by_name('1'), yellow = find_line_by_name('Q');
        [0,2].forEach(id => express.insert_station_at_pos(id,express.stations.length));
        [0,1,2].forEach(id => local.insert_station_at_pos(id,local.stations.length));
        [3,4].forEach(id => onward.insert_station_at_pos(id,onward.stations.length));
+       [4,6].forEach(id => yellow.insert_station_at_pos(id,yellow.stations.length));
        find_line_by_name('G').insert_station_at_pos(5,0);
        var traceWalk = new Transfer('2',3); traceWalk.draw(); N_transfers.push(traceWalk);
        redraw_all_lines();`);
@@ -192,12 +207,47 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('find_trip_trace_route(0,0)'), null);
     run(`trip_trace_open(); $('#trip-trace-from').val('0'); $('#trip-trace-to').val('5'); trip_trace_run();`);
     assert.match(run("$('#trip-trace-status').text()"), /No connected route/);
-    run(`$('#trip-trace-to').val('4').trigger('change'); trip_trace_run();
-      trip_trace_cancel_frame(); trip_trace.elapsed = trip_trace.duration; trip_trace_tick(0);`);
+    run(`$('#trip-trace-to').val('4').trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
+    // Select the middle of each type of segment and confirm route identity.
+    const selectTraceLeg = expr => run(`(function () {
+      var distance = 0;
+      for (var part of trip_trace.parts) {
+        if (${expr}) { trip_trace_set_progress((distance + part.animationLength / 2) / trip_trace.totalLength); return true; }
+        distance += part.animationLength;
+      }
+      return false;
+    })()`);
+    // A shared-station change switches directly to the next train bullet,
+    // without displaying a WALK marker when no walking edge exists.
+    run(`$('#trip-trace-from').val('3').trigger('change'); $('#trip-trace-to').val('6').trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
+    assert.equal(bulletLabel(), '1');
+    assert(run('trip_trace.route.every(edge => edge.line !== null)'));
+    assert(selectTraceLeg('part.line === yellow'));
+    assert.equal(bulletLabel(), 'Q');
+    assert.deepEqual(bulletColors(), ['rgb(252, 204, 10)', 'rgb(0, 0, 0)']);
+    run(`$('#trip-trace-from').val('0').trigger('change'); $('#trip-trace-to').val('4').trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
+    assert.equal(bulletLabel(), 'A');
+    assert(selectTraceLeg('part.line === express'));
+    assert.equal(bulletLabel(), 'A', 'Express pass-through stations should not change the service');
+    assert(selectTraceLeg('part.line === null'));
+    assert.equal(bulletLabel(), 'WALK');
+    assert(run("trip_trace.marker.getElement().firstElementChild.classList.contains('trip-trace-bullet-walk')"));
+    assert(selectTraceLeg('part.line === onward'));
+    assert.equal(bulletLabel(), '1');
+    assert.deepEqual(bulletColors(), ['rgb(238, 53, 46)', 'rgb(255, 255, 255)']);
+    run('trip_trace.elapsed = trip_trace.duration; trip_trace_tick(0)');
     assert.match(run("$('#trip-trace-status').text()"), /Arrived at Destination/);
     run("$('#trip-trace-reverse').trigger('click')");
     assert(run('trip_trace.route[0].from === 4 && trip_trace.route[trip_trace.route.length - 1].to === 0'));
     assert(run('trip_trace.route.some(edge => edge.line === null) && trip_trace.route.some(edge => edge.parts[0].reverse)'));
+    assert.equal(bulletLabel(), '1');
+    run('trip_trace_cancel_frame();');
+    assert(selectTraceLeg('part.line === null'));
+    assert.equal(bulletLabel(), 'WALK');
+    assert(selectTraceLeg('part.line === express'));
+    assert.equal(bulletLabel(), 'A');
+    run('trip_trace_replay();');
+    assert.equal(bulletLabel(), '1', 'Replay must restore the first service');
     run('traceWalk.undraw(); N_transfers = [];');
     assert(run('trip_trace.route === null && trip_trace.marker === null && trip_trace.frame === null'));
     assert.equal(run('find_trip_trace_route(0,4)'), null);
@@ -237,7 +287,17 @@ function assertNoInactiveLinks(run) {
     run(`var parent = find_line_by_name('TestLine'), conn = find_line_by_name('TestLine-Branch');
        var st = new Station(40.75,-73.99,'Branch station','Manhattan<br />Test');
        st.borough='Manhattan'; N_stations.push(st); conn.insert_station(st.id);
-       calculate_ridership(st.id,RIDERSHIP_ADD); redraw_all_lines();`);
+       calculate_ridership(st.id,RIDERSHIP_ADD);
+       var st2 = new Station(40.752,-73.99,'Second branch station','Manhattan<br />Test');
+       st2.borough='Manhattan'; N_stations.push(st2); conn.insert_station(st2.id);
+       calculate_ridership(st2.id,RIDERSHIP_ADD); redraw_all_lines();`);
+    run(`trip_trace_open(); $('#trip-trace-from').val(String(st.id)).trigger('change');
+       $('#trip-trace-to').val(String(st2.id)).trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
+    assert.equal(bulletLabel(), 'TestLine');
+    assert.deepEqual(bulletColors(), ['rgb(204, 0, 0)', 'rgb(255, 255, 255)']);
+    assert(run("trip_trace.marker.getElement().firstElementChild.classList.contains('trip-trace-bullet-long')"));
+    assert(run('trip_trace.markerLine === conn'));
+    run('trip_trace_close();');
     assert.equal(run("$('#custom-connector-group [data-connector]').length"), 1);
     assert.equal(run("$('#custom-lines .subway-clickable').length"), 1);
     run("$('#add-lines').trigger('click')");

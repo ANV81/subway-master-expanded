@@ -3,13 +3,15 @@
 // stations, which provide geometry but must not become boarding/transfer points.
 var trip_trace = {
     open: false, follow: true, route: null, parts: [], marker: null, markerLine: null, endpoints: [],
-    frame: null, elapsed: 0, duration: 0, projectedLength: 0, previousTime: null, refreshTimer: null
+    frame: null, elapsed: 0, duration: 0, projectedLength: 0, previousTime: null, refreshTimer: null,
+    dwellStops: [], nextDwell: 0, dwell: null, dwellRemaining: 0
 };
 
 // Maintain the original compressed timing in overview, but keep the amount
 // of scenery passing the camera comfortable when the map is zoomed in.
 var TRIP_TRACE_REFERENCE_ZOOM = 13;
 var TRIP_TRACE_MAX_PIXELS_PER_SECOND = 120;
+var TRIP_TRACE_DWELL_MS = 1000;
 
 function trip_trace_station(id) {
     var station = N_stations[id];
@@ -131,6 +133,12 @@ function trip_trace_cancel_frame() {
     trip_trace.previousTime = null;
 }
 
+function trip_trace_reset_dwells() {
+    trip_trace.nextDwell = 0;
+    trip_trace.dwell = null;
+    trip_trace.dwellRemaining = 0;
+}
+
 function trip_trace_clear_result() {
     trip_trace_cancel_frame();
     trip_trace.endpoints.forEach(function (marker) { map.removeLayer(marker); });
@@ -142,6 +150,8 @@ function trip_trace_clear_result() {
     trip_trace.parts = [];
     trip_trace.elapsed = 0;
     trip_trace.projectedLength = 0;
+    trip_trace.dwellStops = [];
+    trip_trace_reset_dwells();
     $('#trip-trace-summary').empty();
     $('#trip-trace-play, #trip-trace-replay').prop('disabled', true);
     $('#trip-trace-play').text('Pause');
@@ -349,6 +359,13 @@ function trip_trace_set_follow(enabled) {
     }
 }
 
+function trip_trace_render_marker(part, partFraction, overallFraction) {
+    trip_trace_update_bullet(part.line);
+    trip_trace.marker.setLatLng(trip_trace_position(part, partFraction));
+    $('#trip-trace-progress').val(Math.round(overallFraction * 100));
+    trip_trace_follow_marker();
+}
+
 function trip_trace_set_progress(fraction) {
     var parts = trip_trace.parts, position = Math.max(0, Math.min(1, fraction));
     var distance = position * trip_trace.totalLength;
@@ -358,10 +375,16 @@ function trip_trace_set_progress(fraction) {
         if (distance < part.animationLength || i === parts.length - 1) break;
         distance -= part.animationLength;
     }
-    trip_trace_update_bullet(part.line);
-    trip_trace.marker.setLatLng(trip_trace_position(part, Math.min(1, distance / part.animationLength)));
-    $('#trip-trace-progress').val(Math.round(position * 100));
-    trip_trace_follow_marker();
+    trip_trace_render_marker(part, Math.min(1, distance / part.animationLength), position);
+}
+
+function trip_trace_render_current() {
+    var fraction = Math.min(1, trip_trace.elapsed / trip_trace.duration);
+    if (trip_trace.dwell) {
+        // Hold on the incoming train's track at the stop. In particular, do
+        // not switch to the next train/WALK icon until the dwell has ended.
+        trip_trace_render_marker(trip_trace.dwell.part, 1, fraction);
+    } else trip_trace_set_progress(fraction);
 }
 
 // The base duration is unchanged, so progress remains continuous across
@@ -373,16 +396,55 @@ function trip_trace_playback_rate() {
     return Math.min(1, TRIP_TRACE_MAX_PIXELS_PER_SECOND * trip_trace.duration / (pixels * 1000));
 }
 
+function trip_trace_playing_status() {
+    trip_trace_status(trip_trace.dwell ? 'Stopped at ' + trip_trace_station(trip_trace.dwell.station).name + '.' : 'Tracing route…');
+}
+
+function trip_trace_advance(delta) {
+    // The dwell clock is real playback time, independent of map zoom. It
+    // stops when the user pauses because no animation frames are advanced.
+    if (trip_trace.dwell) {
+        if (delta < trip_trace.dwellRemaining) {
+            trip_trace.dwellRemaining -= delta;
+            return;
+        }
+        delta -= trip_trace.dwellRemaining;
+        trip_trace.dwell = null;
+        trip_trace.dwellRemaining = 0;
+        trip_trace_playing_status();
+    }
+    var stops = trip_trace.dwellStops;
+    // Normally exactly the next stop is reached. Also tolerate an externally
+    // moved progress cursor without jumping backwards to a passed stop.
+    while (trip_trace.nextDwell < stops.length && stops[trip_trace.nextDwell].elapsed < trip_trace.elapsed) {
+        trip_trace.nextDwell++;
+    }
+    var next = stops[trip_trace.nextDwell];
+    var proposed = trip_trace.elapsed + delta * trip_trace_playback_rate();
+    if (next && proposed >= next.elapsed) {
+        trip_trace.elapsed = next.elapsed;
+        trip_trace.dwell = next;
+        trip_trace.dwellRemaining = TRIP_TRACE_DWELL_MS;
+        trip_trace.nextDwell++;
+        trip_trace_playing_status();
+        // Start the full second when the arrival frame becomes visible.
+    } else trip_trace.elapsed = Math.min(trip_trace.duration, proposed);
+}
+
 function trip_trace_tick(time) {
     trip_trace.frame = null;
     if (!trip_trace.route) return;
+    var previousDwell = trip_trace.dwell;
     if (trip_trace.previousTime !== null) {
         // Do not skip an entire journey when the tab is in the background.
-        trip_trace.elapsed += Math.min(100, time - trip_trace.previousTime) * trip_trace_playback_rate();
+        trip_trace_advance(Math.max(0, Math.min(100, time - trip_trace.previousTime)));
     }
     trip_trace.previousTime = time;
     var fraction = Math.min(1, trip_trace.elapsed / trip_trace.duration);
-    trip_trace_set_progress(fraction);
+    // A stopped marker does not need to be reprojected every frame; hold
+    // its exact position (zoomend still realigns it on the drawn track).
+    if (trip_trace.dwell && trip_trace.dwell === previousDwell) trip_trace_follow_marker();
+    else trip_trace_render_current();
     if (fraction >= 1) {
         trip_trace.previousTime = null;
         $('#trip-trace-play').prop('disabled', true).text('Pause');
@@ -396,7 +458,7 @@ function trip_trace_play() {
     if (!trip_trace.route || trip_trace.frame !== null) return;
     trip_trace.previousTime = null;
     $('#trip-trace-play').prop('disabled', false).text('Pause');
-    trip_trace_status('Tracing route…');
+    trip_trace_playing_status();
     trip_trace.frame = window.requestAnimationFrame(trip_trace_tick);
 }
 
@@ -413,6 +475,7 @@ function trip_trace_replay() {
     if (!trip_trace.route) return;
     trip_trace_cancel_frame();
     trip_trace.elapsed = 0;
+    trip_trace_reset_dwells();
     trip_trace_set_progress(0);
     trip_trace_play();
 }
@@ -444,16 +507,29 @@ function trip_trace_run() {
     var route = find_trip_trace_route(Number(from), Number(to));
     if (!route) { trip_trace_status('No connected route between those stations.'); return; }
     trip_trace.route = route;
-    route.forEach(function (edge) {
+    var distance = 0;
+    route.forEach(function (edge, edgeIndex) {
         edge.parts.forEach(function (part) {
             part.line = edge.line;
             part.animationLength = Math.max(1, part.length);
             trip_trace.parts.push(part);
+            distance += part.animationLength;
         });
+        // Each rail edge ends at a served station, even if its drawing has
+        // several parts for express pass-through stops. Walking edges are
+        // not train stops, and the final destination already stops playback.
+        if (edge.line && edgeIndex < route.length - 1) {
+            trip_trace.dwellStops.push({station: edge.to, distance: distance,
+                part: edge.parts[edge.parts.length - 1]});
+        }
     });
-    trip_trace.totalLength = trip_trace.parts.reduce(function (sum, part) { return sum + part.animationLength; }, 0);
-    // A compressed preview, not an estimate of actual travel time.
+    trip_trace.totalLength = distance;
+    // A compressed preview, not an estimate of actual travel time. Dwell
+    // seconds are separate from movement duration (and from zoom slowing).
     trip_trace.duration = Math.max(5000, Math.min(45000, trip_trace.totalLength / 0.8));
+    trip_trace.dwellStops.forEach(function (stop) {
+        stop.elapsed = stop.distance / trip_trace.totalLength * trip_trace.duration;
+    });
     // Store projected segment lengths at a fixed reference zoom, so there is
     // no need to reproject every track on every animation frame.
     trip_trace.projectedLength = trip_trace.parts.reduce(function (sum, part) {
@@ -508,7 +584,7 @@ function initialize_trip_trace() {
     // Keep a paused trip marker aligned after zoom changes, too.
     map.on('zoomend', function () {
         if (trip_trace.route && trip_trace.marker) {
-            trip_trace_set_progress(Math.min(1, trip_trace.elapsed / trip_trace.duration));
+            trip_trace_render_current();
         }
     });
 }

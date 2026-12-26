@@ -696,6 +696,8 @@ div.game-start-greyed {
 .trip-trace-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 #trip-trace-status { margin: 10px 0 6px; min-height: 1.3em; }
 #trip-trace-progress { width: 100%; accent-color: #185d86; }
+#trip-trace-panel .trip-trace-follow { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#trip-trace-follow { margin: 0; accent-color: #185d86; }
 #trip-trace-summary { margin: 10px 0 0; padding-left: 20px; }
 #trip-trace-summary:empty { display: none; }
 #trip-trace-summary li { margin-bottom: 7px; overflow-wrap: anywhere; }

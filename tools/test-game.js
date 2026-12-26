@@ -105,6 +105,50 @@ function assertNoInactiveLinks(run) {
       assert.deepEqual(score(run), first, 'Save/load changed the score');
       assert.deepEqual(snapshot(run), saved, 'Save/load changed the network');
     }
+    // The trip planner uses the currently drawn network, not a fixed NYC dataset.
+    // Every served adjacency on the 2025 map must be represented in both directions.
+    assert(run(`Array.from(trip_trace_graph().values()).flat().filter(edge => edge.line).length ===
+      N_lines.reduce((count, line) => count + Math.max(0, line.stations.length - 1) * 2, 0)`));
+    run(`N_game_started = true; trip_trace_open();
+      var routeA = N_lines[0].stations[0], routeB = N_lines[0].stations[3];
+      N_stations[routeA].marker.fire('click'); N_stations[routeB].marker.fire('click');`);
+    assert.equal(run("Number($('#trip-trace-from').val())"), run('routeA'));
+    assert.equal(run("Number($('#trip-trace-to').val())"), run('routeB'));
+    const beforeTrace = snapshot(run);
+    run("trip_trace_run(); trip_trace_toggle_play();");
+    assert(run('trip_trace.route.length > 0 && trip_trace.marker && trip_trace.frame === null'));
+    assert(run("$('#trip-trace-summary li').length > 0"));
+    assert.deepEqual(snapshot(run), beforeTrace, 'Tracing must not change the save');
+    run('trip_trace_set_progress(0.5); trip_trace_set_progress(1); trip_trace_replay();');
+    assert(run('trip_trace.frame !== null'));
+    run('trip_trace_close();');
+    assert(run('!trip_trace.open && trip_trace.frame === null && trip_trace.marker === null && trip_trace.endpoints.length === 0'));
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var traceStations = [
+       [40.75,-73.99,'Origin'], [40.751,-73.989,'Local Only'], [40.752,-73.99,'Junction'],
+       [40.754,-73.99,'Walk To'], [40.756,-73.989,'Destination'], [40.76,-73.98,'Disconnected']
+       ];
+       traceStations.forEach(function(p) { var station = new Station(p[0],p[1],p[2],'Test'); N_stations.push(station); });
+       var express = find_line_by_name('A'), local = find_line_by_name('C'), onward = find_line_by_name('1');
+       [0,2].forEach(id => express.insert_station_at_pos(id,express.stations.length));
+       [0,1,2].forEach(id => local.insert_station_at_pos(id,local.stations.length));
+       [3,4].forEach(id => onward.insert_station_at_pos(id,onward.stations.length));
+       find_line_by_name('G').insert_station_at_pos(5,0);
+       var traceWalk = new Transfer('2',3); traceWalk.draw(); N_transfers.push(traceWalk);
+       redraw_all_lines();`);
+    assert(run('express.draw_map.indexOf(1) !== -1'), 'Express test requires a pass-through stop');
+    assert(run('trip_trace_graph().get(1).every(edge => edge.line !== express)'), 'Express may not board at skipped stops');
+    assert(run('find_trip_trace_route(0,4).some(edge => edge.line === null)'), 'Route must include the explicit walking transfer');
+    assert(run('find_trip_trace_route(4,0).some(edge => edge.parts[0].reverse)'), 'Reverse travel must reverse the drawn tracks');
+    assert.equal(run('find_trip_trace_route(0,5)'), null);
+    assert.equal(run('find_trip_trace_route(0,0)'), null);
+    run(`trip_trace_open(); $('#trip-trace-from').val('0'); $('#trip-trace-to').val('5'); trip_trace_run();`);
+    assert.match(run("$('#trip-trace-status').text()"), /No connected route/);
+    run(`$('#trip-trace-to').val('4'); trip_trace_run(); traceWalk.undraw(); N_transfers = [];`);
+    assert(run('trip_trace.route === null && trip_trace.marker === null && trip_trace.frame === null'));
+    assert.equal(run('find_trip_trace_route(0,4)'), null);
+    run('trip_trace_close();');
+
     // A stand-alone station, a line with a second station, and deletion/transfer cleanup.
     load(run, {lines: [], stations: [], transfers: []});
     run(`var a = new Station(40.75, -73.99, 'Test A', 'Manhattan<br />Test');
@@ -157,7 +201,7 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
-    console.log('All startup, scoring, save/load, station/transfer, custom line and connector regression tests passed.');
+    console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {
     dom.window.close();
   }

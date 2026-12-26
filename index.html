@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="utf-8" />
     <title>Brand New Subway</title>
     <meta name='viewport' content='initial-scale=1,maximum-scale=1,user-scalable=no' />
 
@@ -47,12 +48,39 @@
     <script src='js/subway-demand-grid.js'></script>
     <script src='js/subway-data.js'></script>
     <script src="js/subway-connectors.js"></script>
+    <script src="js/subway-trip-trace.js"></script>
 
 
     <input type="file" id="fileElem" style="display:none" onchange="handle_files(this.files)">
 
 
     <div id="map">
+    <div id="trip-trace-control">
+        <button type="button" id="trip-trace-toggle" aria-expanded="false" aria-controls="trip-trace-panel" disabled>
+            <i class="fa fa-map-marker" aria-hidden="true"></i> Trace trip
+        </button>
+        <section id="trip-trace-panel" aria-label="Trip trace planner" hidden>
+            <div class="trip-trace-heading"><strong>Trip trace</strong>
+                <button id="trip-trace-close" type="button" aria-label="Close trip trace">×</button>
+            </div>
+            <label for="trip-trace-from">From</label>
+            <select id="trip-trace-from"><option value="">Choose a station</option></select>
+            <label for="trip-trace-to">To</label>
+            <select id="trip-trace-to"><option value="">Choose a station</option></select>
+            <div class="trip-trace-actions">
+                <button id="trip-trace-run" type="button">Trace route</button>
+                <button id="trip-trace-clear" type="button">Clear</button>
+            </div>
+            <p id="trip-trace-status" role="status" aria-live="polite"></p>
+            <progress id="trip-trace-progress" value="0" max="100" aria-label="Trip animation progress"></progress>
+            <div class="trip-trace-actions">
+                <button id="trip-trace-play" type="button" disabled>Pause</button>
+                <button id="trip-trace-replay" type="button" disabled>Replay</button>
+            </div>
+            <ol id="trip-trace-summary" aria-label="Travel itinerary"></ol>
+            <p class="trip-trace-note">Simulated route through your network, not live travel times. Close to return to building.</p>
+        </section>
+    </div>
     </div>
     <div id="starter">
 

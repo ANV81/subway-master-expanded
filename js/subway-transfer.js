@@ -14,6 +14,7 @@ class Transfer {
     }
     
     draw() {
+        trip_trace_network_changed();
         var track_options = {color: 'black', weight: TRANSFER_WIDTH, fill: false, smoothFactor: 1.0, offset: 0};
         var track = L.polyline([N_stations[this.origin].marker.getLatLng(), N_stations[this.end].marker.getLatLng()], track_options);
         if (!HEADLESS_MODE) {
@@ -24,6 +25,7 @@ class Transfer {
     }
     
     undraw() {
+        trip_trace_network_changed();
         if (this.track) {
             curve_layer.removeLayer(this.track);
             this.track = null;

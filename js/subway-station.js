@@ -1,0 +1,251 @@
+// ---- Station popup bullet order ----
+// 1) Letter bullets (1-2 letters: A, N, SI ...)  alphabetical
+// 2) Number bullets (1, 2, 3 ... 9, 10, 11; "6X" sorts right after 6)
+// 3) Longer names (3+ characters: BQX, Port Jervis Line, TriboroRX)  alphabetical
+// 4) Symbols (airplane AirTrain / JFK lines)  alphabetical by line name
+function bullet_text(html) {
+    if (typeof $ === 'function') return $('<div>').html(html).text().trim();
+    return String(html).replace(/<[^>]*>/g, '').trim();
+}
+
+function bullet_sort_key(line) {
+    var t = bullet_text(line.html);
+    if (/^[A-Za-z]{1,2}$/.test(t)) return {cat: 0, num: 0, text: t.toUpperCase()};
+    var m = t.match(/^(\d+)(.*)$/);
+    if (m) return {cat: 1, num: parseInt(m[1], 10), text: m[2].toUpperCase()};
+    if (/[A-Za-z0-9]/.test(t)) return {cat: 2, num: 0, text: t.toUpperCase()};
+    return {cat: 3, num: 0, text: String(line.name).toUpperCase()};
+}
+
+function compare_line_bullets(a, b) {
+    var ka = bullet_sort_key(a), kb = bullet_sort_key(b);
+    if (ka.cat !== kb.cat) return ka.cat - kb.cat;
+    if (ka.num !== kb.num) return ka.num - kb.num;
+    if (ka.text < kb.text) return -1;
+    if (ka.text > kb.text) return 1;
+    var na = String(a.name).toUpperCase(), nb = String(b.name).toUpperCase();
+    return na < nb ? -1 : (na > nb ? 1 : 0);
+}
+
+class Station {
+    constructor(lat, lng, name, info) {
+        this.name = name;
+        this.info = info;
+        this.borough = "None";
+        this.neighborhood = "None";
+        this.riders = 0.0;
+
+        this.lines = []; // Lines that contain this station.
+        //this.drawmaps = []; // Lines that contain this station within its draw map.
+        this.transfers = [];
+
+        this.id = station_id_generator.generate();
+
+        this.marker = create_station_marker(this.id, [lat, lng]);
+
+        this.active = true;
+    }
+
+    to_json() {
+        var json = {
+            "lat": this.marker.getLatLng().lat,
+            "lng": this.marker.getLatLng().lng,
+            "name": this.name,
+            "info": this.info,
+            "riders": this.riders,
+            "lines": this.lines,
+            //"drawmaps": this.drawmaps,
+            "id": this.id,
+            "active": this.active
+        };
+        return json;
+    }
+
+    generate_popup() {
+
+        var station_popup = L.popup({'className': 'station-popup'});
+
+        var station_content = '<div class="station-name" id="station-'+this.id.toString()+'">'+this.name+'   <i class="fa fa-pencil" style="margin-left: 5px;" aria-hidden="true"></i></div>';
+        station_content += '<div class="station-content"><div class="station-info">'+this.info+'<br /><i class="fa fa-user" aria-hidden="true"></i> '+Math.round(this.riders).toString()+'</div>';
+        station_content += '<div class="station-info subway-lines">';
+
+        // Drop line ids from this station if that line no longer actually has this station.
+        var sid = this.id;
+        this.lines = this.lines.filter(function (id) {
+            return N_lines[id] && N_lines[id].stations.indexOf(sid) !== -1;
+        });
+
+        // Group lines that share a bullet (A + A branch, a line + its connector).
+        var groups = [];
+        for (var i = 0; i < this.lines.length; i++) {
+            var line_id = this.lines[i];
+            var shown = N_lines[line_id];
+            if (shown.is_connector && shown.connector_parent) {
+                var parent_line = N_lines.find(function (l) { return l.name == shown.connector_parent && !l.is_connector; });
+                if (parent_line) shown = parent_line;
+            }
+            var key = shown.html + ' ' + shown.css;
+            var group = groups.find(function (g) { return g.key == key; });
+            if (!group) { group = {key: key, shown: shown, ids: []}; groups.push(group); }
+            group.ids.push(line_id);
+        }
+
+        // Sort bullets: letters, numbers, longer names, then symbols.
+        groups.sort(function (x, y) { return compare_line_bullets(x.shown, y.shown); });
+
+        // One bullet per group. Clicking it deletes the selected line if it's in the group.
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            var target = (g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
+            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="background-color: '+g.shown.color_bg+'; color: '+g.shown.color_text+';"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete '+N_lines[target].name+'</span></div>';
+        }
+        station_content += ' </div>';
+
+        station_content += '<div class="station-buttons"><div class="station-content-button station-transfer" id="transfer-'+this.id.toString()+'">Transfer</div>';
+
+        // Build shows whenever the selected line isn't at this station.
+        if (N_active_line.stations.indexOf(this.id) === -1) {
+            station_content += '<div class="station-content-button station-build line-'+N_active_line.id.toString()+'" id="build-'+this.id.toString()+'">Build <div class="subway-line-mini '+N_active_line.css+'" style="background-color: '+N_active_line.color_bg+'; color: '+N_active_line.color_text+';"><div class="height_fix"></div><div class="content">'+N_active_line.html+'</div></div></div>';
+        }
+
+        station_content += '<div class="station-content-button station-delete ';
+        for (i = 0; i < this.lines.length; i++) {
+            var line = this.lines[i];
+            station_content += 'line-'+N_lines[line].id.toString()+' ';
+        }
+        station_content += '" id="delete-'+this.id.toString()+'">Delete</div>';
+        station_content += '</div><div style="clear: both;"></div>';
+
+        if (DEBUG_MODE) {
+            station_content += '<div>'+this.id.toString()+'</div>';
+        }
+
+        station_content += '</div>';
+
+        station_popup.setContent(station_content);
+
+        this.marker.unbindPopup();
+        this.marker.bindPopup(station_popup);
+
+        return station_popup;
+    }
+
+    drawmaps() {
+        var drawmaps = [];
+        for (var i = 0; i < N_lines.length; i++) {
+            if (is_in_array(this.id, N_lines[i].draw_map)) {
+                drawmaps.push(N_lines[i].id);
+            }
+        }
+        return drawmaps;
+    }
+
+    del() {
+
+        // Remove the marker.
+        if (!HEADLESS_MODE) {
+            station_layer.removeLayer(this.marker);
+        }
+
+        // Set the station to "inactive".
+        this.active = false;
+
+        var impacted_lines = [];
+
+        for (var i = 0; i < N_lines.length; i++) {
+
+            // Remove from station array.
+            if (is_in_array(this.id, N_lines[i].stations)) {
+                if (!is_in_array(i, impacted_lines)) {
+                    impacted_lines.push(i);
+                }
+                var station_id_index = N_lines[i].stations.indexOf(this.id);
+                N_lines[i].stations.splice(station_id_index, 1);
+            }
+
+            // Remove from drawmap.
+            if (is_in_array(this.id, N_lines[i].draw_map)) {
+                if (!is_in_array(i, impacted_lines)) {
+                    impacted_lines.push(i);
+                }
+                var station_id_index = N_lines[i].draw_map.indexOf(this.id);
+                N_lines[i].draw_map.splice(station_id_index, 1);
+            }
+
+        }
+
+        // Remove transfers
+        for (var j = 0; j < N_transfers.length; j++) {
+            var transfer = N_transfers[j];
+            if (this.id == transfer.origin || this.id == transfer.end) {
+                transfer.undraw();
+            }
+        }
+
+        // Trigger ridership recalculation for nearby stations
+        calculate_ridership(this.id, RIDERSHIP_DELETE);
+
+    }
+
+    set_marker_style() {
+
+        if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_SCALE_THRESHOLD) {
+            this.marker.setRadius(lines_to_groups(this.drawmaps()).length * TRACK_WIDTH / 2.0);
+        } else if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_HUGE_THRESHOLD || this.lines.length > 12) {
+            this.marker.setRadius(MARKER_RADIUS_HUGE);
+        } else if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_LARGE_THRESHOLD || this.lines.length > 8) {
+            this.marker.setRadius(MARKER_RADIUS_LARGE);
+        }
+        if (this.drawmaps().length > this.lines.length || this.lines.length == 1) {
+            this.marker.setStyle({color: "white", fillColor: "black", weight: 2});
+        } else {
+            this.marker.setStyle({color: "black", fillColor: "white", weight: 3});
+        }
+    }
+}
+
+function geocode_to_station(geo, line, borough, neighborhood) {
+
+
+
+    var N_station = new Station(geo.latlng.lat, geo.latlng.lng, geo.name, geo.info);
+
+    N_stations[N_station.id] = N_station;
+    var new_index = N_active_line.insert_station(N_station.id);
+
+    N_station.borough = borough;
+    N_station.neighborhood = neighborhood;
+
+    calculate_ridership(N_station.id, RIDERSHIP_ADD);
+
+    N_station.marker.openPopup();
+
+    var impacted_lines = [N_active_line.id];
+    // Add drawmaps of nearby stations
+    var start_index = Math.max(0, new_index - SHARED_STRETCH_THRESHOLD);
+    var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, N_active_line.stations.length);
+    for (var j = start_index; j < end_index; j++) {
+        for (var k = 0; k < N_stations[N_active_line.stations[j]].drawmaps().length; k++) {
+            var drawmaps = N_stations[N_active_line.stations[j]].drawmaps();
+            if (!is_in_array(drawmaps[k], impacted_lines)) {
+                impacted_lines.push(drawmaps[k]);
+            }
+        }
+    }
+
+    for (var i = 0; i < impacted_lines.length; i++) {
+        N_lines[impacted_lines[i]].generate_draw_map();
+        N_lines[impacted_lines[i]].generate_control_points();
+    }
+    for (var i = 0; i < impacted_lines.length; i++) {
+        N_lines[impacted_lines[i]].draw();
+    }
+
+    station_layer.bringToFront();
+    generate_route_diagram(line);
+
+    calculate_total_ridership();
+
+}
+
+var N_stations = [];

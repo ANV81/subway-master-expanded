@@ -3,8 +3,13 @@
 // stations, which provide geometry but must not become boarding/transfer points.
 var trip_trace = {
     open: false, follow: true, route: null, parts: [], marker: null, endpoints: [],
-    frame: null, elapsed: 0, duration: 0, previousTime: null, refreshTimer: null
+    frame: null, elapsed: 0, duration: 0, projectedLength: 0, previousTime: null, refreshTimer: null
 };
+
+// Maintain the original compressed timing in overview, but keep the amount
+// of scenery passing the camera comfortable when the map is zoomed in.
+var TRIP_TRACE_REFERENCE_ZOOM = 13;
+var TRIP_TRACE_MAX_PIXELS_PER_SECOND = 120;
 
 function trip_trace_station(id) {
     var station = N_stations[id];
@@ -135,6 +140,7 @@ function trip_trace_clear_result() {
     trip_trace.route = null;
     trip_trace.parts = [];
     trip_trace.elapsed = 0;
+    trip_trace.projectedLength = 0;
     $('#trip-trace-summary').empty();
     $('#trip-trace-play, #trip-trace-replay').prop('disabled', true);
     $('#trip-trace-play').text('Pause');
@@ -142,6 +148,24 @@ function trip_trace_clear_result() {
 }
 
 function trip_trace_status(message) { $('#trip-trace-status').text(message); }
+
+function trip_trace_update_reverse() {
+    var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
+    $('#trip-trace-reverse').prop('disabled', !from || !to || from === to);
+}
+
+function trip_trace_reverse() {
+    if (!trip_trace.open || !can_start_game()) return;
+    var from = $('#trip-trace-from'), to = $('#trip-trace-to');
+    var origin = from.val(), destination = to.val();
+    if (!origin || !destination || origin === destination) return;
+    from.val(destination);
+    to.val(origin);
+    trip_trace_update_reverse();
+    // Reuse the normal route runner: cancel any old animation, rebuild the
+    // itinerary and endpoints, and restart at the former destination.
+    trip_trace_run();
+}
 
 function trip_trace_refresh_stations() {
     var stations = N_stations.filter(function (s) { return s && s.active && s.lines.length; });
@@ -169,12 +193,14 @@ function trip_trace_refresh_stations() {
         if (stations.some(function (s) { return String(s.id) === previous; })) select.val(previous);
     });
     $('#trip-trace-run').prop('disabled', stations.length < 2);
+    trip_trace_update_reverse();
     if (stations.length < 2) trip_trace_status('Build at least two stations before tracing a trip.');
 }
 
 function trip_trace_clear() {
     trip_trace_clear_result();
     $('#trip-trace-from, #trip-trace-to').val('');
+    trip_trace_update_reverse();
     trip_trace_status('Choose two stations, or click them on the map.');
 }
 
@@ -224,6 +250,7 @@ function trip_trace_pick_station(id) {
         to.val(String(id));
         trip_trace_status('Ready to trace. Select Trace route.');
     }
+    trip_trace_update_reverse();
     return true;
 }
 
@@ -300,12 +327,21 @@ function trip_trace_set_progress(fraction) {
     trip_trace_follow_marker();
 }
 
+// The base duration is unchanged, so progress remains continuous across
+// zoom changes. Convert the route's projected length to the current zoom
+// and slow the virtual clock only when average screen speed exceeds the cap.
+function trip_trace_playback_rate() {
+    var pixels = trip_trace.projectedLength * map.getZoomScale(map.getZoom(), TRIP_TRACE_REFERENCE_ZOOM);
+    if (pixels <= 0) return 1;
+    return Math.min(1, TRIP_TRACE_MAX_PIXELS_PER_SECOND * trip_trace.duration / (pixels * 1000));
+}
+
 function trip_trace_tick(time) {
     trip_trace.frame = null;
     if (!trip_trace.route) return;
     if (trip_trace.previousTime !== null) {
         // Do not skip an entire journey when the tab is in the background.
-        trip_trace.elapsed += Math.min(100, time - trip_trace.previousTime);
+        trip_trace.elapsed += Math.min(100, time - trip_trace.previousTime) * trip_trace_playback_rate();
     }
     trip_trace.previousTime = time;
     var fraction = Math.min(1, trip_trace.elapsed / trip_trace.duration);
@@ -380,6 +416,13 @@ function trip_trace_run() {
     trip_trace.totalLength = trip_trace.parts.reduce(function (sum, part) { return sum + part.animationLength; }, 0);
     // A compressed preview, not an estimate of actual travel time.
     trip_trace.duration = Math.max(5000, Math.min(45000, trip_trace.totalLength / 0.8));
+    // Store projected segment lengths at a fixed reference zoom, so there is
+    // no need to reproject every track on every animation frame.
+    trip_trace.projectedLength = trip_trace.parts.reduce(function (sum, part) {
+        var start = map.project(trip_trace_station(part.from).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
+        var end = map.project(trip_trace_station(part.to).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
+        return sum + start.distanceTo(end);
+    }, 0);
     // Follow mode retains the chosen zoom; overview mode fits the entire trip.
     if (!trip_trace.follow) trip_trace_fit(route);
     else map.stop();
@@ -409,6 +452,7 @@ function initialize_trip_trace() {
     $('#trip-trace-close').on('click', trip_trace_close);
     $('#trip-trace-clear').on('click', trip_trace_clear);
     $('#trip-trace-run').on('click', trip_trace_run);
+    $('#trip-trace-reverse').on('click', trip_trace_reverse);
     $('#trip-trace-play').on('click', trip_trace_toggle_play);
     $('#trip-trace-replay').on('click', trip_trace_replay);
     $('#trip-trace-follow').on('change', function () { trip_trace_set_follow(this.checked); });
@@ -419,6 +463,7 @@ function initialize_trip_trace() {
     map.on('resize fullscreenchange', trip_trace_follow_marker);
     $('#trip-trace-from, #trip-trace-to').on('change', function () {
         trip_trace_clear_result();
+        trip_trace_update_reverse();
         trip_trace_status('Select Trace route when both stations are chosen.');
     });
     // Keep a paused dot aligned after zoom changes, too.

@@ -38,8 +38,11 @@ explicit transfer paths. **Follow moving dot** is enabled by default and keeps
 it centered in the visible map area at your current zoom. Uncheck it before
 starting a trace for the full-route overview, or drag the map during playback
 to look around without stopping the trip. Recheck it to immediately recenter.
-Pause, resume, replay, or clear the trace; close the panel to resume building. A route is calculated from the current network,
-including custom lines and connectors. Express trains cannot board at skipped
+The animation automatically slows at close zoom levels, without resetting
+progress when you zoom. Select **Reverse trip** to swap the starting station
+and destination and immediately trace the return journey. Pause, resume,
+replay, or clear the trace; close the panel to resume building. A route is
+calculated from the current network, including custom lines and connectors. Express trains cannot board at skipped
 stations. Unconnected stations show a clear no-route message.
 
 The route balances distance against a transfer/walking penalty. It is a

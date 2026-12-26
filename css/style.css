@@ -703,14 +703,36 @@ div.game-start-greyed {
 #trip-trace-summary li { margin-bottom: 7px; overflow-wrap: anywhere; }
 #trip-trace-summary span { display: block; margin-top: 2px; }
 .trip-trace-note { margin: 11px 0 0; font-size: 11px; color: #536372; }
-.trip-trace-dot {
+.trip-trace-marker { pointer-events: none !important; }
+.trip-trace-bullet {
     box-sizing: border-box;
-    border: 3px solid #fff;
-    background: #02a6e4;
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    display: block;
+    width: 28px;
+    height: 28px;
+    border: 2px solid #fff;
     border-radius: 50%;
-    box-shadow: 0 0 0 2px #17212b, 0 1px 5px #000b;
+    box-shadow: 0 0 0 1px #17212b, 0 1px 5px #0009;
+    background: #17212b;
+    color: #fff;
+    font: bold 14px/24px Arial, sans-serif;
+    text-align: center;
+    white-space: nowrap;
     pointer-events: none !important;
 }
+.trip-trace-bullet-long {
+    width: max-content;
+    min-width: 28px;
+    max-width: 240px;
+    padding: 0 8px;
+    border-radius: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.trip-trace-bullet-walk { background: #43515d; font-size: 11px; }
 .trip-trace-endpoint {
     box-sizing: border-box;
     border: 2px solid #fff;

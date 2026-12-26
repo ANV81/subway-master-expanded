@@ -2,7 +2,7 @@
 // Use served stations for routing. A draw_map may also include express pass-through
 // stations, which provide geometry but must not become boarding/transfer points.
 var trip_trace = {
-    open: false, follow: true, route: null, parts: [], marker: null, endpoints: [],
+    open: false, follow: true, route: null, parts: [], marker: null, markerLine: null, endpoints: [],
     frame: null, elapsed: 0, duration: 0, projectedLength: 0, previousTime: null, refreshTimer: null
 };
 
@@ -137,6 +137,7 @@ function trip_trace_clear_result() {
     trip_trace.endpoints = [];
     if (trip_trace.marker) map.removeLayer(trip_trace.marker);
     trip_trace.marker = null;
+    trip_trace.markerLine = null;
     trip_trace.route = null;
     trip_trace.parts = [];
     trip_trace.elapsed = 0;
@@ -275,6 +276,41 @@ function trip_trace_summary(route) {
     });
 }
 
+// Use the actual service assigned to this routing segment, not a station's
+// list of lines (which can include local and express trains sharing tracks).
+function trip_trace_bullet_icon(line) {
+    var bullet = document.createElement('span');
+    bullet.className = 'trip-trace-bullet';
+    var label = 'WALK';
+    if (line) {
+        // Existing airport bullets use a numeric HTML entity. Decode labels
+        // in an inert textarea and render as text, never as saved-game HTML.
+        var decoder = document.createElement('textarea');
+        decoder.innerHTML = String(line.html || line.name);
+        label = decoder.value || String(line.name);
+        bullet.style.backgroundColor = is_css_color(line.color_bg) ? line.color_bg : '#17212b';
+        bullet.style.color = is_css_color(line.color_text) ? line.color_text : '#FFFFFF';
+    } else {
+        bullet.classList.add('trip-trace-bullet-walk');
+    }
+    if (Array.from(label).length > 2 || (line && /(?:^|\s)subway-line-long(?:\s|$)/.test(line.css || ''))) {
+        bullet.classList.add('trip-trace-bullet-long');
+    }
+    bullet.textContent = label;
+    bullet.setAttribute('role', 'img');
+    bullet.setAttribute('aria-label', line ? String(line.name) + ' route' : 'Walking transfer');
+    // All icons have the same centered anchor. Long bullets expand on both
+    // sides of it, keeping the moving marker precisely on the track.
+    return L.divIcon({className: 'trip-trace-marker', html: bullet.outerHTML,
+        iconSize: [28, 28], iconAnchor: [14, 14]});
+}
+
+function trip_trace_update_bullet(line) {
+    if (trip_trace.markerLine === line) return;
+    trip_trace.markerLine = line;
+    trip_trace.marker.setIcon(trip_trace_bullet_icon(line));
+}
+
 function trip_trace_endpoint(id, label) {
     return L.marker(trip_trace_station(id).marker.getLatLng(), {
         icon: L.divIcon({className: 'trip-trace-endpoint', html: label, iconSize: [18, 18], iconAnchor: [9, 9]}),
@@ -319,9 +355,10 @@ function trip_trace_set_progress(fraction) {
     var part = parts[parts.length - 1];
     for (var i = 0; i < parts.length; i++) {
         part = parts[i];
-        if (distance <= part.animationLength || i === parts.length - 1) break;
+        if (distance < part.animationLength || i === parts.length - 1) break;
         distance -= part.animationLength;
     }
+    trip_trace_update_bullet(part.line);
     trip_trace.marker.setLatLng(trip_trace_position(part, Math.min(1, distance / part.animationLength)));
     $('#trip-trace-progress').val(Math.round(position * 100));
     trip_trace_follow_marker();
@@ -409,6 +446,7 @@ function trip_trace_run() {
     trip_trace.route = route;
     route.forEach(function (edge) {
         edge.parts.forEach(function (part) {
+            part.line = edge.line;
             part.animationLength = Math.max(1, part.length);
             trip_trace.parts.push(part);
         });
@@ -427,8 +465,9 @@ function trip_trace_run() {
     if (!trip_trace.follow) trip_trace_fit(route);
     else map.stop();
     trip_trace.endpoints = [trip_trace_endpoint(Number(from), 'A'), trip_trace_endpoint(Number(to), 'B')];
+    trip_trace.markerLine = trip_trace.parts[0].line;
     trip_trace.marker = L.marker(trip_trace_station(Number(from)).marker.getLatLng(), {
-        icon: L.divIcon({className: 'trip-trace-dot', iconSize: [14, 14], iconAnchor: [7, 7]}),
+        icon: trip_trace_bullet_icon(trip_trace.markerLine),
         interactive: false, keyboard: false, zIndexOffset: 2000
     }).addTo(map);
     trip_trace_summary(route);
@@ -466,7 +505,7 @@ function initialize_trip_trace() {
         trip_trace_update_reverse();
         trip_trace_status('Select Trace route when both stations are chosen.');
     });
-    // Keep a paused dot aligned after zoom changes, too.
+    // Keep a paused trip marker aligned after zoom changes, too.
     map.on('zoomend', function () {
         if (trip_trace.route && trip_trace.marker) {
             trip_trace_set_progress(Math.min(1, trip_trace.elapsed / trip_trace.duration));

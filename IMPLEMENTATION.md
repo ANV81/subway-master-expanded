@@ -36,15 +36,102 @@ removed, and numeric-string transfer IDs were normalized in all starters.
 
 ## Outstanding verification and owner actions
 
-- Rotate the exposed Census key using the owner's account. Removing a key from
-  the current tree cannot invalidate it or erase it from prior Git commits.
-- The old Google Places key is removed; its owner should revoke or restrict it.
-- Verify the batch launcher by double-clicking on Windows; the Python socket and
-  HTTP readiness behavior is covered by a portable test.
-- A full online Census/LODES regeneration and regional hands-on balancing were
-  not required for the current runtime fixes. Scoring stays as calibrated.
-- Remote map tiles and address lookup are external services. The browser game
-  and local datasets do not require them.
+Status as of 2026-12-26, after PR #1 was merged:
+
+- **Pending (Census account owner):** Request and activate a replacement
+  [Census API key](https://api.census.gov/data/key_signup.html). Contact
+  [Census Data API support](mailto:census.data@census.gov) from the original
+  registration email to request invalidation of the exposed key. A signup
+  alone does not prove that the previous key was revoked. Do not share keys
+  in the repository, issues, chat, or logs. Removing a key from the current
+  tree does not invalidate it or erase it from prior Git commits.
+- **Complete in this repository (Google Places):** The inherited key and
+  Places dependency were removed. The repository owner confirms they do
+  not own the original Google Cloud project. Only that project's owner can
+  revoke or restrict its key, so that action remains outside our control.
+  No replacement Google key is required. Privately notify the upstream
+  owner if possible; do not republish the exposed key.
+- **Verified (Windows launcher):** The repository owner confirms that
+  double-clicking the updated `LaunchSubway.bat` opens the game on Windows.
+  The portable launcher test also passed with port 8001 already occupied.
+- **Partially verified (fresh data):** Full cached regeneration matched
+  the existing game data, and all 17 public source archives were refreshed
+  independently and matched the cached inputs. A new authenticated Census
+  population download for CT, NJ, NY and PA remains pending. Use the
+  isolated verification command in the README with the replacement key.
+- **Verified (regional gameplay); tuning deferred:** All six local hubs
+  passed browser gameplay tests, including save/reload and deletion. The
+  expanded 2016 starter retained its B+ grade. Small isolated networks
+  can receive high simulated fares; further balancing is a design decision,
+  not a confirmed regression. No scoring constants were changed.
+- **Verified at test time (optional services):** A live OpenStreetMap
+  tile and Esri reverse-geocoding request each returned HTTP 200 with the
+  expected content. The browser game also passed regional tests without
+  external services. Availability and service terms remain outside our
+  control.
+
+## Follow-up verification details
+
+### Reproducible regional data
+
+The complete generator was run in a separate temporary copy with all 21
+cached 2020 Census geography/population and 2023 LODES inputs. No gameplay
+files were overwritten.
+
+| Generated asset | Comparison with merged game |
+| --- | --- |
+| `json/demand.json` | Byte-for-byte match; all 2,762,500 cells identical |
+| `json/demand.u32.gz` | Decompressed bytes identical |
+| `geojson/neighborhoods.geojson` | Byte-for-byte match; 2,733 features |
+| `js/subway-metro-data.js` | Byte-for-byte match; 48 modifiers |
+| `tools/demand_metro_preview.png` | Decoded pixels identical |
+
+Differences in compression-library output do not affect decoded data.
+Separately, fresh downloads of all 13 public 2020 geographic ZIP archives
+and all four public 2023 LODES WAC archives matched the original cache
+byte-for-byte (one temporary HTTP 503 on CT LODES succeeded on retry).
+The four authenticated 2020 tract population inputs were reused from cache.
+Validation and regression tests passed against the regenerated data.
+
+`tools/verify-metro.py` provides a repeatable, non-destructive full online
+verification, or `--cached` for an offline reproduction. A different result
+requires review; the verifier does not replace any files or change calibration.
+
+### Regional browser playtest
+
+In an offline Chromium session, each local hub was tested by placing
+five synthetic stations on a simple north-south corridor. Correct local
+county labels, positive ridership, exact score after save/reload, and
+deletion back to zero fare were confirmed. There were no external requests
+or console errors.
+
+| Hub | Simulated weekday riders | Simulated fare | Grade |
+| --- | ---: | ---: | --- |
+| New York City | 45,166 | $1.84 | F |
+| Newark | 10,908 | $31.59 | F |
+| Hempstead | 17,112 | $12.83 | F |
+| White Plains | 11,537 | $28.24 | F |
+| Stamford | 16,312 | $14.12 | F |
+| Philadelphia | 32,365 | $3.59 | F |
+
+These sparse, synthetic test networks are not realistic transit networks
+or predictions of real-world fares. High simulated fares indicate the
+existing citywide scoring calibration deserves separate review if small
+standalone regional networks are intended to be competitive.
+
+A second test added five independent five-station corridors to the 2016
+starter in the five hubs outside New York City:
+
+| Metric | 2016 starter | With 25 added stations |
+| --- | ---: | ---: |
+| Stations | 462 | 487 |
+| Simulated weekday riders | 6,085,823 | 6,174,058 |
+| Simulated fare | $2.35 | $2.44 |
+| Rating | 89.170447 (B+) | 88.503440 (B+) |
+
+The expanded save reloaded with the same score. The original scoring
+constants and datasets remain unchanged. Broader route design and regional
+balance tuning are not claimed complete.
 
 ## Verification results
 

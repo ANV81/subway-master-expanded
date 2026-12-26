@@ -57,7 +57,10 @@ network access for any uncached Census inputs.
 2. Obtain and activate a free [Census API key](https://api.census.gov/data/key_signup.html).
    Set the environment variable `CENSUS_API_KEY` or save only the key in
    `tools/census_key.txt`. Both that file and `.env` are gitignored. Never commit
-   a key. The previously exposed key must be revoked/replaced by its owner.
+   a key. Prefer a local environment variable or the hidden prompt in the
+   verification command below. Do not leave a key file in the served game
+   directory while a local HTTP server is running. The previously exposed key
+   must be revoked/replaced by its owner.
 3. Run `python3 tools/build_metro_data.py` from the repository root. Downloaded
    Census geometry, population and LODES employment inputs are cached in the
    ignored `tools/metro_cache/` directory. Subsequent runs reuse valid cached
@@ -76,6 +79,35 @@ Maintain `json/demand_nyc_original.json` and `geojson/neighborhoods_nyc.geojson`
 as original NYC inputs for reproducible reruns. The generator reads those
 backups rather than repeatedly expanding its own output. Do not replace them
 with regional outputs. `geojson/landmarks.geojson` is a runtime input.
+
+## Verify a fresh data regeneration without changing the game
+
+To check the published game datasets against a fresh Census/LODES
+download, use a newly activated Census key and run from the repository root.
+On Windows, open PowerShell in the repository folder:
+
+```powershell
+py -3 -m pip install -r tools/requirements.txt
+py -3 tools/verify-metro.py
+```
+
+On macOS or Linux, substitute `python3` for `py -3`. The verifier reads
+`CENSUS_API_KEY` from your local environment, or prompts for the key with
+typing hidden. It builds in a temporary folder (including an empty download
+cache) and compares the generated game files with the current ones.
+No game data, saved games, repository files, or existing cache are replaced.
+The key is not written to disk by this tool. Do not share your key.
+
+If all 21 original inputs are already in `tools/metro_cache/`, add
+`--cached` to reproduce the build without network requests or credentials.
+
+A result of PASS means that all five output files match their existing
+content (gzip and PNG are compared after decoding). Exit code 2 means
+that data or tooling produced different results; review those differences
+before regenerating the game files. Exit code 1 indicates a failed
+regeneration. The fresh build can take several minutes and needs internet
+access and enough temporary disk space. A successful verification does
+not establish that an older exposed key was revoked.
 
 ## Repository layout
 

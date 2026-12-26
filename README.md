@@ -41,7 +41,10 @@ in the visible map area at your current zoom. Uncheck it before
 starting a trace for the full-route overview, or drag the map during playback
 to look around without stopping the trip. Recheck it to immediately recenter.
 The animation automatically slows at close zoom levels, without resetting
-progress when you zoom. Select **Reverse trip** to swap the starting station
+progress when you zoom. Trains pause for one second at each intermediate
+served stop, including before transfers, without stopping at skipped express
+stations or along walking paths. The dwell is independent of zoom and freezes
+while playback is paused. Select **Reverse trip** to swap the starting station
 and destination and immediately trace the return journey. Pause, resume,
 replay, or clear the trace; close the panel to resume building. A route is
 calculated from the current network, including custom lines and connectors. Express trains cannot board at skipped

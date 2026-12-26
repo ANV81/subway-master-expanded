@@ -78,6 +78,11 @@
                 <button id="trip-trace-play" type="button" disabled>Pause</button>
                 <button id="trip-trace-replay" type="button" disabled>Replay</button>
             </div>
+            <div class="trip-trace-speed-control">
+                <label for="trip-trace-speed">Travel speed</label>
+                <output id="trip-trace-speed-value" for="trip-trace-speed">1×</output>
+                <input id="trip-trace-speed" type="range" min="0.25" max="4" step="0.25" value="1" aria-valuetext="1 times normal speed">
+            </div>
             <label class="trip-trace-follow" for="trip-trace-follow">
                 <input id="trip-trace-follow" type="checkbox" checked> Follow trip marker
             </label>

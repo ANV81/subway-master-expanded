@@ -2,7 +2,7 @@
 // Use served stations for routing. A draw_map may also include express pass-through
 // stations, which provide geometry but must not become boarding/transfer points.
 var trip_trace = {
-    open: false, follow: true, route: null, parts: [], marker: null, markerLine: null, endpoints: [],
+    open: false, follow: true, speed: 1, route: null, parts: [], marker: null, markerLine: null, endpoints: [],
     frame: null, elapsed: 0, duration: 0, projectedLength: 0, previousTime: null, refreshTimer: null,
     dwellStops: [], nextDwell: 0, dwell: null, dwellRemaining: 0
 };
@@ -387,13 +387,22 @@ function trip_trace_render_current() {
     } else trip_trace_set_progress(fraction);
 }
 
-// The base duration is unchanged, so progress remains continuous across
-// zoom changes. Convert the route's projected length to the current zoom
-// and slow the virtual clock only when average screen speed exceeds the cap.
+function trip_trace_set_speed(value) {
+    var speed = Number(value);
+    if (!Number.isFinite(speed)) return;
+    // Match the range control's bounds and quarter-speed increments.
+    trip_trace.speed = Math.max(0.25, Math.min(4, Math.round(speed * 4) / 4));
+    $('#trip-trace-speed').val(trip_trace.speed).attr('aria-valuetext', trip_trace.speed + ' times normal speed');
+    $('#trip-trace-speed-value').text(trip_trace.speed + '×');
+}
+
+// Progress uses a virtual movement clock, so speed and zoom changes are
+// continuous. Apply the chosen pace to the existing zoom-adjusted rate:
+// even when zoomed in, every slider setting has an effect.
 function trip_trace_playback_rate() {
     var pixels = trip_trace.projectedLength * map.getZoomScale(map.getZoom(), TRIP_TRACE_REFERENCE_ZOOM);
-    if (pixels <= 0) return 1;
-    return Math.min(1, TRIP_TRACE_MAX_PIXELS_PER_SECOND * trip_trace.duration / (pixels * 1000));
+    var zoomRate = pixels > 0 ? Math.min(1, TRIP_TRACE_MAX_PIXELS_PER_SECOND * trip_trace.duration / (pixels * 1000)) : 1;
+    return trip_trace.speed * zoomRate;
 }
 
 function trip_trace_playing_status() {
@@ -570,6 +579,8 @@ function initialize_trip_trace() {
     $('#trip-trace-reverse').on('click', trip_trace_reverse);
     $('#trip-trace-play').on('click', trip_trace_toggle_play);
     $('#trip-trace-replay').on('click', trip_trace_replay);
+    $('#trip-trace-speed').on('input change', function () { trip_trace_set_speed(this.value); });
+    trip_trace_set_speed(trip_trace.speed);
     $('#trip-trace-follow').on('change', function () { trip_trace_set_follow(this.checked); });
     // A manual map drag releases the camera without interrupting playback.
     map.on('dragstart', function () {

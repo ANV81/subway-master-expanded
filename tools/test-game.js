@@ -138,6 +138,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("escapedBullet.querySelector('img')"), null);
     assert.deepEqual(snapshot(run), beforeTrace, 'Tracing must not change the save');
     assert(run("$('#trip-trace-follow').prop('checked') && trip_trace.follow"));
+    assert(run("trip_trace.speed === 1 && Number($('#trip-trace-speed').val()) === 1 && $('#trip-trace-speed-value').text() === '1×'"));
     const centered = () => assert(run('map.latLngToContainerPoint(trip_trace.marker.getLatLng()).distanceTo(trip_trace_camera_target()) <= 1.5'), 'Follow should keep the dot centered');
     centered();
     const traceZoom = run('map.getZoom()');
@@ -151,6 +152,9 @@ function assertNoInactiveLinks(run) {
     const dwellElapsed = run('trip_trace.elapsed');
     const dwellProgress = run("Number($('#trip-trace-progress').val())");
     const dwellPosition = JSON.stringify(run('trip_trace.marker.getLatLng()'));
+    run("$('#trip-trace-speed').val('4').trigger('input')");
+    assert(run("trip_trace.speed === 4 && $('#trip-trace-speed-value').text() === '4×'"));
+    assert.equal(run('trip_trace.dwellRemaining'), 1000, 'Speed changes must not reset the station dwell');
     run('trip_trace_advance(400); trip_trace_render_current()');
     assert.equal(run('trip_trace.dwellRemaining'), 600);
     assert.equal(run('trip_trace.elapsed'), dwellElapsed);
@@ -163,6 +167,9 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("Number($('#trip-trace-progress').val())"), dwellProgress);
     assert(run('trip_trace.markerLine === trip_trace.dwell.part.line && trip_trace.dwellRemaining === 600'));
     centered();
+    run("$('#trip-trace-speed').val('0.25').trigger('input')");
+    assert.equal(run('trip_trace.dwellRemaining'), 600);
+    assert.equal(run('trip_trace.speed'), 0.25);
     run('trip_trace_play()');
     assert.match(run("$('#trip-trace-status').text()"), /^Stopped at /);
     run('trip_trace_cancel_frame(); trip_trace_advance(599); trip_trace_render_current()');
@@ -175,6 +182,8 @@ function assertNoInactiveLinks(run) {
     assert(run('trip_trace.elapsed') > dwellElapsed, 'Movement resumes automatically after one second');
     run(`map.setZoom(${traceZoom}, {animate:false}); trip_trace_replay(); trip_trace_cancel_frame()`);
     assert(run('trip_trace.elapsed === 0 && trip_trace.nextDwell === 0 && trip_trace.dwell === null'));
+    assert.equal(run('trip_trace.speed'), 0.25, 'Replay must preserve the selected speed');
+    run("$('#trip-trace-speed').val('1').trigger('change')");
     run('trip_trace_set_progress(0.5)');
     centered();
     assert.equal(run('map.getZoom()'), traceZoom);
@@ -183,9 +192,24 @@ function assertNoInactiveLinks(run) {
     run('map.setZoom(12, {animate:false}); trip_trace.elapsed = trip_trace.duration * 0.25; trip_trace_set_progress(0.25)');
     const overviewRate = run('trip_trace_playback_rate()');
     const preservedElapsed = run('trip_trace.elapsed');
+    const beforeSpeedPosition = JSON.stringify(run('trip_trace.marker.getLatLng()'));
+    run("$('#trip-trace-speed').val('0.5').trigger('input')");
+    assert.equal(run('trip_trace_playback_rate()'), overviewRate * 0.5);
+    assert.equal(run("$('#trip-trace-speed-value').text()"), '0.5×');
+    assert.equal(run('trip_trace.elapsed'), preservedElapsed);
+    assert.equal(JSON.stringify(run('trip_trace.marker.getLatLng()')), beforeSpeedPosition);
+    run("$('#trip-trace-speed').val('4').trigger('input')");
+    assert.equal(run('trip_trace_playback_rate()'), overviewRate * 4);
+    run("$('#trip-trace-speed').val('1').trigger('change')");
     run('map.setZoom(18, {animate:false})');
     const closeRate = run('trip_trace_playback_rate()');
     assert(closeRate > 0 && closeRate < overviewRate, 'Close zoom must slow playback');
+    run("$('#trip-trace-speed').val('2').trigger('input')");
+    assert.equal(run('trip_trace_playback_rate()'), closeRate * 2, 'Speed must adjust even at high zoom');
+    assert.equal(run('trip_trace.elapsed'), preservedElapsed);
+    run("$('#trip-trace-speed').val('0.25').trigger('input')");
+    assert.equal(run('trip_trace_playback_rate()'), closeRate * 0.25);
+    run("$('#trip-trace-speed').val('1').trigger('change')");
     assert.equal(run('trip_trace.elapsed'), preservedElapsed, 'Zoom must not jump progress');
     assert.equal(run("Number($('#trip-trace-progress').val())"), 25);
     run('trip_trace.previousTime = 1000; trip_trace_tick(1100); trip_trace_cancel_frame()');
@@ -205,7 +229,8 @@ function assertNoInactiveLinks(run) {
     centered();
     assert(run('trip_trace.frame !== null'));
     // Reversing during playback must start a new return journey immediately.
-    run("$('#trip-trace-reverse').trigger('click')");
+    run("$('#trip-trace-speed').val('1.5').trigger('input'); $('#trip-trace-reverse').trigger('click')");
+    assert(run("trip_trace.speed === 1.5 && $('#trip-trace-speed-value').text() === '1.5×'"));
     assert(run("Number($('#trip-trace-from').val()) === routeB && Number($('#trip-trace-to').val()) === routeA"));
     assert(run('trip_trace.route[0].from === routeB && trip_trace.route[trip_trace.route.length - 1].to === routeA'));
     assert(run('trip_trace.frame !== null && trip_trace.elapsed === 0 && trip_trace.endpoints.length === 2'));
@@ -215,6 +240,8 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run), beforeTrace, 'Reversing must not change the save');
     run("$('#trip-trace-clear').trigger('click')");
     assert(run("$('#trip-trace-reverse').prop('disabled') && trip_trace.frame === null"));
+    assert.equal(run('trip_trace.speed'), 1.5, 'Clearing a trip keeps the speed preference');
+    run("$('#trip-trace-speed').val('1').trigger('change')");
     run("$('#trip-trace-from').val(String(routeA)).trigger('change'); $('#trip-trace-to').val(String(routeA)).trigger('change')");
     assert(run("$('#trip-trace-reverse').prop('disabled')"));
     run('trip_trace_close();');

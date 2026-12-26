@@ -291,7 +291,7 @@ function trip_trace_summary(route) {
 function trip_trace_bullet_icon(line) {
     var bullet = document.createElement('span');
     bullet.className = 'trip-trace-bullet';
-    var label = 'WALK';
+    var label = 'XFER';
     if (line) {
         // Existing airport bullets use a numeric HTML entity. Decode labels
         // in an inert textarea and render as text, never as saved-game HTML.
@@ -382,7 +382,7 @@ function trip_trace_render_current() {
     var fraction = Math.min(1, trip_trace.elapsed / trip_trace.duration);
     if (trip_trace.dwell) {
         // Hold on the incoming train's track at the stop. In particular, do
-        // not switch to the next train/WALK icon until the dwell has ended.
+        // not switch to the next train/XFER icon until the dwell has ended.
         trip_trace_render_marker(trip_trace.dwell.part, 1, fraction);
     } else trip_trace_set_progress(fraction);
 }

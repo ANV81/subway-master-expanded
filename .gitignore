@@ -2,3 +2,12 @@
 node_modules/
 .DS_Store
 ftp.py
+
+.env
+tools/census_key.txt
+tools/metro_cache/
+*.kate-swp
+*.swp
+__pycache__/
+*.pyc
+tools/bns_saved_game*.json

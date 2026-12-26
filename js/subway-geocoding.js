@@ -12,7 +12,14 @@ class Geocoder {
 
         var geo = this;
 
-        geocode_service.reverse().distance(500).latlng(this.latlng).run(function(error, result) {
+        var generation = game_generation;
+        var finished = false;
+        var timeout = setTimeout(function () { complete(true, null); }, 2500);
+        function complete(error, result) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timeout);
+            if (generation !== game_generation || line.name === 'N/A' || N_lines[line.id] !== line) return;
             geo.name = '';
             geo.info = '';
             
@@ -21,7 +28,7 @@ class Geocoder {
 
             var geocode_success = false;
             if (error) {
-                console.error("Reverse geocode failed:", error);
+                if (DEBUG_MODE) console.warn("Reverse geocode unavailable; using local labels.");
             } else {
                 var address = (result && result.address) ? result.address : {};
                 var geocoded_name = address.Address || address.Match_addr || "";
@@ -113,14 +120,25 @@ class Geocoder {
                 geo.name = 'New Station';
             }
 
-            geocode_to_station(geo, line, borough, neighborhood)
-        });
+            geocode_to_station(geo, line, borough, neighborhood);
+        }
+        if (!navigator.onLine || !L.esri || !L.esri.Geocoding) complete(true, null);
+        else {
+            try { get_geocode_service().reverse().distance(500).latlng(this.latlng).run(complete); }
+            catch (err) { complete(true, null); }
+        }
     }
 }
 
-var geocode_service = L.esri.Geocoding.geocodeService({
-    url: "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer"
-});
+var geocode_service = null;
+function get_geocode_service() {
+    if (!geocode_service) {
+        geocode_service = L.esri.Geocoding.geocodeService({
+            url: "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer"
+        });
+    }
+    return geocode_service;
+}
 
 function clean_address(addr) {
     addr = addr.replace(/(\d*-?\d*)\s/g, " ").trim().replace(/^[NWES]\s/g, "");

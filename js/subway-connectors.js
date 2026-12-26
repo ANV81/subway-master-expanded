@@ -23,6 +23,7 @@ function find_line_by_id(id) {
 function is_connector(line) { return !!(line && line.is_connector); }
 
 function find_connector_parent(line) {
+  if (!line) return null;
   if (line.connector_parent) {
     var p = find_line_by_name(line.connector_parent, 1);
     if (p && p !== line) return p;
@@ -38,7 +39,7 @@ function find_connector_parent(line) {
   return best;
 }
 
-function looks_like_connector(line) { return is_connector(line) || !!find_connector_parent(line); }
+function looks_like_connector(line) { return is_connector(line) || !!(line && line.id <= CONNECTOR_LAST_ID && find_connector_parent(line)); }
 
 function is_created_connector(line) {
   return !!(line && line.id >= CONNECTOR_FIRST_ID && line.id <= CONNECTOR_LAST_ID &&
@@ -78,16 +79,6 @@ function add_connector_to_group(connector, parent) {
   } catch (err) {
     console.warn('Connectors: could not create a line group for ' + parent.name, err);
     return false;
-  }
-}
-
-function redraw_all_lines() {
-  try {
-    for (var j = 0; j < N_lines.length; j++) N_lines[j].generate_draw_map();
-    for (j = 0; j < N_lines.length; j++) N_lines[j].draw();
-    if (typeof station_layer !== 'undefined') station_layer.bringToFront();
-  } catch (err) {
-    console.warn('Connectors: redraw error (ignored):', err);
   }
 }
 
@@ -500,19 +491,6 @@ function reset_line_slot(line) {
   line.connector_parent = null;
 }
 
-function redraw_after_delete() {
-  var j;
-  for (j = 0; j < N_lines.length; j++) {
-    try { N_lines[j].generate_draw_map(); N_lines[j].generate_control_points(); }
-    catch (err) { console.warn('Delete line: redraw prep error on ' + N_lines[j].name + ' (ignored):', err); }
-  }
-  for (j = 0; j < N_lines.length; j++) {
-    try { N_lines[j].draw(); }
-    catch (err) { console.warn('Delete line: draw error on ' + N_lines[j].name + ' (ignored):', err); }
-  }
-  if (typeof station_layer !== 'undefined') station_layer.bringToFront();
-}
-
 function select_default_line() {
   N_active_line = find_line_by_name('A');
   $('.subway-clickable').removeClass('subway-selected');
@@ -538,7 +516,7 @@ function delete_line(line) {
     reset_line_slot(t.line);
   }
   update_user_group_visibility();
-  redraw_after_delete();
+  redraw_all_lines();
   if (typeof calculate_ridership === 'function' && typeof RIDERSHIP_NOCHANGE !== 'undefined') {
     for (var k = 0; k < kept.length; k++) {
       try { calculate_ridership(kept[k], RIDERSHIP_NOCHANGE); } catch (err) { }
@@ -549,6 +527,7 @@ function delete_line(line) {
   connectors_refresh_popups();
   if (N_active_line) generate_route_diagram(N_active_line);
   if (typeof calculate_total_ridership === 'function') calculate_total_ridership();
+  refresh_line_controls();
   if (targets.length > 1) return 'Deleted ' + name + ' and ' + (targets.length - 1) + ' connector(s).';
   return 'Deleted ' + name + '.';
 }
@@ -686,109 +665,19 @@ function submit_delete_line_panel() {
   update_delete_line_button();
 }
 
+function refresh_line_controls() {
+  sync_connector_buttons();
+  update_delete_line_button();
+  fix_connector_button_display();
+  update_user_group_visibility();
+}
+
 $(function () {
   add_panel_styles();
   ensure_custom_connector_group();
-  update_user_group_visibility();
   build_connector_panel();
   build_delete_line_panel();
   $('#add-connector-btn').on('click', toggle_connector_panel);
   rebuild_connector_buttons();
-  move_created_connectors_out_of_builtin();
-  update_delete_line_button();
-
-  // Runs right after the game's own Show/Hide handler: follow its state.
-  $('#add-lines').on('click', function () {
-    update_user_group_visibility();
-    setTimeout(function () { update_user_group_visibility(); fix_connector_button_display(); }, 0);
-  });
-
-  var builtin = document.getElementById('connector-group');
-  if (builtin && window.MutationObserver) {
-    new MutationObserver(function () {
-      try { move_created_connectors_out_of_builtin(); } catch (err) { }
-    }).observe(builtin, { childList: true });
-  }
-
-  setInterval(function () {
-    try { sync_connector_buttons(); } catch (err) { console.warn('Connectors: sync error (ignored):', err); }
-    update_delete_line_button();
-    fix_connector_button_display();
-    update_user_group_visibility();
-  }, 1000);
-});
-
-$(function () {
-  if (typeof load_game_json !== 'function') return;
-  var original_load_game_json = load_game_json;
-  window.load_game_json = function () {
-    var result = original_load_game_json.apply(this, arguments);
-    try { sync_connector_buttons(); } catch (err) { console.warn('Connectors: sync after load failed (ignored):', err); }
-    update_delete_line_button();
-    update_user_group_visibility();
-    return result;
-  };
-});
-
-$(function () {
-  if (typeof add_custom_line_selector !== 'function') return;
-  var original_add_custom_line_selector = add_custom_line_selector;
-  window.add_custom_line_selector = function (custom_line_name) {
-    if (custom_line_name == 'N/A') return;
-    var result = original_add_custom_line_selector.apply(this, arguments);
-    ensure_custom_connector_group();
-    update_user_group_visibility();
-    update_delete_line_button();
-    setTimeout(update_delete_line_button, 0);
-    return result;
-  };
-});
-
-$(function () {
-  window.find_line_by_html = function (html) {
-    var fallback = null;
-    for (var i = 0; i < N_lines.length; i++) {
-      var l = N_lines[i];
-      if (!l || l.html != html) continue;
-      if (!looks_like_connector(l)) return l;
-      if (!fallback) fallback = l;
-    }
-    return fallback;
-  };
-  console.log('Connectors v9 loaded: your lines + connectors stay hidden until Show Additional Lines; empty groups never show.');
-});
-
-$(function () {
-  if (typeof line_select_click_handler !== 'function') {
-    console.warn('Connectors: line_select_click_handler not found.');
-    return;
-  }
-  var original_line_select_click_handler = line_select_click_handler;
-  line_select_click_handler = function (el) {
-    var connector_id = el.attr('data-line-id');
-    if (!el.attr('data-connector') || connector_id === undefined) {
-      var result = original_line_select_click_handler(el);
-      if (is_connector(N_active_line)) {
-        var parent = find_connector_parent(N_active_line);
-        if (parent) {
-          N_active_line = parent;
-          connectors_refresh_popups();
-          generate_route_diagram(N_active_line);
-        }
-      }
-      return result;
-    }
-    var line = find_line_by_id(connector_id);
-    if (!line) {
-      console.warn('Connectors: no line with id ' + connector_id);
-      return original_line_select_click_handler(el);
-    }
-    try { original_line_select_click_handler(el); }
-    catch (err) { console.warn('Connectors: original handler error (ignored):', err); }
-    N_active_line = line;
-    $('.subway-selected').removeClass('subway-selected');
-    el.addClass('subway-selected');
-    connectors_refresh_popups();
-    generate_route_diagram(N_active_line);
-  };
+  refresh_line_controls();
 });

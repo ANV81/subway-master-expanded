@@ -1,42 +1,42 @@
 
 var neighborhoods = new L.geoJson();
-
-$.ajax({
-    dataType: "json",
-    url: "geojson/neighborhoods.geojson",
-    success: function(data) {
-        $(data.features).each(function(key, data) {
-            neighborhoods.addData(data);
-        });
-    }
-}).error(function() {});
-
 var landmarks = new L.geoJson();
-//landmarks.addTo(map);
-
-$.ajax({
-    dataType: "json",
-    url: "geojson/landmarks.geojson",
-    success: function(data) {
-        $(data.features).each(function(key, data) {
-            landmarks.addData(data);
-        });
-    }
-}).error(function() {});
-
-var tracts = new L.geoJson();
-var tracts_layers;
-var turf_polygons = {};
-
-var tract_centroids = {};
-var tract_nearby = {};
-
 var demand = [];
 var N_demand_station_links = {};
+var startup_ready = false;
+var game_loading = false;
 
-$.getJSON( "json/demand.json", function( data ) {
-    demand = data;
-});
+function set_startup_status(message) {
+    $('#startup-status').text(message);
+}
+
+function set_game_controls_enabled(enabled) {
+    $('#game-start-scratch, .game-start-button:not(.game-start-greyed), #game-load')
+        .attr('aria-disabled', String(!enabled));
+    $('#metro-preset, #fileElem').prop('disabled', !enabled);
+}
+
+function can_start_game() {
+    return startup_ready && !game_loading;
+}
+
+function initialize_startup_assets() {
+    set_game_controls_enabled(false);
+    Promise.all([
+        fetch_json("geojson/neighborhoods.geojson"),
+        fetch_json("geojson/landmarks.geojson"),
+        fetch_demand()
+    ]).then(function (assets) {
+        neighborhoods.addData(assets[0]);
+        landmarks.addData(assets[1]);
+        demand = assets[2];
+        startup_ready = true;
+        set_game_controls_enabled(true);
+        set_startup_status("Ready. Choose a starting map or start from scratch.");
+    }).catch(function (err) {
+        set_startup_status("Could not load local game data. " + err.message + ". Start the local server and reload.");
+    });
+}
 
 var additional_lines_shown = false;
 $('#add-lines').click(function(e) {
@@ -49,6 +49,7 @@ $('#add-lines').click(function(e) {
         $(".subway-hidden").show();
         additional_lines_shown = true;
     }
+    refresh_line_controls();
 });
 
 var N_custom_line_shown = false;
@@ -78,26 +79,19 @@ $("#route-header").click(function(e) {
 
 var N_number_of_shuttles = 0;
 var N_game_started = false;
+var game_generation = 0;
+var HEADLESS_MODE = false;
 
 function initialize_game_state() {
 
-    if (N_stations != null) {
-        // Reset the map
-        for (var i = 0; i < N_stations.length; i++) {
-            N_stations[i].del();
-        }
-    }
-
-    if (N_lines != null) {
-        for (var j = 0; j < N_lines.length; j++) {
-            N_lines[j].generate_draw_map();
-        }
-        for (j = 0; j < N_lines.length; j++) {
-            N_lines[j].draw();
-        }
-    }
-
+    // Clear old map layers in bulk without redistributing their demand.
+    game_generation++;
+    station_layer.clearLayers();
+    curve_layer.clearLayers();
     station_layer.bringToFront();
+    N_transfer_state = 0;
+    N_transfer_origin = -1;
+    N_transfer_end = -1;
 
     number_of_shuttles = 1;
 
@@ -210,7 +204,7 @@ var map = L.map('map', {
 }).setView([40.713, -74.006], 13);
 
 
-L.tileLayer.provider('OpenStreetMap.Mapnik').addTo(map);
+if (navigator.onLine) L.tileLayer.provider('OpenStreetMap.Mapnik').addTo(map);
 /*
 L.tileLayer('http://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
         attribution: '',
@@ -228,10 +222,12 @@ map.addLayer(debug_layer);
 
 initialize_game_state();
 
-var HEADLESS_MODE = false;
 var CUSTOM_CITY_NAME = "";
 
 $(function() {
+
+    initialize_startup_assets();
+    calculate_total_ridership();
 
     // Event handlers
     map.on('click', handle_map_click);
@@ -264,9 +260,7 @@ $(function() {
         save_game_json();
     });
     $('#game-load').click(function(e) {
-        if (fileElem) {
-            fileElem.click();
-        }
+        if (can_start_game()) document.getElementById("fileElem").click();
         e.preventDefault(); // prevent navigation to "#"
     });
 
@@ -330,6 +324,7 @@ $(function() {
         if (!issue) {
             add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text);
             add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text);
+            refresh_line_controls();
 
             $('#custom-line-name').removeClass('issue');
             $('#custom-line-css-bg').removeClass('issue');
@@ -349,36 +344,23 @@ $(function() {
     $("#custom-line-options").hide();
     $("#custom-lines").hide();
 
-    // Starter screen
+    // Starter screen: local data must be ready before players can edit or load.
     $("#game-start-scratch").click(function() {
+        if (!can_start_game()) return;
+        N_game_started = true;
         $("#starter").hide();
     });
 
     $(".game-start-button").not(".game-start-greyed").click(function() {
+        if (!can_start_game()) return;
         handle_server_file("game-starters/" + $(this).attr("id") + ".json");
-        /*
-        $(".subway-shuttle-add").remove();
-        $(".subway-shuttle").parent().append(newShuttleTemplate(number_of_shuttles+1));
-        $(".subway-shuttle").parent().append(newShuttleTemplate(number_of_shuttles+2));
-        $(".subway-shuttle").removeClass("subway-shuttle-add");
-        $(".subway-shuttle").children(".content").text("S");
-        $(".subway-shuttle").parent().append(newShuttleTemplate(number_of_shuttles+3));
-
-        number_of_shuttles = 3;*/
-        $("#starter").hide();
-    });
-    
-    var input = document.getElementById('pac-input');
-    var autocomplete = new google.maps.places.Autocomplete(input, {types: ["(cities)"]});
-    autocomplete.addListener('place_changed', function() {
-        var place = autocomplete.getPlace();
-        
-        CUSTOM_CITY_NAME = place.name;
-        
-        var place_lat = place.geometry.location.lat();
-        var place_lng = place.geometry.location.lng();
-        map.panTo(L.latLng(place_lat, place_lng));
-        $("#starter").hide();
     });
 
+    $('#metro-preset').on('change', function () {
+        if (!can_start_game() || !this.value) return;
+        var coords = this.value.split(',').map(Number);
+        map.setView(coords, 13);
+        N_game_started = true;
+        $("#starter").hide();
+    });
 });

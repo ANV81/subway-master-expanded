@@ -65,7 +65,7 @@ function debug_voxels() {
             var voxel_j = Math.round((lng - LNG_MIN)/VOXELS_RES_LNG);
 
             console.log("Adding voxel at "+voxel_i.toString()+","+voxel_j.toString());
-            var voxel = L.rectangle([[lat, lng], [lat+VOXELS_RES_LAT, lng+VOXELS_RES_LNG]], {color: "#ff7800", weight: 0, fillOpacity: demand[voxel_i][voxel_j]/1000.0});
+            var voxel = L.rectangle([[lat, lng], [lat+VOXELS_RES_LAT, lng+VOXELS_RES_LNG]], {color: "#ff7800", weight: 0, fillOpacity: demand_at(voxel_i, voxel_j)/1000.0});
             voxel.addTo(map);
 
         }
@@ -73,8 +73,8 @@ function debug_voxels() {
 }
 
 function show_demand_layer() {
-    var image_url = "tools/demand.png";
-    var image_bounds = [[LAT_MIN, LNG_MAX], [LAT_MAX, LNG_MIN]];
+    var image_url = "tools/demand_metro_preview.png";
+    var image_bounds = [[LAT_MIN, LNG_MIN], [LAT_MAX, LNG_MAX]];
     L.imageOverlay(image_url, image_bounds).addTo(map);
 }
 
@@ -85,10 +85,9 @@ function debug_control_points(c) {
 }
 
 function redraw_all_lines() {
-    for (var i = 0; i < N_lines.length; i++) {
-        N_lines[i].draw();
-    }
-
+    N_lines.forEach(function (line) { line.generate_draw_map(); });
+    N_lines.forEach(function (line) { line.generate_control_points(); });
+    N_lines.forEach(function (line) { line.draw(); });
     station_layer.bringToFront();
 }
 
@@ -146,8 +145,9 @@ function clear_debug_layer() {
 }
 
 function recalculate_all_ridership(instruction) {
+    if (instruction === RIDERSHIP_ADD) N_demand_station_links = {};
     for (var i = 0; i < N_stations.length; i++) {
-        calculate_ridership(i, instruction);
+        if (N_stations[i] && N_stations[i].active) calculate_ridership(i, instruction);
     }
 
 }

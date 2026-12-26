@@ -96,7 +96,7 @@ class Station {
         // One bullet per group. Clicking it deletes the selected line if it's in the group.
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
-            var target = (g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
+            var target = (N_active_line && g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
             station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="background-color: '+g.shown.color_bg+'; color: '+g.shown.color_text+';"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete '+N_lines[target].name+'</span></div>';
         }
         station_content += ' </div>';
@@ -104,7 +104,7 @@ class Station {
         station_content += '<div class="station-buttons"><div class="station-content-button station-transfer" id="transfer-'+this.id.toString()+'">Transfer</div>';
 
         // Build shows whenever the selected line isn't at this station.
-        if (N_active_line.stations.indexOf(this.id) === -1) {
+        if (N_active_line && N_active_line.stations.indexOf(this.id) === -1) {
             station_content += '<div class="station-content-button station-build line-'+N_active_line.id.toString()+'" id="build-'+this.id.toString()+'">Build <div class="subway-line-mini '+N_active_line.css+'" style="background-color: '+N_active_line.color_bg+'; color: '+N_active_line.color_text+';"><div class="height_fix"></div><div class="content">'+N_active_line.html+'</div></div></div>';
         }
 
@@ -141,6 +141,7 @@ class Station {
     }
 
     del() {
+        if (!this.active) return;
 
         // Remove the marker.
         if (!HEADLESS_MODE) {
@@ -149,6 +150,11 @@ class Station {
 
         // Set the station to "inactive".
         this.active = false;
+        if (N_transfer_origin === this.id || N_transfer_end === this.id) {
+            N_transfer_state = 0;
+            N_transfer_origin = -1;
+            N_transfer_end = -1;
+        }
 
         var impacted_lines = [];
 
@@ -175,14 +181,16 @@ class Station {
         }
 
         // Remove transfers
-        for (var j = 0; j < N_transfers.length; j++) {
+        for (var j = N_transfers.length - 1; j >= 0; j--) {
             var transfer = N_transfers[j];
             if (this.id == transfer.origin || this.id == transfer.end) {
                 transfer.undraw();
+                N_transfers.splice(j, 1);
             }
         }
 
         // Trigger ridership recalculation for nearby stations
+        this.lines = [];
         calculate_ridership(this.id, RIDERSHIP_DELETE);
 
     }
@@ -211,7 +219,7 @@ function geocode_to_station(geo, line, borough, neighborhood) {
     var N_station = new Station(geo.latlng.lat, geo.latlng.lng, geo.name, geo.info);
 
     N_stations[N_station.id] = N_station;
-    var new_index = N_active_line.insert_station(N_station.id);
+    var new_index = line.insert_station(N_station.id);
 
     N_station.borough = borough;
     N_station.neighborhood = neighborhood;
@@ -220,13 +228,13 @@ function geocode_to_station(geo, line, borough, neighborhood) {
 
     N_station.marker.openPopup();
 
-    var impacted_lines = [N_active_line.id];
+    var impacted_lines = [line.id];
     // Add drawmaps of nearby stations
     var start_index = Math.max(0, new_index - SHARED_STRETCH_THRESHOLD);
-    var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, N_active_line.stations.length);
+    var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, line.stations.length);
     for (var j = start_index; j < end_index; j++) {
-        for (var k = 0; k < N_stations[N_active_line.stations[j]].drawmaps().length; k++) {
-            var drawmaps = N_stations[N_active_line.stations[j]].drawmaps();
+        for (var k = 0; k < N_stations[line.stations[j]].drawmaps().length; k++) {
+            var drawmaps = N_stations[line.stations[j]].drawmaps();
             if (!is_in_array(drawmaps[k], impacted_lines)) {
                 impacted_lines.push(drawmaps[k]);
             }
@@ -242,7 +250,7 @@ function geocode_to_station(geo, line, borough, neighborhood) {
     }
 
     station_layer.bringToFront();
-    generate_route_diagram(line);
+    generate_route_diagram(N_active_line);
 
     calculate_total_ridership();
 

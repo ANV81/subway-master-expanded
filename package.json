@@ -1,8 +1,14 @@
 {
   "dependencies": {
-    "http-server": "^14.1.1",
-    "jsonfile": "^6.1.0",
-    "progress": "^2.0.3",
-    "turf": "^3.0.14"
+    "http-server": "^14.1.1"
+  },
+  "scripts": {
+    "start": "http-server -a 127.0.0.1 -p 8001 -c-1",
+    "validate": "node tools/validate-data.js",
+    "test": "node tools/test-game.js",
+    "pack-demand": "node tools/pack-demand.js"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
   }
 }

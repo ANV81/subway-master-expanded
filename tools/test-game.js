@@ -252,7 +252,7 @@ function assertNoInactiveLinks(run) {
       return false;
     })()`);
     // A shared-station change switches directly to the next train bullet,
-    // without displaying a WALK marker when no walking edge exists.
+    // without displaying a XFER marker when no walking edge exists.
     run(`$('#trip-trace-from').val('3').trigger('change'); $('#trip-trace-to').val('6').trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
     assert.equal(bulletLabel(), '1');
     assert(run('trip_trace.route.every(edge => edge.line !== null)'));
@@ -273,9 +273,9 @@ function assertNoInactiveLinks(run) {
     run('trip_trace.elapsed = trip_trace.dwellStops[0].elapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
     assert.equal(bulletLabel(), 'A', 'Stay aboard the train for the full station dwell before walking');
     run('trip_trace_advance(1000); trip_trace_advance(100); trip_trace_render_current()');
-    assert.equal(bulletLabel(), 'WALK');
+    assert.equal(bulletLabel(), 'XFER');
     assert(selectTraceLeg('part.line === null'));
-    assert.equal(bulletLabel(), 'WALK');
+    assert.equal(bulletLabel(), 'XFER');
     assert(run("trip_trace.marker.getElement().firstElementChild.classList.contains('trip-trace-bullet-walk')"));
     assert(selectTraceLeg('part.line === onward'));
     assert.equal(bulletLabel(), '1');
@@ -290,7 +290,7 @@ function assertNoInactiveLinks(run) {
     run('trip_trace_cancel_frame();');
     assert(run('trip_trace.dwellStops.length === 1 && trip_trace.dwellStops[0].station === 3 && trip_trace.nextDwell === 0 && trip_trace.dwell === null'));
     assert(selectTraceLeg('part.line === null'));
-    assert.equal(bulletLabel(), 'WALK');
+    assert.equal(bulletLabel(), 'XFER');
     assert(selectTraceLeg('part.line === express'));
     assert.equal(bulletLabel(), 'A');
     run('trip_trace_replay(); trip_trace_cancel_frame()');

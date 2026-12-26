@@ -35,7 +35,7 @@ the upper left of the map. Choose an origin and destination from the station
 lists, or click two existing stations directly on the map. Select **Trace route**
 to view an itinerary and follow the route's colored subway bullet along the
 actual drawn tracks. The bullet uses the current service's label and colors,
-including custom lines and connectors, and switches to **WALK** on pedestrian
+including custom lines and connectors, and switches to **XFER** on pedestrian
 transfers. **Follow trip marker** is enabled by default and keeps it centered
 in the visible map area at your current zoom. Uncheck it before
 starting a trace for the full-route overview, or drag the map during playback

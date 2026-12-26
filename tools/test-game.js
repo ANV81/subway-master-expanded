@@ -110,8 +110,12 @@ function assertNoInactiveLinks(run) {
     assert(run(`Array.from(trip_trace_graph().values()).flat().filter(edge => edge.line).length ===
       N_lines.reduce((count, line) => count + Math.max(0, line.stations.length - 1) * 2, 0)`));
     run(`N_game_started = true; trip_trace_open();
-      var routeA = N_lines[0].stations[0], routeB = N_lines[0].stations[3];
-      N_stations[routeA].marker.fire('click'); N_stations[routeB].marker.fire('click');`);
+      var routeA = N_lines[0].stations[0], routeB = N_lines[0].stations[3];`);
+    assert(run("$('#trip-trace-reverse').prop('disabled')"));
+    run("N_stations[routeA].marker.fire('click')");
+    assert(run("$('#trip-trace-reverse').prop('disabled')"));
+    run("N_stations[routeB].marker.fire('click')");
+    assert(!run("$('#trip-trace-reverse').prop('disabled')"));
     assert.equal(run("Number($('#trip-trace-from').val())"), run('routeA'));
     assert.equal(run("Number($('#trip-trace-to').val())"), run('routeB'));
     const beforeTrace = snapshot(run);
@@ -126,6 +130,21 @@ function assertNoInactiveLinks(run) {
     run('trip_trace_set_progress(0.5)');
     centered();
     assert.equal(run('map.getZoom()'), traceZoom);
+    // Zoom-aware timing slows the virtual clock, rather than changing the
+    // total duration or jumping to a different point on the trip.
+    run('map.setZoom(12, {animate:false}); trip_trace.elapsed = trip_trace.duration * 0.25; trip_trace_set_progress(0.25)');
+    const overviewRate = run('trip_trace_playback_rate()');
+    const preservedElapsed = run('trip_trace.elapsed');
+    run('map.setZoom(18, {animate:false})');
+    const closeRate = run('trip_trace_playback_rate()');
+    assert(closeRate > 0 && closeRate < overviewRate, 'Close zoom must slow playback');
+    assert.equal(run('trip_trace.elapsed'), preservedElapsed, 'Zoom must not jump progress');
+    assert.equal(run("Number($('#trip-trace-progress').val())"), 25);
+    run('trip_trace.previousTime = 1000; trip_trace_tick(1100); trip_trace_cancel_frame()');
+    assert(Math.abs(run('trip_trace.elapsed') - preservedElapsed - 100 * closeRate) < 1e-7, 'Tick must apply the zoom-dependent speed');
+    run(`map.setZoom(${traceZoom}, {animate:false})`);
+    assert(run('trip_trace_playback_rate() > 0'));
+    centered();
     run("$('#trip-trace-follow').prop('checked', false).trigger('change')");
     const freeCenter = JSON.stringify(run('map.getCenter()'));
     run('trip_trace_set_progress(0.9)');
@@ -137,6 +156,19 @@ function assertNoInactiveLinks(run) {
     run("$('#trip-trace-follow').prop('checked', true).trigger('change'); trip_trace_set_progress(1); trip_trace_replay();");
     centered();
     assert(run('trip_trace.frame !== null'));
+    // Reversing during playback must start a new return journey immediately.
+    run("$('#trip-trace-reverse').trigger('click')");
+    assert(run("Number($('#trip-trace-from').val()) === routeB && Number($('#trip-trace-to').val()) === routeA"));
+    assert(run('trip_trace.route[0].from === routeB && trip_trace.route[trip_trace.route.length - 1].to === routeA'));
+    assert(run('trip_trace.frame !== null && trip_trace.elapsed === 0 && trip_trace.endpoints.length === 2'));
+    centered();
+    run("$('#trip-trace-reverse').trigger('click')");
+    assert(run('trip_trace.route[0].from === routeA && trip_trace.route[trip_trace.route.length - 1].to === routeB'));
+    assert.deepEqual(snapshot(run), beforeTrace, 'Reversing must not change the save');
+    run("$('#trip-trace-clear').trigger('click')");
+    assert(run("$('#trip-trace-reverse').prop('disabled') && trip_trace.frame === null"));
+    run("$('#trip-trace-from').val(String(routeA)).trigger('change'); $('#trip-trace-to').val(String(routeA)).trigger('change')");
+    assert(run("$('#trip-trace-reverse').prop('disabled')"));
     run('trip_trace_close();');
     assert(run('!trip_trace.open && trip_trace.frame === null && trip_trace.marker === null && trip_trace.endpoints.length === 0'));
     load(run, {lines: [], stations: [], transfers: []});
@@ -160,7 +192,13 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('find_trip_trace_route(0,0)'), null);
     run(`trip_trace_open(); $('#trip-trace-from').val('0'); $('#trip-trace-to').val('5'); trip_trace_run();`);
     assert.match(run("$('#trip-trace-status').text()"), /No connected route/);
-    run(`$('#trip-trace-to').val('4'); trip_trace_run(); traceWalk.undraw(); N_transfers = [];`);
+    run(`$('#trip-trace-to').val('4').trigger('change'); trip_trace_run();
+      trip_trace_cancel_frame(); trip_trace.elapsed = trip_trace.duration; trip_trace_tick(0);`);
+    assert.match(run("$('#trip-trace-status').text()"), /Arrived at Destination/);
+    run("$('#trip-trace-reverse').trigger('click')");
+    assert(run('trip_trace.route[0].from === 4 && trip_trace.route[trip_trace.route.length - 1].to === 0'));
+    assert(run('trip_trace.route.some(edge => edge.line === null) && trip_trace.route.some(edge => edge.parts[0].reverse)'));
+    run('traceWalk.undraw(); N_transfers = [];');
     assert(run('trip_trace.route === null && trip_trace.marker === null && trip_trace.frame === null'));
     assert.equal(run('find_trip_trace_route(0,4)'), null);
     run('trip_trace_close();');

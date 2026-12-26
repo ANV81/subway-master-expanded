@@ -1,0 +1,50 @@
+"""Run a loopback-only HTTP server and open the browser once it serves the game."""
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import threading
+import urllib.request
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent.parent
+
+def make_server(port=8001):
+    handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT))
+    for candidate in (port, 0):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", candidate), handler)
+        except OSError:
+            if candidate == 0:
+                raise
+
+def launch(port=8001, open_browser=True):
+    if not (ROOT / "index.html").is_file():
+        raise RuntimeError("index.html is missing")
+    with make_server(port) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"Server returned HTTP {response.status}")
+            if not worker.is_alive():
+                raise RuntimeError("HTTP server stopped during startup")
+            print(f"Subway is ready at {url}", flush=True)
+            if open_browser:
+                webbrowser.open(url)
+            while worker.is_alive():
+                worker.join(timeout=1)
+            raise RuntimeError("HTTP server exited unexpectedly")
+        except KeyboardInterrupt:
+            print("\nServer stopped.")
+        finally:
+            server.shutdown()
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8001)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    launch(args.port, not args.no_browser)

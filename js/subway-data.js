@@ -1,5 +1,11 @@
 function calculate_ridership(station_id, instruction) {
 
+    var station = N_stations[station_id];
+    if (!station) return 0;
+    if (!station.active && instruction !== RIDERSHIP_DELETE) {
+        station.riders = 0;
+        return 0;
+    }
     var latlng = N_stations[station_id].marker.getLatLng();
     var total_ridership = 0;
 
@@ -23,11 +29,11 @@ function calculate_ridership(station_id, instruction) {
     
         var k = kernels[i];
         var scale = 1.0;
-        var demand_i = demand[voxel_i+k[0]][voxel_j+k[1]];
+        var demand_i = demand_at(voxel_i+k[0], voxel_j+k[1]);
         var dsl_i = N_demand_station_links[voxel_i+k[0]];
         if (typeof dsl_i == "undefined") {
             N_demand_station_links[voxel_i+k[0]] = {};
-            dsl_i = [];
+            dsl_i = N_demand_station_links[voxel_i+k[0]];
         }
         var dsl_j = dsl_i[voxel_j+k[1]];
         if (typeof dsl_j == "undefined") {
@@ -44,7 +50,7 @@ function calculate_ridership(station_id, instruction) {
         } else {
             switch (instruction) {
                 case RIDERSHIP_ADD:
-                    N_demand_station_links[voxel_i+k[0]][voxel_j+k[1]].push(station_id);
+                    if (dsl_j.indexOf(station_id) === -1) dsl_j.push(station_id);
                     //dsl_j.push(station_id);
                     break;
                 case RIDERSHIP_DELETE:
@@ -60,7 +66,7 @@ function calculate_ridership(station_id, instruction) {
             
         }
         scale = dsl_j.length;
-        total_ridership += demand_i / scale;
+        if (scale > 0) total_ridership += demand_i / scale;
         
         if (instruction != RIDERSHIP_NOCHANGE) {
             for (var j = 0; j < dsl_j.length; j++) {
@@ -75,7 +81,7 @@ function calculate_ridership(station_id, instruction) {
     
     for (var i = 0; i < stations_to_check.length; i++) {
         var station_id_i = stations_to_check[i];
-        if (N_stations[station_id_i].active) {
+        if (N_stations[station_id_i] && N_stations[station_id_i].active) {
             calculate_ridership(station_id_i, RIDERSHIP_NOCHANGE);
             // Update popup for new ridership
             N_stations[station_id_i].generate_popup();
@@ -93,12 +99,10 @@ function calculate_ridership(station_id, instruction) {
     // Bonus for extra lines
     // TODO account for in-system transfers
     var num_accessible_lines = N_stations[station_id].lines.length;
-    total_ridership *= Math.log(num_accessible_lines) + 1.0;
+    total_ridership = num_accessible_lines > 0 ? total_ridership * (Math.log(num_accessible_lines) + 1.0) : 0;
     
-    // Add some noise!
-    if (!HEADLESS_MODE) {
-        total_ridership *= (Math.random() - 0.5)*0.05 + 1.0;
-    }
+    // Deleted stations own no demand. Identical active networks score identically.
+    if (!station.active || instruction === RIDERSHIP_DELETE) total_ridership = 0;
     
     N_stations[station_id].riders = total_ridership;
     N_stations[station_id].generate_popup();
@@ -123,8 +127,15 @@ function calculate_total_ridership() {
     
     $('#system-ridership').text(Number(riders_millions).toFixed(2).toString() + " million");
 
+    var platforms = number_of_active_platforms();
+    if (platforms === 0 || riders_millions <= 0 || !Number.isFinite(riders_millions)) {
+        $('#system-ridership').text("0.00 million");
+        $('#metrocard-cost').text("$0.00");
+        $('#system-rating').text("F");
+        return 0;
+    }
     var alpha = 6651.72; // This is derived from $2.75 = (platforms/riders)^2 / alpha
-    var mc_cost = Math.pow(number_of_active_platforms()/riders_millions, 2) / alpha;
+    var mc_cost = Math.pow(platforms/riders_millions, 2) / alpha;
     $('#metrocard-cost').text("$"+Number(mc_cost).toFixed(2).toString());
     
     var beta = 5.0;
@@ -145,9 +156,7 @@ function calculate_total_ridership() {
     //console.log(rating);
     var letter_grade = '';
     
-    if (HEADLESS_MODE) {
-        return rating;
-    }
+
     
     //console.log("Rating = "+rating.toString());
     if (rating >= 97) {
@@ -178,6 +187,7 @@ function calculate_total_ridership() {
         letter_grade = 'F';
     }
     $('#system-rating').text(letter_grade);
+    return rating;
 
     
     //$('#system-rating').text(Number(rating).toFixed(2).toString());

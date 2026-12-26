@@ -1,0 +1,164 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const zlib = require('node:zlib');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const json = file => JSON.parse(read(file));
+const html = read('index.html');
+const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["']/g)].map(m => m[1]);
+
+async function makeGame(fail = false) {
+  const errors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', e => errors.push(e.message));
+  const dom = new JSDOM(html, { url: 'http://localhost:8001/', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
+  const { window } = dom;
+  const context = dom.getInternalVMContext();
+  const run = source => vm.runInContext(source, context);
+  // Leaflet runs with SVG support; jsdom has no layout engine.
+  window.SVGSVGElement.prototype.createSVGRect = () => ({});
+  Object.defineProperties(window.document.getElementById('map'), {
+    clientWidth: { value: 1024 }, clientHeight: { value: 768 },
+  });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  window.fetch = async name => {
+    await gate;
+    if (fail && name === 'geojson/neighborhoods.geojson') return { ok: false, status: 404 };
+    return { ok: true, json: async () => json(name) };
+  };
+  window.alert = message => errors.push(message);
+  window.console.error = (...args) => errors.push(args.join(' '));
+  // Load the actual HTML script sequence. No remote scripts, browser, or CDN.
+  for (const file of scripts) vm.runInContext(read(file), context, { filename: file });
+  // Wait until document-ready startup has executed, but leave asset fetches pending.
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(run('startup_ready'), false);
+  run("$('#game-start-scratch').trigger('click'); $('#game-start-2016').trigger('click')");
+  assert.equal(run('N_game_started'), false, 'Starter must not begin before data resolves');
+  assert.equal(run('game_loading'), false);
+  release();
+  const deadline = Date.now() + 15000;
+  while (!run('startup_ready') && !run("$('#startup-status').text().includes('Could not load')")) {
+    if (Date.now() > deadline) throw new Error('Startup timed out');
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return { dom, run, errors };
+}
+
+function snapshot(run) {
+  return JSON.parse(run('JSON.stringify(serialize_game())'));
+}
+
+function score(run) {
+  run("calculate_total_ridership()");
+  return JSON.parse(run(`JSON.stringify({
+    riders: N_stations.reduce((sum, station) => sum + (station.active ? station.riders : 0), 0),
+    fare: $('#metrocard-cost').text(),
+    grade: $('#system-rating').text(),
+    rating: calculate_total_ridership()
+  })`));
+}
+function load(run, map) { run('load_game_json(' + JSON.stringify(map) + ')'); }
+function assertNoInactiveLinks(run) {
+  assert(run('Object.values(N_demand_station_links).every(row => Object.values(row).every(ids => ids.every(id => N_stations[id].active) && new Set(ids).size === ids.length))'));
+}
+
+(async () => {
+  const failed = await makeGame(true);
+  assert.equal(failed.run('startup_ready'), false);
+  assert.match(failed.run("$('#startup-status').text()"), /Could not load/);
+  failed.dom.window.close();
+
+  const { dom, run, errors } = await makeGame();
+  try {
+    assert.equal(run('startup_ready'), true);
+    assert.equal(run('demand.length'), 1625 * 1700);
+    const binary = zlib.gunzipSync(fs.readFileSync(path.join(root, 'json/demand.u32.gz')));
+    dom.window.testBinary = Uint8Array.from(binary).buffer;
+    run('demand = demand_from_binary(testBinary)');
+    assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+    const expected = {
+      1972: { riders: 6286073.249489939, fare: '$2.40', grade: 'B+', rating: 89.75252213698666 },
+      2016: { riders: 6085822.915713152, fare: '$2.35', grade: 'B+', rating: 89.17044659185204 },
+      2025: { riders: 6396987.664335847, fare: '$2.47', grade: 'B+', rating: 89.05554770948808 },
+    };
+    for (const year of [1972, 2016, 2025]) {
+      const data = json('game-starters/game-start-' + year + '.json');
+      load(run, data);
+      const first = score(run);
+      console.log(year, first);
+      assert(Math.abs(first.riders - expected[year].riders) < 1e-6);
+      assert(Math.abs(first.rating - expected[year].rating) < 1e-9);
+      assert.equal(first.fare, expected[year].fare);
+      assert.equal(first.grade, expected[year].grade);
+      assertNoInactiveLinks(run);
+      assert.equal(run('N_transfers.length'), data.transfers.length);
+      run('recalculate_all_ridership(RIDERSHIP_ADD)');
+      assert.deepEqual(score(run), first, 'Recalculation must be deterministic and idempotent');
+      const saved = snapshot(run);
+      load(run, saved);
+      assert.deepEqual(score(run), first, 'Save/load changed the score');
+      assert.deepEqual(snapshot(run), saved, 'Save/load changed the network');
+    }
+    // A stand-alone station, a line with a second station, and deletion/transfer cleanup.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var a = new Station(40.75, -73.99, 'Test A', 'Manhattan<br />Test');
+       a.borough = 'Manhattan'; N_stations.push(a); N_active_line.insert_station(a.id);
+       calculate_ridership(a.id, RIDERSHIP_ADD);`);
+    assert(score(run).riders > 0);
+    run(`var b = new Station(40.751, -73.99, 'Test B', 'Manhattan<br />Test');
+       b.borough = 'Manhattan'; N_stations.push(b); N_active_line.insert_station(b.id);
+       calculate_ridership(b.id, RIDERSHIP_ADD); var t = new Transfer(a.id,b.id);
+       t.draw(); N_transfers.push(t); a.del(); a.del(); t.undraw();`);
+    assert.equal(run('N_transfers.length'), 0);
+    assert.equal(run('a.riders'), 0);
+    assertNoInactiveLinks(run);
+    run('b.del(); b.del(); redraw_all_lines();');
+    assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var zero = new Station(0,0,'Outside grid','None');
+       N_stations.push(zero); N_active_line.insert_station(zero.id);
+       calculate_ridership(zero.id,RIDERSHIP_ADD);`);
+    assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+    run("line_select_click_handler($('.subway-selected').first())");
+    assert.equal(run('N_active_line'), null);
+    run('zero.generate_popup(); zero.del();');
+    assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+
+    // Custom parent plus connector, then persisted reload and cascading deletion.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF');
+         add_custom_line_selector('TestLine','subway-line-long','#CC0000','#FFFFFF'); refresh_line_controls();`);
+    assert.equal(run("make_connector(find_line_by_name('TestLine'),'Branch')"), null);
+    run(`var parent = find_line_by_name('TestLine'), conn = find_line_by_name('TestLine-Branch');
+       var st = new Station(40.75,-73.99,'Branch station','Manhattan<br />Test');
+       st.borough='Manhattan'; N_stations.push(st); conn.insert_station(st.id);
+       calculate_ridership(st.id,RIDERSHIP_ADD); redraw_all_lines();`);
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 1);
+    assert.equal(run("$('#custom-lines .subway-clickable').length"), 1);
+    run("$('#add-lines').trigger('click')");
+    assert(run("$('body').hasClass('bns-extras-shown')"));
+    const customSave = snapshot(run);
+    const customScore = score(run);
+    load(run, customSave);
+    assert.deepEqual(snapshot(run), customSave);
+    assert.deepEqual(score(run), customScore);
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 1);
+    run("delete_line(find_line_by_name('TestLine'))");
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 0);
+    assert.equal(run("$('#custom-lines .subway-clickable').length"), 0);
+    assert.equal(run("has_user_added_lines()"), false);
+    assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+    assertNoInactiveLinks(run);
+    assert.deepEqual(errors, [], 'Unexpected runtime errors');
+    console.log('All startup, scoring, save/load, station/transfer, custom line and connector regression tests passed.');
+  } finally {
+    dom.window.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });

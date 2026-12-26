@@ -12,7 +12,8 @@ function create_station_marker(id, latlng_orig) {
             N_transfer_state = 0;
 
             var different_stations = N_transfer_origin != N_transfer_end;
-            var stations_exist = (N_stations[N_transfer_origin].active && N_stations[N_transfer_end]);
+            var stations_exist = (N_stations[N_transfer_origin] && N_stations[N_transfer_origin].active && N_stations[N_transfer_end] && N_stations[N_transfer_end].active);
+            if (!stations_exist) return;
             var origin_latlng = N_stations[N_transfer_origin].marker.getLatLng();
             var end_latlng = N_stations[N_transfer_end].marker.getLatLng();
             var point1 = {
@@ -59,6 +60,7 @@ function create_station_marker(id, latlng_orig) {
 }
 
 function handle_map_click(e) {
+    if (!can_start_game() || !N_game_started) return;
 
     var latlng = e.latlng;
 
@@ -73,7 +75,7 @@ function handle_map_click(e) {
 
 function delete_station_event(e) {
 
-    var station_id = $(this).attr('id').replace('delete-', '');
+    var station_id = Number($(this).attr('id').replace('delete-', ''));
     var station = N_stations[station_id];
 
     var impacted_lines = N_stations[station_id].drawmaps();
@@ -173,7 +175,7 @@ function remove_line_from_station_event(e) {
 function build_to_station_event(e) {
 
 
-    var station_id = $(this).attr('id').replace('build-', '');
+    var station_id = Number($(this).attr('id').replace('build-', ''));
     var impacted_lines = N_stations[station_id].drawmaps();
 
     var build_classes = $(this).attr('class').split(' ');
@@ -248,7 +250,9 @@ function line_select_click_handler(td) {
         $('.subway-clickable').removeClass('subway-selected');
         $(td).addClass('subway-selected');
         
-if ($(td).attr('data-connector')) {
+        if ($(td).attr('data-line-id') !== undefined) {
+            N_active_line = find_line_by_id($(td).attr('data-line-id'));
+        } else if ($(td).attr('data-connector')) {
             // Connectors created with the Add Line Connector button.
             N_active_line = find_line_by_name($(td).attr('data-connector'), 1);
         } else if ($(td).attr('id') == "subway-airtrain-jfk") {
@@ -290,7 +294,7 @@ if ($(td).attr('data-connector')) {
             }
         } else {
             active_line = $(td).text();
-            N_active_line = find_line_by_html($(td).text(), 1);
+            N_active_line = find_line_by_html($(td).children('.content').html());
         }
     }
     regenerate_popups();

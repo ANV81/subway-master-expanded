@@ -13,6 +13,7 @@ It always builds from those backups, so it is safe to run again.
 Run from the project folder:   python tools/build_metro_data.py
 """
 import json
+import gzip
 import math
 import os
 import shutil
@@ -43,7 +44,6 @@ warnings.filterwarnings("ignore", message=".*geographic CRS.*")
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "tools" / "metro_cache"
-CENSUS_API_KEY = "a5172c9d8354bcd4c4c814e26423fbf6824246f5"
 
 # ---- Grid settings: must match js/subway-settings.js ----
 RES_LAT = 0.8 / 500
@@ -104,12 +104,8 @@ def load_json(path):
 
 
 def census_key():
-    """Census API key from the line near the top, CENSUS_API_KEY variable, or tools/census_key.txt."""
-    key = CENSUS_API_KEY.strip()
-    if key == "paste-your-key-here":
-        key = ""
-    if not key:
-        key = os.environ.get("CENSUS_API_KEY", "").strip()
+    """Census API key from the environment or an untracked local file."""
+    key = os.environ.get("CENSUS_API_KEY", "").strip()
     key_file = ROOT / "tools" / "census_key.txt"
     if not key and key_file.exists():
         key = key_file.read_text(encoding="utf-8-sig").strip()
@@ -117,7 +113,7 @@ def census_key():
         sys.exit("The Census API now needs a free key.\n"
                  "1. Get one at https://api.census.gov/data/key_signup.html "
                  "(click the link in the email to activate it).\n"
-                 "2. Put it in the CENSUS_API_KEY line near the top of this script.\n"
+                 "2. Set CENSUS_API_KEY in your environment or put only the key in tools/census_key.txt.\n"
                  "3. Run this script again.")
     return key
 
@@ -136,8 +132,11 @@ def tract_population(fips):
                f"?get=P1_001N&for=tract:*&in=state:{fips}&in=county:*"
                f"&key={census_key()}")
         print("    downloading population for", STATES[fips])
-        r = requests.get(url, timeout=600)
-        r.raise_for_status()
+        try:
+            r = requests.get(url, timeout=600)
+            r.raise_for_status()
+        except requests.RequestException:
+            sys.exit(f"Census population download failed for {STATES[fips]}. Check your connection and API key.")
         try:
             rows = r.json()
         except ValueError:
@@ -145,8 +144,7 @@ def tract_population(fips):
                 sys.exit("The Census site didn't accept your API key. Check that "
                          "tools/census_key.txt has only the key in it, and that you "
                          "clicked the activation link in the Census email.")
-            sys.exit(f"The Census site didn't send population data for {STATES[fips]}. "
-                     f"Start of its reply:\n{r.text[:300]}")
+            sys.exit(f"The Census site did not send population data for {STATES[fips]}.")
         CACHE.mkdir(parents=True, exist_ok=True)
         path.write_text(r.text, encoding="utf-8")
     h = rows[0]
@@ -272,6 +270,10 @@ def build_neighborhoods(box_geom, counties, county_names):
 
 
 def main():
+    # Cached Census results can be used without a key; a fresh build needs one
+    # before doing any network work.
+    if any(not (CACHE / f"pop2020_{fips}.json").exists() for fips in STATES):
+        census_key()
     box_geom = shapely.box(LNG_MIN, LAT_MIN, LNG_MAX, LAT_MAX)
     print(f"Metro grid: {N_ROWS} x {N_COLS} cells, "
           f"lat {LAT_MIN:.4f} to {LAT_MAX:.4f}, lng {LNG_MIN:.4f} to {LNG_MAX:.4f}")
@@ -396,6 +398,11 @@ def main():
                 f.write(",\n")
             f.write("[" + ",".join(fmt(v) for v in row) + "]")
         f.write("]")
+
+    # Exact cent-unit little-endian grid, compressed for browser startup.
+    with open(ROOT / "json" / "demand.u32.gz", "wb") as packed:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=packed, mtime=0) as f:
+            f.write(np.rint(final * 100).astype("<u4").tobytes())
 
     # ---- Towns and counties ----
     print("Building towns and counties")

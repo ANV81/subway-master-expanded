@@ -619,3 +619,22 @@ div.game-start-greyed {
 #custom-lines:empty {
     display: none;
 }
+#startup-status { text-align: center; min-height: 1.4em; margin: 8px 0; }
+[aria-disabled="true"] { opacity: .55; cursor: not-allowed !important; }
+#metro-preset { margin: 8px 0; max-width: 100%; }
+
+/* The local startup screen no longer reserves space for a remote video. */
+#starter { height: auto; max-height: 94%; overflow: auto; box-sizing: border-box; padding: 20px; }
+#game-header { height: auto; padding: 10px 0; margin-bottom: 10px; }
+#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#startup-status { grid-column: 1 / -1; }
+.game-start-section { width: auto; height: auto; float: none; overflow: visible; }
+.game-start-interior { margin: 0; box-sizing: border-box; }
+.game-start-choice-large { height: auto; width: auto; line-height: normal; }
+.game-start-choice-small { margin: 10px; padding: 12px; }
+#game-start-city-picker { width: auto; }
+@media (max-width: 700px) {
+    #starter { width: 90%; }
+    #game-start { grid-template-columns: 1fr; }
+    #game-header { font-size: 2em; }
+}

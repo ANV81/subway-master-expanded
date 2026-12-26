@@ -1,182 +1,166 @@
-function handle_files(files) {
-    if (!files.length) {
-        console.log("No files selected");
-    } else {
-        console.log(files);
+function report_load_error(message) {
+    game_loading = false;
+    set_game_controls_enabled(startup_ready);
+    set_startup_status(message);
+    if (!$('#starter').is(':visible')) window.alert(message);
+}
+
+function finish_game_load(data) {
+    try {
+        load_game_json(data);
+        N_game_started = true;
+        $("#starter").hide();
+        game_loading = false;
+        set_game_controls_enabled(true);
+    } catch (err) {
+        report_load_error("Unable to load game: " + err.message);
     }
+}
 
-    var f = files[0];
-
+function handle_files(files) {
+    if (!can_start_game() || !files.length) return;
+    game_loading = true;
+    set_game_controls_enabled(false);
     var reader = new FileReader();
-    reader.onload = (function(theFile) {
-        return function(e) {
-            // Render thumbnail.
-            var data = JSON.parse(e.target.result);
-            load_game_json(data);
-            $("#starter").hide();
-        };
-    })(f);
-
-    // Read in the image file as a data URL.
-    var d = reader.readAsText(f);
-
+    reader.onload = function(e) {
+        try { finish_game_load(JSON.parse(e.target.result)); }
+        catch (err) { report_load_error("Invalid save file: " + err.message); }
+    };
+    reader.onerror = function() { report_load_error("Could not read save file."); };
+    reader.readAsText(files[0]);
+    $('#fileElem').val('');
 }
 
 function handle_server_file(file) {
-    $.getJSON(file, function(data) {
-        load_game_json(data);
+    if (!can_start_game()) return;
+    game_loading = true;
+    set_game_controls_enabled(false);
+    set_startup_status("Loading starting map…");
+    $.getJSON(file).done(finish_game_load).fail(function() {
+        report_load_error("Could not load the starting map. Check the local server and try again.");
+    });
+}
+
+// Check IDs and data shape before changing the active map. Line membership is
+// rebuilt from line station lists to support older saves with stale memberships.
+function validate_save_shape(data) {
+    if (!data || !Array.isArray(data.lines) || !Array.isArray(data.stations) || !Array.isArray(data.transfers)) {
+        throw new Error("Expected lines, stations and transfers arrays.");
+    }
+    data.stations.forEach(function (s, id) {
+        if (!s || s.id !== id || !Number.isFinite(s.lat) || !Number.isFinite(s.lng) ||
+            typeof s.name !== 'string' || typeof s.info !== 'string' || typeof s.active !== 'boolean') {
+            throw new Error("Invalid station " + id);
+        }
+    });
+    data.lines.forEach(function (l, id) {
+        if (!l || l.id !== id || typeof l.name !== 'string' || typeof l.html !== 'string' ||
+            typeof l.css !== 'string' || !is_css_color(l.color_bg) || !is_css_color(l.color_text) ||
+            !Array.isArray(l.stations) || !l.stations.every(function (sid) { return Number.isInteger(sid) && data.stations[sid]; })) {
+            throw new Error("Invalid line " + id);
+        }
+    });
+    data.transfers.forEach(function (t) {
+        if (!t || !/^\d+$/.test(String(t.s)) || !/^\d+$/.test(String(t.e)) || !data.stations[Number(t.s)] || !data.stations[Number(t.e)]) {
+            throw new Error("Invalid transfer endpoint.");
+        }
     });
 }
 
 function load_game_json(data) {
+    if (!startup_ready) throw new Error("Game data is not ready.");
+    validate_save_shape(data);
     initialize_game_state();
-    $("#custom-lines").empty();
-    $("#custom-lines").hide();
+    $("#custom-lines").empty().hide();
+    $("#custom-connector-group").empty();
 
-    for (var j = 0; j < data["lines"].length; j++) {
-        var d = data["lines"][j];
-        var line_id = d["id"];
-        
-        if (line_id < N_lines.length) {
-            var line = N_lines[line_id];
-            line.stations = d["stations"];
-            line.draw_map = d["draw_map"];
+    data.lines.forEach(function(d) {
+        var line = N_lines[d.id];
+        if (!line) {
+            line = new Line(d.name, d.html, d.css, d.color_bg, d.color_text);
+            N_lines.push(line);
+        } else if (line.name === 'N/A') {
+            line.name = d.name;
+            line.html = d.html;
+            line.css = d.css;
+            line.color_bg = d.color_bg;
+            line.color_text = d.color_text;
+        }
+        line.stations = d.stations.filter(function(sid, index, ids) {
+            return data.stations[sid].active && ids.indexOf(sid) === index;
+        });
+        line.draw_map = [];
+        if (d.is_connector) {
+            line.branch = true;
+            line.is_connector = true;
+            line.connector_parent = d.connector_parent;
+        }
+    });
 
-            // Restore name/look for slots the player filled in (placeholders are "N/A").
-            if (line.name == 'N/A' && d.name && d.name != 'N/A') {
-                line.name = d.name;
-                line.html = d.html;
-                line.css = d.css;
-                line.color_bg = d.color_bg;
-                line.color_text = d.color_text;
-            }
-            if (d.is_connector) {
-                line.branch = true;
-                line.is_connector = true;
-                line.connector_parent = d.connector_parent;
+    // All custom lines must exist before resolving connector parents.
+    for (var i = CONNECTOR_FIRST_ID; i < N_lines.length; i++) {
+        var line = N_lines[i];
+        if (line.name === 'N/A') continue;
+        if (is_created_connector(line)) {
+            var parent = mark_as_connector(line);
+            if (parent) {
+                line.html = parent.html;
+                line.css = parent.css;
+                line.color_bg = parent.color_bg;
+                line.color_text = parent.color_text;
             }
         } else {
-            add_custom_line(d.html, d.css, d.color_bg, d.color_text);
-            add_custom_line_selector(N_lines[j].html, N_lines[j].css, N_lines[j].color_bg, N_lines[j].color_text);
-            N_lines[j].stations = d["stations"];
-            N_lines[j].draw_map = d["draw_map"];
+            var group = N_line_groups.find(function(g) { return g.name === line.color_bg; });
+            if (group) group.add_line(line.id);
+            else N_line_groups.push(new LineGroup(line.color_bg, [line.id]));
+            add_custom_line_selector(line.html, line.css, line.color_bg, line.color_text);
         }
     }
+    N_lines.forEach(function(line) {
+        if (!is_connector(line)) return;
+        var parent = find_connector_parent(line);
+        if (parent) add_connector_to_group(line, parent);
+    });
 
-    // Re-attach connectors to their parents and re-create their buttons after loading.
-    for (var c = 0; c < N_lines.length; c++) {
-        var conn = N_lines[c];
-        if (!conn.is_connector) continue;
-        var parent = N_lines.find(function (l) { return l.name == conn.connector_parent && !l.is_connector; });
-        if (!parent) { console.warn('Connector parent not found: ' + conn.connector_parent); continue; }
-
-        conn.html = parent.html;
-        conn.css = parent.css;
-        conn.color_bg = parent.color_bg;
-        conn.color_text = parent.color_text;
-        conn.branch = true;
-
-        add_connector_to_group(conn, parent);
-        $('#connector-group [data-line-id="' + conn.id + '"]').remove();
-        add_connector_button(conn);
-    }
-
-    var fix_corrupt_game = false;
-    var fix_boroughs = false;
-
-    for (var i = 0; i < data["stations"].length; i++) {
-        var d = data["stations"][i];
-
-        var station = new Station(d["lat"], d["lng"], d["name"], d["info"], d["riders"]);
-        station.lines = d["lines"];
-        if (!fix_corrupt_game) {
-            for (var j = 0; j < station.lines.length; j++) {
-                if (!is_in_array(station.id, N_lines[station.lines[j]].stations)) {
-                    fix_corrupt_game = true;
-                }
-            }
-        }
-        if (!fix_boroughs) {
-            if (station.borough == "None") {
-                fix_boroughs = true;
-            }
-        }
-        //station.drawmaps = d["drawmaps"];
+    data.stations.forEach(function(d) {
+        var station = new Station(d.lat, d.lng, d.name, d.info);
+        station.active = d.active;
+        var info = d.info.split("<br />");
+        station.borough = info[0] || "None";
+        station.neighborhood = info[1] || "None";
         N_stations[station.id] = station;
+        if (!station.active) station_layer.removeLayer(station.marker);
+    });
+    N_lines.forEach(function(line) {
+        line.stations.forEach(function(sid) { N_stations[sid].lines.push(line.id); });
+    });
+    data.transfers.forEach(function(d) {
+        // Legacy saves can contain transfers attached to deleted stations.
+        var origin = Number(d.s), end = Number(d.e);
+        if (origin === end || !N_stations[origin].active || !N_stations[end].active) return;
+        var transfer = new Transfer(origin, end);
+        transfer.draw();
+        N_transfers.push(transfer);
+    });
 
-        if (!d["active"]) {
-            N_stations[station.id].del();
-        }
-
-        station.generate_popup();
-    }
-
-    // Correct line array in each station in case of corrupted save game
-    if (fix_corrupt_game) {
-        for (var i = 0; i < N_stations.length; i++) {
-            N_stations[i].lines = [];
-        }
-        for (var j = 0; j < N_lines.length; j++) {
-            var line_stations  = N_lines[j].stations;
-            for (var k = 0; k < line_stations.length; k++) {
-                N_stations[line_stations[k]].lines.push(N_lines[j].id);
-            }
-        }
-    }
-
-    if (fix_boroughs) {
-        futz_boroughs();
-    }
-
-    for (var k = 0; k < N_lines.length; k++) {
-        console.log(N_lines[k]);
-        N_lines[k].generate_draw_map();
-        N_lines[k].generate_control_points();
-    }
-    for (var k = 0; k < N_lines.length; k++) {
-        N_lines[k].draw();
-    }
-
-    for (var q = 0; q < data["transfers"].length; q++) {
-        var d = data["transfers"][q];
-        var t = new Transfer(d["s"], d["e"]);
-        t.draw();
-        N_transfers.push(t);
-    }
-    
-    if (!HEADLESS_MODE) {
-        station_layer.bringToFront();
-    }
-    
+    select_default_line();
+    redraw_all_lines();
+    refresh_line_controls();
     generate_route_diagram(N_active_line);
-
     recalculate_all_ridership(RIDERSHIP_ADD);
-
     calculate_total_ridership();
 }
 
+function serialize_game() {
+    return {
+        lines: N_lines.map(function(line) { return line.to_json(); }),
+        stations: N_stations.map(function(station) { return station.to_json(); }),
+        transfers: N_transfers.map(function(transfer) { return transfer.to_json(); }),
+        version: GAME_VERSION
+    };
+}
+
 function save_game_json() {
-    var json = {"lines": [], "stations": [], "transfers": [], "version": GAME_VERSION}
-
-    for (var i = 0; i < N_lines.length; i++) {
-        json["lines"].push(N_lines[i].to_json());
-    }
-
-    for (i = 0; i < N_stations.length; i++) {
-        json["stations"].push(N_stations[i].to_json());
-    }
-
-    for (i = 0; i < N_transfers.length; i++) {
-        json["transfers"].push(N_transfers[i].to_json());
-    }
-
-    /*$("<a />", {
-        "download": "bns_saved_game.json",
-        "href" : "data:application/json," + encodeURIComponent(JSON.stringify(json))
-    }).appendTo("body")
-    .click(function() {
-        $(this).remove()
-    })[0].click();*/
-    var blob = new Blob([JSON.stringify(json)], {type: "text/plain;charset=utf-8"});
+    var blob = new Blob([JSON.stringify(serialize_game())], {type: "application/json;charset=utf-8"});
     saveAs(blob, "bns_saved_game.json", { autoBom: false });
 }

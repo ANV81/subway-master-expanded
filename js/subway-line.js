@@ -231,7 +231,7 @@ class Line {
         // Remove existing tracks.
         for (var i = 0; i < this.tracks.length; i++) {
             var track = this.tracks[i];
-            map.removeLayer(track);
+            curve_layer.removeLayer(track);
         }
 
         // Clear tracks array.
@@ -472,15 +472,14 @@ function find_line_by_name(name) {
 }
 
 function find_line_by_html(html) {
-
-    // Loop through all lines, and return the 1st one that matches the html.
+    var fallback = null;
     for (var i = 0; i < N_lines.length; i++) {
-        if (N_lines[i].html == html) {
-            return N_lines[i];
-        }
+        var line = N_lines[i];
+        if (line.html !== html) continue;
+        if (!looks_like_connector(line)) return line;
+        if (!fallback) fallback = line;
     }
-
-    return null;
+    return fallback;
 }
 
 function lines_to_groups(lines) {
@@ -585,8 +584,9 @@ function generate_draw_map(impacted_lines) {
 }
 
 function generate_route_diagram(line) {
-    var line_stations = line.stations;
     $('#route-diagram').empty();
+    if (!line) return;
+    var line_stations = line.stations;
     for (var i = 0; i < line_stations.length; i++) {
 
         var line_transfers = [];

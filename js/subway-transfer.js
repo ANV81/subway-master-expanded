@@ -24,7 +24,10 @@ class Transfer {
     }
     
     undraw() {
-        map.removeLayer(this.track);
+        if (this.track) {
+            curve_layer.removeLayer(this.track);
+            this.track = null;
+        }
     }
 }
     

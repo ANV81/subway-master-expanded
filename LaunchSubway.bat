@@ -1,24 +1,20 @@
 @echo off
 setlocal
-set "PORT=8001"
-set "URL=http://127.0.0.1:%PORT%/"
-
-for %%I in ("%~dp0.") do set "ROOT=%%~fI"
-
-if not exist "%ROOT%\index.html" (
-    echo Could not find index.html beside this launcher.
-    pause
-    exit /b 1
-)
-
 where py >nul 2>nul
+if not errorlevel 1 (
+    py -3 "%~dp0tools\launch_subway.py"
+) else (
+    where python >nul 2>nul
+    if errorlevel 1 (
+        echo Python 3 was not found. Install Python and try again.
+        pause
+        exit /b 1
+    )
+    python "%~dp0tools\launch_subway.py"
+)
 if errorlevel 1 (
-    echo Python launcher "py" was not found.
+    echo Subway could not start. See the error above.
     pause
     exit /b 1
 )
-
-start "Subway local server" /min /D "%ROOT%" py -m http.server %PORT% --bind 127.0.0.1
-timeout /t 2 /nobreak >nul
-start "" "%URL%"
 endlocal

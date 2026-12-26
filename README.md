@@ -1,33 +1,101 @@
-# subway
-Source code for https://jpwright.github.io/subway/.
+# Brand New Subway: Expanded Metro Fork
 
-## Development
+An expanded regional fork of [Brand New Subway](https://jpwright.github.io/subway/).
+Build and extend a transit network across the New York metropolitan region, including
+parts of NY, NJ, CT and PA. The 1,625 × 1,700 demand grid retains the original NYC
+cell spacing and calibration while adding outlying population, county employment
+modifiers, local neighborhoods, Newark Airport, additional lines, user-created
+connectors and 1972, 2016 and 2025 starter maps.
 
-Pre-requisites: `node`
+## Start playing
 
-`npm install`
+- **Windows:** Install Python 3, then double-click `LaunchSubway.bat`. The launcher
+  prefers `py -3`, falls back to `python`, binds only to localhost, automatically
+  finds a free port if 8001 is occupied, and opens your browser after HTTP responds.
+  Leave the server window running; press Ctrl+C to stop it.
+- **Node.js 20 or newer:** Run `npm ci` and `npm start`, then open
+  http://127.0.0.1:8001/.
+- **Python 3:** Run `python3 -m http.server 8001 --bind 127.0.0.1` from the
+  repository root (on Windows, substitute `py -3`). Open that same URL.
 
-To run: `npx http-server`
+Do not open `index.html` as a file; game data must be served over HTTP.
+Local scripts, styles, fonts and game data are included. Google Places, analytics
+and the remote tutorial embed have been removed. The regional quick-jump menu
+works locally. Online OpenStreetMap basemap tiles and Esri street-name lookups
+are optional network services; offline, the game uses local neighborhood and
+landmark labels and the basemap may be blank. No Google API key is required.
 
-### File Generations
-Hopefully these steps are only necessary to do once per decade:
+Use **Show Additional Lines** to access created lines and connectors. Use **Save**
+to keep a JSON copy before deleting a line or changing maps. Existing saved
+station and line IDs are kept stable.
 
-#### everything.geojson
-You can download the latest `.geojson` for NYC from https://www.nyc.gov/site/planning/data-maps/open-data/census-download-metadata.page.
-Choose `2020 Census Tracts (Water Areas Included)`.
-Copy/paste the results into `json/everything.geojson`.
+## Validate and test
 
-#### population.json
+From the repository root:
 
-Download the latest census results from `nyc.gov`, e.g. for [2020](https://www.nyc.gov/site/planning/planning-level/nyc-population/). This gets downloaded as a `.xlsx` file. Using an online tool of your choice, convert the `2020` data into a `.json` file file and save them into every file in this repo called `population.json`.
+```sh
+npm ci
+npm run validate
+npm test
+python3 tools/test-launcher.py
+```
 
-One possible conversion:
-1. Import `.xlsx` file into google sheets.
-2. Delete all the tabs besides 2020 and redownload.
-3. Import the redownloaded file into `https://kinoar.github.io/xlsx-to-json/` and click `Download Localization JSON`.
+Validation checks all runtime assets, the canonical and packed demand grids,
+starter schemas, regional employment modifiers and JS/Python syntax. Tests run
+the actual browser scripts and DOM in Node via jsdom, without CDN or external
+map services. Tests cover startup readiness, failed startup fetches, deterministic
+starter scores, saves, station and transfer removal, custom lines and connectors.
 
-#### demand.json
+## Rebuild regional data
 
-To re-generate `demand.json` file: `node tools/demanderator.js`
+The authoritative generator is `tools/build_metro_data.py`.
+Existing generated files already work; rebuilding is optional and requires
+network access for any uncached Census inputs.
 
-Make sure to copy/paste into `json/demand.json`.
+1. Install Python 3.10+ and pipeline dependencies:
+   `python3 -m pip install -r tools/requirements.txt`.
+2. Obtain and activate a free [Census API key](https://api.census.gov/data/key_signup.html).
+   Set the environment variable `CENSUS_API_KEY` or save only the key in
+   `tools/census_key.txt`. Both that file and `.env` are gitignored. Never commit
+   a key. The previously exposed key must be revoked/replaced by its owner.
+3. Run `python3 tools/build_metro_data.py` from the repository root. Downloaded
+   Census geometry, population and LODES employment inputs are cached in the
+   ignored `tools/metro_cache/` directory. Subsequent runs reuse valid cached
+   files. An entirely cached run does not need a Census key.
+4. Run `npm run validate` and `npm test`. The generator creates:
+   - `json/demand.json`: canonical 1,625 × 1,700 decimal demand grid.
+   - `json/demand.u32.gz`: lossless gzip-compressed, little-endian UInt32
+     hundredths of a rider for fast startup. Browsers without decompression
+     support fall back to the JSON grid. If you edit the JSON independently,
+     run `npm run pack-demand` to regenerate the packed grid.
+   - `geojson/neighborhoods.geojson`: regional neighborhood features.
+   - `js/subway-metro-data.js`: county employment modifiers.
+   - `tools/demand_metro_preview.png`: demand visualization.
+
+Maintain `json/demand_nyc_original.json` and `geojson/neighborhoods_nyc.geojson`
+as original NYC inputs for reproducible reruns. The generator reads those
+backups rather than repeatedly expanding its own output. Do not replace them
+with regional outputs. `geojson/landmarks.geojson` is a runtime input.
+
+## Repository layout
+
+- `index.html`, `css/`, `js/`, `vendor/`: browser runtime, including local
+  third-party libraries and their notices.
+- `json/demand.json`, `json/demand.u32.gz`, `geojson/neighborhoods.geojson`,
+  `geojson/landmarks.geojson`, `game-starters/`: game data.
+- `json/demand_nyc_original.json`, `geojson/neighborhoods_nyc.geojson`:
+  preserved generator inputs.
+- `tools/`: current data generator, launcher, packer, validation, tests,
+  preview and optional inactive-station save cleanup.
+- `tools/rm_inactive_stations.py`: optional standalone maintenance utility;
+  place a copy of `bns_saved_game.json` in `tools/`, then run the script to
+  create `bns_saved_game_active_only.json`. It renumbers stations, so retain
+  the original save.
+- Retired prototypes, old duplicate datasets and obsolete scripts are available
+  in Git history. They are not part of the active runtime.
+
+## Remediation status
+
+See [IMPLEMENTATION.md](IMPLEMENTATION.md) for tested results and remaining
+owner-only actions. Scoring constants remain unchanged; identical networks now
+produce the same scores every time.

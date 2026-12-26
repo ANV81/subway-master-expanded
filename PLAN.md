@@ -81,7 +81,7 @@
 ### 6. Fix or Retire Broken / Stale Data & CLI Tools
 - **Files:**
   - `tools/demanderator.js` (unclosed `if (distance <= 1.0)` at line 120)
-  - `tools/nationwide_latent_demand.js` (syntax error at line 81, hard-coded DB password `'metr0n0m3'` at line 13, raw SQL interpolation, uninstalled `pg` dependency)
+  - `tools/nationwide_latent_demand.js` (syntax error at line 81, hard-coded DB password (redacted) at line 13, raw SQL interpolation, uninstalled `pg` dependency)
   - `tools/bns-cli.js` & `js/subway-main-headless.js` (stale line groups, missing `AirTrain EWR`, `5-Nereid`, `subway-metro-data.js`, `subway-connectors.js`, uninstalled `node-jsdom`/`minimist`)
   - Root duplicates: `demanderator.js`, `cleanser.js`, `generator.js`
   - `tools/demand_layer_generator.py` (would produce a 16,250×17,000 / 276M-pixel image on the 1625×1700 grid)

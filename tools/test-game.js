@@ -119,7 +119,11 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("Number($('#trip-trace-from').val())"), run('routeA'));
     assert.equal(run("Number($('#trip-trace-to').val())"), run('routeB'));
     const beforeTrace = snapshot(run);
-    run("trip_trace_run(); trip_trace_toggle_play();");
+    const traceStatus = () => run("$('#trip-trace-status').text()");
+    const nextStop = index => 'Next Stop: ' + run('trip_trace_station(trip_trace.route[' + index + '].to).name');
+    run("trip_trace_run();");
+    assert.equal(traceStatus(), nextStop(0));
+    run("trip_trace_toggle_play();");
     assert(run('trip_trace.route.length > 0 && trip_trace.marker && trip_trace.frame === null'));
     assert(run("$('#trip-trace-summary li').length > 0"));
     const bulletLabel = () => run("trip_trace.marker.getElement().querySelector('.trip-trace-bullet').textContent");
@@ -148,7 +152,7 @@ function assertNoInactiveLinks(run) {
     // time while holding the incoming train, its station, and progress.
     run('trip_trace.elapsed = trip_trace.dwellStops[0].elapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
     assert(run('trip_trace.dwell === trip_trace.dwellStops[0] && trip_trace.dwellRemaining === 1000 && trip_trace.nextDwell === 1'));
-    assert.match(run("$('#trip-trace-status').text()"), /^Stopped at /);
+    assert.equal(traceStatus(), 'Stopped at ' + run('trip_trace_station(trip_trace.dwell.station).name') + '.');
     const dwellElapsed = run('trip_trace.elapsed');
     const dwellProgress = run("Number($('#trip-trace-progress').val())");
     const dwellPosition = JSON.stringify(run('trip_trace.marker.getLatLng()'));
@@ -178,11 +182,13 @@ function assertNoInactiveLinks(run) {
     run('trip_trace_advance(1); trip_trace_render_current()');
     assert(run('trip_trace.dwell === null && trip_trace.dwellRemaining === 0'));
     assert.equal(run('trip_trace.elapsed'), dwellElapsed);
+    assert.equal(traceStatus(), nextStop(1), 'Announce the next served station as soon as the dwell ends');
     run('trip_trace_advance(100); trip_trace_render_current()');
     assert(run('trip_trace.elapsed') > dwellElapsed, 'Movement resumes automatically after one second');
     run(`map.setZoom(${traceZoom}, {animate:false}); trip_trace_replay(); trip_trace_cancel_frame()`);
     assert(run('trip_trace.elapsed === 0 && trip_trace.nextDwell === 0 && trip_trace.dwell === null'));
     assert.equal(run('trip_trace.speed'), 0.25, 'Replay must preserve the selected speed');
+    assert.equal(traceStatus(), nextStop(0), 'Replay announces the first upcoming station');
     run("$('#trip-trace-speed').val('1').trigger('change')");
     run('trip_trace_set_progress(0.5)');
     centered();
@@ -233,6 +239,7 @@ function assertNoInactiveLinks(run) {
     assert(run("trip_trace.speed === 1.5 && $('#trip-trace-speed-value').text() === '1.5×'"));
     assert(run("Number($('#trip-trace-from').val()) === routeB && Number($('#trip-trace-to').val()) === routeA"));
     assert(run('trip_trace.route[0].from === routeB && trip_trace.route[trip_trace.route.length - 1].to === routeA'));
+    assert.equal(traceStatus(), nextStop(0), 'The return trip announces its own next station');
     assert(run('trip_trace.frame !== null && trip_trace.elapsed === 0 && trip_trace.endpoints.length === 2'));
     centered();
     run("$('#trip-trace-reverse').trigger('click')");
@@ -282,12 +289,14 @@ function assertNoInactiveLinks(run) {
     // without displaying a XFER marker when no walking edge exists.
     run(`$('#trip-trace-from').val('3').trigger('change'); $('#trip-trace-to').val('6').trigger('change'); trip_trace_run(); trip_trace_cancel_frame();`);
     assert.equal(bulletLabel(), '1');
+    assert.equal(traceStatus(), 'Next Stop: Destination');
     assert(run('trip_trace.route.every(edge => edge.line !== null)'));
     assert(run('trip_trace.dwellStops.length === 1 && trip_trace.dwellStops[0].station === 4'));
     run('trip_trace.elapsed = trip_trace.dwellStops[0].elapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
     assert.equal(bulletLabel(), '1', 'Keep the incoming service during its station dwell');
     run('trip_trace_advance(1000); trip_trace_advance(100); trip_trace_render_current()');
     assert.equal(bulletLabel(), 'Q', 'Switch services only after dwelling at the transfer stop');
+    assert.equal(traceStatus(), 'Next Stop: Direct transfer destination');
     assert(selectTraceLeg('part.line === yellow'));
     assert.equal(bulletLabel(), 'Q');
     assert.deepEqual(bulletColors(), ['rgb(252, 204, 10)', 'rgb(0, 0, 0)']);
@@ -295,12 +304,19 @@ function assertNoInactiveLinks(run) {
     assert.equal(bulletLabel(), 'A');
     assert(selectTraceLeg('part.line === express'));
     assert.equal(bulletLabel(), 'A', 'Express pass-through stations should not change the service');
+    assert.equal(traceStatus(), 'Next Stop: Junction', 'Do not announce the unserved Local Only station');
+    run('trip_trace.elapsed = trip_trace.route[0].parts[0].animationLength / trip_trace.totalLength * trip_trace.duration; trip_trace_advance(0)');
+    assert.equal(traceStatus(), 'Next Stop: Junction', 'An express pass-through does not change the announcement');
     assert(run('trip_trace.dwellStops.length === 1 && trip_trace.dwellStops[0].station === 2'), 'Skip the unserved express station, the walking arrival, and the destination');
     assert(run('trip_trace.dwellStops[0].part.to === 2 && trip_trace.dwellStops[0].part.line === express'));
     run('trip_trace.elapsed = trip_trace.dwellStops[0].elapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
     assert.equal(bulletLabel(), 'A', 'Stay aboard the train for the full station dwell before walking');
     run('trip_trace_advance(1000); trip_trace_advance(100); trip_trace_render_current()');
     assert.equal(bulletLabel(), 'XFER');
+    assert.equal(traceStatus(), 'Next Stop: Walk To', 'Announce the walking transfer endpoint');
+    run('trip_trace.elapsed = trip_trace.route[1].endElapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
+    assert.equal(traceStatus(), 'Next Stop: Destination', 'Update at a transfer endpoint even without a dwell');
+    assert.equal(bulletLabel(), '1');
     assert(selectTraceLeg('part.line === null'));
     assert.equal(bulletLabel(), 'XFER');
     assert(run("trip_trace.marker.getElement().firstElementChild.classList.contains('trip-trace-bullet-walk')"));
@@ -314,6 +330,7 @@ function assertNoInactiveLinks(run) {
     assert(run('trip_trace.route[0].from === 4 && trip_trace.route[trip_trace.route.length - 1].to === 0'));
     assert(run('trip_trace.route.some(edge => edge.line === null) && trip_trace.route.some(edge => edge.parts[0].reverse)'));
     assert.equal(bulletLabel(), '1');
+    assert.equal(traceStatus(), 'Next Stop: Walk To');
     run('trip_trace_cancel_frame();');
     assert(run('trip_trace.dwellStops.length === 1 && trip_trace.dwellStops[0].station === 3 && trip_trace.nextDwell === 0 && trip_trace.dwell === null'));
     assert(selectTraceLeg('part.line === null'));

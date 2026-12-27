@@ -63,7 +63,8 @@ class Station {
 
     generate_popup() {
 
-        var station_popup = L.popup({'className': 'station-popup'});
+        // Reuse the bound popup so changes also refresh an already-open popup.
+        var station_popup = this.marker.getPopup() || L.popup({'className': 'station-popup'});
 
         var station_content = '<div class="station-name" id="station-'+this.id.toString()+'">'+this.name+'   <i class="fa fa-pencil" style="margin-left: 5px;" aria-hidden="true"></i></div>';
         station_content += '<div class="station-content"><div class="station-info">'+this.info+'<br /><i class="fa fa-user" aria-hidden="true"></i> '+Math.round(this.riders).toString()+'</div>';
@@ -75,13 +76,14 @@ class Station {
             return N_lines[id] && N_lines[id].stations.indexOf(sid) !== -1;
         });
 
-        // Group lines that share a bullet (A + A branch, a line + its connector).
+        // Group by visible bullet identity, even for distinct main services.
+        // Keep every actual route ID for service-specific removal and scoring.
         var groups = [];
         for (var i = 0; i < this.lines.length; i++) {
             var line_id = this.lines[i];
             var shown = N_lines[line_id];
             shown = route_category_parent(shown) || shown;
-            var key = route_bullet_group_key(shown);
+            var key = bullet_identity(bullet_text(shown.html), shown.color_bg);
             var group = groups.find(function (g) { return g.key == key; });
             if (!group) { group = {key: key, shown: shown, ids: []}; groups.push(group); }
             group.ids.push(line_id);
@@ -119,10 +121,9 @@ class Station {
 
         station_content += '</div>';
 
-        station_popup.setContent(station_content);
+        if (station_popup.getContent() !== station_content) station_popup.setContent(station_content);
 
-        this.marker.unbindPopup();
-        this.marker.bindPopup(station_popup);
+        if (this.marker.getPopup() !== station_popup) this.marker.bindPopup(station_popup);
 
         return station_popup;
     }

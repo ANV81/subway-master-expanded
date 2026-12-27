@@ -51,7 +51,11 @@ background color, even if the text color differs. Create each route with a
 unique stored name, then use Edit Line to share a display label if desired.
 Existing saved duplicates and built-in services remain unchanged; connectors
 continue to share their parent's bullet. Updates appear in the map, station
-popups, route diagram and trip trace.
+popups, route diagram and trip trace. Station popups show one bullet per
+visible text and background color, even when multiple services share it.
+Different-colored bullets remain separate. To remove a specific served route
+with a shared bullet, select that route first and click its bullet in the
+station popup; the tooltip identifies the single route that will be removed.
 The new-line form offers an optional category choice (default Unassigned).
 Built-in categories are predefined, including SIRR as rapid transit; no
 categories are inferred from custom route names or symbols. Older custom

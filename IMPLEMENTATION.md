@@ -1,11 +1,13 @@
 # Remediation implementation
 
-Work based on repository commit `166187e` (the current checkout containing
-`PLAN.md`; the plan's historical base was `258b3d5`).
+Remediation work began at repository commit `166187e` (containing `PLAN.md`;
+the plan's historical base was `258b3d5`). This report also records subsequent
+feature development and verification through merged PR #11 (`5a0556a`),
+reviewed on 2026-12-27.
 
 | Plan item | Implementation |
 | --- | --- |
-| P0.1 Census credentials | Removed tracked key, env/file lookup, ignored key/cache, clear missing-key instructions and sanitized download errors. Owner must revoke or rotate exposed key. |
+| P0.1 Census credentials | Removed tracked key, env/file lookup, ignored key/cache, clear missing-key instructions and sanitized download errors. Replacement activated and old key invalidation confirmed by the repository owner. |
 | P0.2 Google Maps | Removed external Places key and dependency; added local regional presets. |
 | P0.3 inactive stations | Skip inactive demand links, rebuild links idempotently; legacy inactive transfer endpoints discarded. |
 | P0.4 zero station/transfer cases | Guard empty demand cells and zero riders/platforms, idempotent deletion and layer cleanup. |
@@ -34,17 +36,19 @@ matches the plan's target. No scoring rescaling was performed. The 1972 starter
 contained four inactive endpoints across three transfers; those transfers were
 removed, and numeric-string transfer IDs were normalized in all starters.
 
-## Outstanding verification and owner actions
+## Remediation closure and remaining considerations
 
-Status as of 2026-12-26, after PR #1 was merged:
+Status as of 2026-12-27: PRs #1 and #2 are merged and all remediation
+verification and owner actions within the repository owner's control are
+complete. Subsequent feature PRs #3 through #11 are also merged.
 
-- **Pending (Census account owner):** Request and activate a replacement
-  [Census API key](https://api.census.gov/data/key_signup.html). Contact
-  [Census Data API support](mailto:census.data@census.gov) from the original
-  registration email to request invalidation of the exposed key. A signup
-  alone does not prove that the previous key was revoked. Do not share keys
-  in the repository, issues, chat, or logs. Removing a key from the current
-  tree does not invalidate it or erase it from prior Git commits.
+- **Complete (Census account owner):** The repository owner confirmed that
+  the replacement Census API key was activated and that Census confirmed
+  invalidation of the previously exposed key. This is an owner-reported
+  account confirmation, not an independently authenticated account check.
+  Do not share keys in the repository, issues, chat, or logs. The previously
+  exposed value may still exist in historical commits; no Git history was
+  rewritten.
 - **Complete in this repository (Google Places):** The inherited key and
   Places dependency were removed. The repository owner confirms they do
   not own the original Google Cloud project. Only that project's owner can
@@ -54,11 +58,12 @@ Status as of 2026-12-26, after PR #1 was merged:
 - **Verified (Windows launcher):** The repository owner confirms that
   double-clicking the updated `LaunchSubway.bat` opens the game on Windows.
   The portable launcher test also passed with port 8001 already occupied.
-- **Partially verified (fresh data):** Full cached regeneration matched
-  the existing game data, and all 17 public source archives were refreshed
-  independently and matched the cached inputs. A new authenticated Census
-  population download for CT, NJ, NY and PA remains pending. Use the
-  isolated verification command in the README with the replacement key.
+- **Verified (fresh data):** The repository owner confirmed that the full
+  online Census/LODES verification with the activated replacement key
+  passed and all five generated outputs matched. Earlier independent
+  cached regeneration and live comparison of all 17 public source
+  archives also passed. The fresh authenticated run is owner-reported;
+  no key or private account access was needed for this report.
 - **Verified (regional gameplay); tuning deferred:** All six local hubs
   passed browser gameplay tests, including save/reload and deletion. The
   expanded 2016 starter retained its B+ grade. Small isolated networks
@@ -90,8 +95,11 @@ Differences in compression-library output do not affect decoded data.
 Separately, fresh downloads of all 13 public 2020 geographic ZIP archives
 and all four public 2023 LODES WAC archives matched the original cache
 byte-for-byte (one temporary HTTP 503 on CT LODES succeeded on retry).
-The four authenticated 2020 tract population inputs were reused from cache.
-Validation and regression tests passed against the regenerated data.
+The four authenticated 2020 tract population inputs were reused from cache
+for this initial independent run. Validation and regression tests passed
+against the regenerated data. After PR #2 was merged, the repository owner
+confirmed a successful fresh authenticated run using the replacement key,
+with all five generated outputs matching.
 
 `tools/verify-metro.py` provides a repeatable, non-destructive full online
 verification, or `--cached` for an offline reproduction. A different result
@@ -133,7 +141,46 @@ The expanded save reloaded with the same score. The original scoring
 constants and datasets remain unchanged. Broader route design and regional
 balance tuning are not claimed complete.
 
+## Subsequent development: trip tracing
+
+PRs #3–#11 added and refined the trip-tracing feature without changing the
+remediation scoring constants or regional datasets. The implementation is
+in `js/subway-trip-trace.js`, with UI markup/styles and network-change hooks
+in the existing runtime. Routes are calculated from the active drawn
+network, including custom lines, connectors and explicit pedestrian
+transfers; skipped express stations cannot be used for boarding. Route
+selection balances distance and transfer/walking penalties rather than
+using real-world timetables or ETAs.
+
+| Merged PR | Change |
+| --- | --- |
+| [#3](https://github.com/ANV81/subway-master-expanded/pull/3) | Trip planner with station selection, itinerary, animated route trace, playback controls and no-route handling. |
+| [#4](https://github.com/ANV81/subway-master-expanded/pull/4) | Follow-camera mode centers the marker at the current zoom; dragging releases follow. |
+| [#5](https://github.com/ANV81/subway-master-expanded/pull/5) | Zoom-aware animation pacing and reverse-trip control. |
+| [#6](https://github.com/ANV81/subway-master-expanded/pull/6) | Route-colored train bullets using service names and colors, including custom lines. |
+| [#7](https://github.com/ANV81/subway-master-expanded/pull/7) | One-second dwell at intermediate served train stops, independent of speed and zoom; paused playback freezes dwell. |
+| [#8](https://github.com/ANV81/subway-master-expanded/pull/8) | Pedestrian transfer indicator renamed from WALK to XFER. |
+| [#9](https://github.com/ANV81/subway-master-expanded/pull/9) | Adjustable travel speed from 0.25× to 4× (default 1×), preserved for replay, reverse and new trips. |
+| [#10](https://github.com/ANV81/subway-master-expanded/pull/10) | Next Stop announcements, served-stop and transfer-endpoint updates, stopped and arrived states. |
+| [#11](https://github.com/ANV81/subway-master-expanded/pull/11) | Preserve current zoom on reverse trips and rerunning the same trip, including when camera follow is disabled. New overview trips still fit their route. |
+
+The trace is read-only with respect to saved game data, ridership and
+ratings. Network edits clear stale trace results. Reduced-motion users can
+start playback manually. Tests cover route selection, disconnected networks,
+custom service/transfer bullets, skipped express stations, one-second dwells,
+next-stop updates, speed changes, pause/resume, follow-camera behavior,
+reverse/replay zoom retention, save invariance and network-change cleanup.
+
 ## Verification results
+
+On 2026-12-27, the three automated checks were rerun successfully against
+the exact merged PR #11 tree (`5a0556a`): `npm run validate`, `npm test` (including the
+new trip-trace regression coverage), and `python3 tools/test-launcher.py`
+(occupied-port fallback and HTTP readiness). All three deterministic starter
+scores remained identical to the remediation baselines. Historical browser
+and data reproduction results are retained below; no new hands-on browser
+playtest or independent authenticated Census run was performed for this
+report update.
 
 - `npm run validate`: passed (2,762,500 grid cells, packed parity, 2,733 neighborhood features, 48 regional modifiers, three starters and JavaScript/Python syntax).
 - `npm test`: passed (including exact active-only score baselines, round trips,

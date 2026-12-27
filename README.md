@@ -5,7 +5,7 @@ Build and extend a transit network across the New York metropolitan region, incl
 parts of NY, NJ, CT and PA. The 1,625 × 1,700 demand grid retains the original NYC
 cell spacing and calibration while adding outlying population, county employment
 modifiers, local neighborhoods, Newark Airport, additional lines, user-created
-connectors and 1972, 2016 and 2025 starter maps.
+connectors. New games currently begin with a blank transit network.
 
 ## Start playing
 
@@ -24,6 +24,11 @@ and the remote tutorial embed have been removed. The regional quick-jump menu
 works locally. Online OpenStreetMap basemap tiles and Esri street-name lookups
 are optional network services; offline, the game uses local neighborhood and
 landmark labels and the basemap may be blank. No Google API key is required.
+
+Select **Start from scratch** to build an empty transit network in NYC, or choose
+a regional hub to start building there. Use **Load** to open an existing JSON
+save. The former 1972, 2016 and 2025 example maps are retired from the startup
+menu; a new bundled map can be added after the base game changes are complete.
 
 Use **Show Additional Lines** to access created lines and connectors. Use **Save**
 to keep a JSON copy before deleting a line or changing maps. Existing saved
@@ -116,10 +121,11 @@ python3 tools/test-launcher.py
 ```
 
 Validation checks all runtime assets, the canonical and packed demand grids,
-starter schemas, regional employment modifiers and JS/Python syntax. Tests run
-the actual browser scripts and DOM in Node via jsdom, without CDN or external
-map services. Tests cover startup readiness, failed startup fetches, deterministic
-starter scores, saves, station and transfer removal, custom lines and connectors.
+optional bundled starter schemas, legacy save fixtures, regional employment
+modifiers and JS/Python syntax. Tests run the actual browser scripts and DOM in
+Node via jsdom, without CDN or external map services. Tests cover startup
+readiness, blank startup, failed startup fetches, deterministic legacy map
+scores, saves, station and transfer removal, custom lines and connectors.
 
 ## Rebuild regional data
 
@@ -189,7 +195,10 @@ not establish that an older exposed key was revoked.
 - `index.html`, `css/`, `js/`, `vendor/`: browser runtime, including local
   third-party libraries and their notices.
 - `json/demand.json`, `json/demand.u32.gz`, `geojson/neighborhoods.geojson`,
-  `geojson/landmarks.geojson`, `game-starters/`: game data.
+  `geojson/landmarks.geojson`: game data.
+- `game-starters/` (when present): bundled starting maps.
+- `tools/test-fixtures/legacy-starters/`: retired examples, kept exclusively
+  as regression-test data.
 - `json/demand_nyc_original.json`, `geojson/neighborhoods_nyc.geojson`:
   preserved generator inputs.
 - `tools/`: current data generator, launcher, packer, validation, tests,

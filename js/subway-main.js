@@ -11,7 +11,7 @@ function set_startup_status(message) {
 }
 
 function set_game_controls_enabled(enabled) {
-    $('#game-start-scratch, .game-start-button:not(.game-start-greyed), #game-load')
+    $('#game-start-scratch, [data-starter-file], #game-load')
         .attr('aria-disabled', String(!enabled));
     $('#metro-preset, #fileElem').prop('disabled', !enabled);
     $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
@@ -34,7 +34,9 @@ function initialize_startup_assets() {
         demand = assets[2];
         startup_ready = true;
         set_game_controls_enabled(true);
-        set_startup_status("Ready. Choose a starting map or start from scratch.");
+        set_startup_status($('[data-starter-file]').length
+            ? "Ready. Choose a starting map or start from scratch."
+            : "Ready. Start from scratch or load a saved game.");
     }).catch(function (err) {
         set_startup_status("Could not load local game data. " + err.message + ". Start the local server and reload.");
     });
@@ -374,9 +376,10 @@ $(function() {
         $("#starter").hide();
     });
 
-    $(".game-start-button").not(".game-start-greyed").click(function() {
+    // A future bundled map can supply its JSON path with data-starter-file.
+    $("[data-starter-file]").click(function() {
         if (!can_start_game()) return;
-        handle_server_file("game-starters/" + $(this).attr("id") + ".json");
+        handle_server_file($(this).attr("data-starter-file"));
     });
 
     $('#metro-preset').on('change', function () {

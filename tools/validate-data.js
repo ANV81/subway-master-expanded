@@ -54,12 +54,17 @@ try {
   for (const file of walk('js').filter(f => /subway-.*\.js$/.test(f))) {
     for (const match of read(file).matchAll(/["']((?:json|geojson|tools)\/[^"']+\.(?:json|geojson|gz|png))["']/g)) exists(match[1]);
   }
-  const starters = walk('game-starters').filter(f => f.endsWith('.json'));
-  for (const match of html.matchAll(/id="game-start-(\d{4})"/g)) {
-    if (!match[0].includes('1963')) exists('game-starters/game-start-' + match[1] + '.json');
+  // Zero bundled starting maps is valid until the replacement is supplied.
+  const bundled = fs.existsSync(path.join(root, 'game-starters'))
+    ? walk('game-starters').filter(f => f.endsWith('.json'))
+    : [];
+  for (const match of html.matchAll(/data-starter-file=["']([^"']+)["']/g)) {
+    assert(/^game-starters\/[\w.-]+\.json$/.test(match[1]), 'Invalid starter path: ' + match[1]);
+    exists(match[1]);
   }
-  assert(starters.length > 0, 'No starter maps');
-  for (const file of starters) {
+  const fixtures = walk('tools/test-fixtures/legacy-starters').filter(f => f.endsWith('.json'));
+  assert.equal(fixtures.length, 3, 'Missing legacy regression fixtures');
+  for (const file of [...bundled, ...fixtures]) {
     const d = json(file);
     assert(Array.isArray(d.lines) && Array.isArray(d.stations) && Array.isArray(d.transfers), file + ': invalid top-level arrays');
     d.lines.forEach((l, id) => {

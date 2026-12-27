@@ -250,7 +250,28 @@ starter scores. Both `npm test` and `npm run validate` passed.
   disruptions as later simulation enhancements. Keep the current planner and
   full-service tracing usable without schedules.
 
+### Startup map retirement
+
+The 1972, 2016 and 2025 examples and the disabled 1963 option are no longer
+available in the new-game menu. The only current new-game option is Start from
+scratch, with the existing regional hub selector as an alternative starting
+location for the same empty network. Loading and saving JSON files remain
+unchanged. The three former example JSONs live under
+`tools/test-fixtures/legacy-starters/`, not `game-starters/`, to preserve
+historical scoring, save compatibility and trip-trace regression coverage.
+Validation now permits zero bundled starting maps. A new bundled starter can
+be introduced by placing the replacement JSON in `game-starters/` and adding
+a startup choice with its `data-starter-file` path after the base-game changes.
+
+Verification on 2026-12-27: `npm run validate`, `npm test`, and
+`python3 tools/test-launcher.py` all passed against the proposed source and
+verified repository assets. All three historical score baselines were unchanged.
+No additional interactive browser playtest was performed.
+
 ## Verification results
+
+The verification results below refer to the earlier implementation, before
+the starter map retirement.
 
 On 2026-12-27, the three automated checks were rerun successfully against
 the exact merged PR #11 tree (`5a0556a`): `npm run validate`, `npm test` (including the

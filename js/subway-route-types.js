@@ -180,7 +180,6 @@ function update_edit_line_preview() {
 function update_edit_line_selection() {
     var line = find_line_by_id($('#edit-line-line').val());
     var valid = editable_line(line);
-    $('#edit-line-name').val(valid ? line.name : '').prop('readonly', true).prop('disabled', !valid);
     $('#edit-line-bullet').val(valid ? bullet_text(line.html) : '').prop('disabled', !valid);
     $('#edit-line-bg').val(valid ? line.color_bg : '').prop('disabled', !valid);
     $('#edit-line-text').val(valid ? line.color_text : '').prop('disabled', !valid);
@@ -189,7 +188,7 @@ function update_edit_line_selection() {
     var details = valid ? 'ID: ' + line.id + ' · ' + station_word(count_active_stations(line)) : '';
     if (valid) {
         var count = N_lines.filter(function (child) { return route_category_parent(child) === line; }).length;
-        details += ' · ' + count + ' connector(s). Line name is locked.';
+        details += ' · ' + count + ' connector(s).';
     }
     $('#edit-line-details').text(details);
     $('#edit-line-message').text('');
@@ -230,7 +229,7 @@ function refresh_edit_line_panel() {
 function submit_edit_line_panel() {
     var line = find_line_by_id($('#edit-line-line').val());
     var err = apply_line_edit(line, {
-        name: $('#edit-line-name').val(), label: $('#edit-line-bullet').val(),
+        label: $('#edit-line-bullet').val(),
         bg: $('#edit-line-bg').val(), fg: $('#edit-line-text').val(), category: $('#edit-line-value').val()
     });
     if (err) { $('#edit-line-message').text(err); return; }

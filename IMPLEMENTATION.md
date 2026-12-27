@@ -196,8 +196,9 @@ are explicitly defined. Untyped legacy and newly created custom lines
 default to Unassigned; previously saved assignments remain intact.
 
 The Edit Line panel is restricted to user-created main lines. It edits display
-labels, background and text colors, and categories, but the stored line name
-is read-only and edits that attempt to rename a line are rejected. All
+labels, background and text colors, and categories. The original line name
+appears in the selector only, with no name input; direct attempts to rename a
+line are still rejected. All
 connectors, including custom connectors, inherit their parent's appearance and
 category and are excluded from the editor. Names and connector parent
 references are never rewritten. The action is hidden when no custom main
@@ -211,7 +212,7 @@ saved by prior versions, without applying obsolete palettes in historical starte
 
 Regression tests verify manual-only categorization, preview versus commit,
 built-in exclusion and preserved historical edits, duplicate-label selection,
-immutable line and connector names,
+absence of a name input, immutable line and connector names,
 connector inheritance, explicit appearance save/reload, deletion and original
 starter scores. Both `npm test` and `npm run validate` passed.
 

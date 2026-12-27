@@ -179,7 +179,9 @@ function trip_trace_reverse() {
     trip_trace_update_reverse();
     // Reuse the normal route runner: cancel any old animation, rebuild the
     // itinerary and endpoints, and restart at the former destination.
-    trip_trace_run();
+    // A return journey should keep the current zoom even after a manual pan
+    // has released camera follow.
+    trip_trace_run(true);
 }
 
 function trip_trace_refresh_stations() {
@@ -516,10 +518,15 @@ function trip_trace_fit(route) {
     }
 }
 
-function trip_trace_run() {
+function trip_trace_run(preserveZoom) {
     if (!trip_trace.open || !can_start_game()) return;
-    trip_trace_clear_result();
     var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
+    var previousRoute = trip_trace.route;
+    // Pressing Trace route again for the same stations is a restart, not a
+    // new journey. Preserve the view just as Replay and Reverse trip do.
+    preserveZoom = preserveZoom === true || (previousRoute &&
+        previousRoute[0].from === Number(from) && previousRoute[previousRoute.length - 1].to === Number(to));
+    trip_trace_clear_result();
     if (from === '' || to === '' || from === null || to === null) {
         trip_trace_status('Choose a starting station and a destination.'); return;
     }
@@ -561,8 +568,9 @@ function trip_trace_run() {
         var end = map.project(trip_trace_station(part.to).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
         return sum + start.distanceTo(end);
     }, 0);
-    // Follow mode retains the chosen zoom; overview mode fits the entire trip.
-    if (!trip_trace.follow) trip_trace_fit(route);
+    // Fit only a new trip requested in overview mode. Restarts and returns
+    // retain the zoom and the user's choice of whether the camera follows.
+    if (!trip_trace.follow && !preserveZoom) trip_trace_fit(route);
     else map.stop();
     trip_trace.endpoints = [trip_trace_endpoint(Number(from), 'A'), trip_trace_endpoint(Number(to), 'B')];
     trip_trace.markerLine = trip_trace.parts[0].line;
@@ -590,7 +598,7 @@ function initialize_trip_trace() {
     });
     $('#trip-trace-close').on('click', trip_trace_close);
     $('#trip-trace-clear').on('click', trip_trace_clear);
-    $('#trip-trace-run').on('click', trip_trace_run);
+    $('#trip-trace-run').on('click', function () { trip_trace_run(); });
     $('#trip-trace-reverse').on('click', trip_trace_reverse);
     $('#trip-trace-play').on('click', trip_trace_toggle_play);
     $('#trip-trace-replay').on('click', trip_trace_replay);

@@ -38,7 +38,7 @@ async function makeGame(fail = false) {
   // Wait until document-ready startup has executed, but leave asset fetches pending.
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.equal(run('startup_ready'), false);
-  run("$('#game-start-scratch').trigger('click'); $('#game-start-2016').trigger('click')");
+  run("$('#game-start-scratch').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
   assert.equal(run('N_game_started'), false, 'Starter must not begin before data resolves');
   assert.equal(run('game_loading'), false);
   release();
@@ -82,13 +82,27 @@ function assertNoInactiveLinks(run) {
     dom.window.testBinary = Uint8Array.from(binary).buffer;
     run('demand = demand_from_binary(testBinary)');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+    // Startup offers only a blank network until a new bundled map is supplied.
+    assert.equal(run("$('#game-start-scratch').length"), 1);
+    assert.equal(run("$('#game-start-1972, #game-start-2016, #game-start-2025, #game-start-1963').length"), 0);
+    assert.equal(run("$('#game-start-scratch').attr('aria-disabled')"), 'false');
+    assert.equal(run("$('#game-load').attr('aria-disabled')"), 'false');
+    run("$('#game-start-scratch').trigger('click')");
+    assert.equal(run('N_game_started'), true);
+    assert.equal(run('N_stations.length'), 0);
+    assert.equal(run('N_transfers.length'), 0);
+    assert(run('N_lines.every(line => line.stations.length === 0)'));
+    assert.equal(run("$('#starter').css('display')"), 'none');
+    assert.equal(run("$('#trip-trace-toggle').prop('disabled')"), false);
+    // The legacy example saves remain test-only fixtures for compatibility and
+    // ridership regression checks, not choices in the actual game.
     const expected = {
       1972: { riders: 6286073.249489939, fare: '$2.40', grade: 'B+', rating: 89.75252213698666 },
       2016: { riders: 6085822.915713152, fare: '$2.35', grade: 'B+', rating: 89.17044659185204 },
       2025: { riders: 6396987.664335847, fare: '$2.47', grade: 'B+', rating: 89.05554770948808 },
     };
     for (const year of [1972, 2016, 2025]) {
-      const data = json('game-starters/game-start-' + year + '.json');
+      const data = json('tools/test-fixtures/legacy-starters/game-start-' + year + '.json');
       load(run, data);
       const first = score(run);
       console.log(year, first);
@@ -113,7 +127,7 @@ function assertNoInactiveLinks(run) {
       const route = trip_trace_service_route(line, false);
       return route && route.length === line.stations.length - 1 && route.every((edge,i) =>
         edge.line === line && edge.from === line.stations[i] && edge.to === line.stations[i+1]);
-    })`), 'Every complete starter service follows its exact served station order');
+    })`), 'Every complete legacy fixture service follows its exact served station order');
     run(`N_game_started = true; trip_trace_open();
       var routeA = N_lines[0].stations[0], routeB = N_lines[0].stations[3];`);
     assert(run("$('#trip-trace-reverse').prop('disabled')"));

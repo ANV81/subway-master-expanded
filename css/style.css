@@ -626,7 +626,7 @@ div.game-start-greyed {
 /* The local startup screen no longer reserves space for a remote video. */
 #starter { height: auto; max-height: 94%; overflow: auto; box-sizing: border-box; padding: 20px; }
 #game-header { height: auto; padding: 10px 0; margin-bottom: 10px; }
-#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: 1fr; gap: 12px; }
 #startup-status { grid-column: 1 / -1; }
 .game-start-section { width: auto; height: auto; float: none; overflow: visible; }
 .game-start-interior { margin: 0; box-sizing: border-box; }

@@ -178,9 +178,6 @@ function remove_line_from_station_event(e) {
     calculate_ridership(station_id_to_remove, RIDERSHIP_NOCHANGE);
     calculate_total_ridership();
 
-    $(this).remove();
-
-
 }
 
 function build_to_station_event(e) {
@@ -203,8 +200,6 @@ function build_to_station_event(e) {
     for (var i = 0; i < station_lines.length; i++) {
         var line_id = station_lines[i];
         var line = N_lines[line_id];
-
-        $('div.subway-lines').append('<div class="'+line.css+'" style="background-color: '+line.color_bg+'; color: '+line.color_text+';"><div class="height_fix"></div><div class="content">'+line.html+'</div></div>');
 
         var new_index = line.insert_station(parseInt(station_id));
 

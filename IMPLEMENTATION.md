@@ -219,10 +219,20 @@ stored route name must still be unique at creation; labels are independently
 editable. Existing built-in and saved duplicates are preserved, and edits
 that keep a legacy duplicate's existing bullet identity remain allowed.
 
+Station info popups also group bullets by that visible identity, including
+independent legacy/built-in routes and inherited connectors. The group
+retains all served route IDs; clicking the bullet still removes only the
+selected route if served (otherwise the first listed service), as identified
+by the tooltip. Different background colors stay separate. Popup content is
+refreshed in place on build, removal and edits rather than appending/removing
+individual bullet DOM elements, so the open popup stays deduplicated. Route
+diagram and route-selection grouping are unchanged.
+
 Regression tests verify duplicate-bullet rejection in Add Custom Line and
 Edit Line, same-label/different-color creation and edits, same-color/different-
 label services, connector inheritance and legacy duplicate preservation,
-manual-only categorization, preview versus commit,
+popup grouping across independent services, live popup refresh on build and
+single-service removal, manual-only categorization, preview versus commit,
 built-in exclusion and preserved historical edits, duplicate-label selection,
 absence of a name input, immutable line and connector names,
 connector inheritance, explicit appearance save/reload, deletion and original

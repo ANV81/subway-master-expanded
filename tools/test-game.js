@@ -586,6 +586,66 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("apply_line_edit(find_line_by_name('Red Route'),{label:'AA',bg:'#EE352E',fg:'#FFFFFF',category:'commuter_rail'})"), null);
     assert.equal(run("find_line_by_name('Red Route').color_bg"), '#EE352E');
 
+    // Station info groups identical bullets across independent services,
+    // not just a parent and its branches. The open popup is the same
+    // deduplicated view during Build, removal and line-appearance edits.
+    load(run, legacyBulletSave);
+    run(`var popupStation = new Station(40.7,-73.81,'Jamaica test','Queens<br />Jamaica');
+      popupStation.borough = 'Queens'; N_stations.push(popupStation);
+      ['AirTrain JFK','AirTrain JFK-Archer','JFK Express','Green Route','Green Route-Branch','Red Route','AA'].forEach(name => {
+        find_line_by_name(name).insert_station(popupStation.id);
+      });
+      redraw_all_lines(); calculate_ridership(popupStation.id,RIDERSHIP_ADD);
+      N_active_line = find_line_by_name('AirTrain LGA');`);
+    const beforePopupGrouping = snapshot(run);
+    run(`var livePopup = popupStation.generate_popup();
+      livePopup.options.autoPan = false; popupStation.marker.openPopup();`);
+    const popupBullets = () => JSON.parse(run(`JSON.stringify(
+      $(livePopup.getElement()).find('.subway-lines > div').toArray().map(el => ({
+        label: $(el).children('.content').text(), bg: el.style.backgroundColor,
+        id: el.id, tooltip: $(el).children('.tooltiptext').text()
+      })))`));
+    const yellowPlane = bullet => bullet.label === '✈' && bullet.bg === 'rgb(255, 242, 0)';
+    const greenBullet = bullet => bullet.label === 'AA' && bullet.bg === 'rgb(0, 147, 60)';
+    assert(run('popupStation.marker.isPopupOpen()'));
+    assert.deepEqual(snapshot(run), beforePopupGrouping, 'Display grouping must not merge any service or change ridership');
+    assert.equal(popupBullets().length, 4, 'Two plane colors and two AA colors: exactly four bullets');
+    assert.equal(popupBullets().filter(yellowPlane).length, 1, 'Parent and branch render a single yellow plane');
+    assert.equal(popupBullets().filter(greenBullet).length, 1, 'Legacy identical AA routes and connector render once');
+
+    // Build the independent LGA AirTrain at a station already served by the
+    // yellow JFK AirTrain. The popup remains open with one yellow plane.
+    run("$(livePopup.getElement()).find('.station-build').trigger('click')");
+    assert(run("find_line_by_name('AirTrain LGA').has_station(popupStation.id)"));
+    assert(run("find_line_by_name('AirTrain JFK').has_station(popupStation.id)"));
+    assert(run('popupStation.marker.getPopup() === livePopup && popupStation.marker.isPopupOpen()'));
+    assert.equal(popupBullets().length, 4);
+    assert.equal(popupBullets().filter(yellowPlane).length, 1, 'Independent same-color AirTrains share one displayed plane, even immediately after Build');
+    const selectedPlane = popupBullets().find(yellowPlane);
+    assert.equal(selectedPlane.id, run("popupStation.id + ':' + find_line_by_name('AirTrain LGA').id"));
+    assert.equal(selectedPlane.tooltip, 'Click to delete AirTrain LGA');
+    run("$(livePopup.getElement()).find('.subway-deletable').filter(function(){return this.id === popupStation.id + ':' + find_line_by_name('AirTrain LGA').id}).trigger('click')");
+    assert.equal(run("find_line_by_name('AirTrain LGA').has_station(popupStation.id)"), false);
+    assert(run("find_line_by_name('AirTrain JFK').has_station(popupStation.id) && find_line_by_name('AirTrain JFK-Archer').has_station(popupStation.id)"));
+    assert.equal(popupBullets().filter(yellowPlane).length, 1, 'Removing one service leaves the other yellow plane displayed');
+    assert.equal(popupBullets().length, 4);
+
+    // A legacy duplicate changing to a distinct background immediately
+    // becomes a separate bullet without changing its station membership.
+    assert.equal(run("apply_line_edit(find_line_by_name('Red Route'),{label:'AA',bg:'#EE352E',fg:'#FFFFFF',category:'commuter_rail'})"), null);
+    assert.equal(popupBullets().filter(b => b.label === 'AA').length, 3);
+    assert.equal(popupBullets().filter(yellowPlane).length, 1);
+    assert(run("find_line_by_name('Red Route').has_station(popupStation.id) && popupStation.marker.isPopupOpen()"));
+    run("popupStation.marker.closePopup()");
+    const popupSave = snapshot(run);
+    load(run, popupSave);
+    // Station line membership is rebuilt in ID order by the existing loader.
+    // Compare the membership sets; each route's ordered track remains exact.
+    const reloadedPopupSave = snapshot(run);
+    for (const data of [popupSave, reloadedPopupSave]) data.stations.forEach(station => station.lines.sort((a,b) => a-b));
+    assert.deepEqual(reloadedPopupSave, popupSave, 'All separate serving routes survive save/load');
+    assert.equal(run("$(N_stations[0].marker.getPopup().getContent()).find('.subway-lines > .subway-deletable').length"), 5);
+
     // Custom parent plus connector, then persisted reload and cascading deletion.
     load(run, {lines: [], stations: [], transfers: []});
     run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF');

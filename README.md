@@ -54,6 +54,14 @@ replay, or clear the trace; close the panel to resume building. A route is
 calculated from the current network, including custom lines and connectors. Express trains cannot board at skipped
 stations. Unconnected stations show a clear no-route message.
 
+To ride an entire service, choose **Entire line / connector** under **Trace type**.
+Select a line or connector and a direction (the terminal names are shown), then
+select **Trace route**. The train follows that service from its first served
+station to its last, visiting every served stop in sequence, even when another
+line would provide a shortcut. Select **Reverse trip** to run the same service
+in the opposite direction. Only complete services with at least two connected
+stations are listed. Switch back to **Between stations** for normal routing.
+
 The route balances distance against a transfer/walking penalty. It is a
 compressed animation, not real-time train movement or a timetable-based ETA.
 Trips do not modify saved games, ridership or ratings. Network changes clear the

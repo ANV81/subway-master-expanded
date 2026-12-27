@@ -109,6 +109,11 @@ function assertNoInactiveLinks(run) {
     // Every served adjacency on the 2025 map must be represented in both directions.
     assert(run(`Array.from(trip_trace_graph().values()).flat().filter(edge => edge.line).length ===
       N_lines.reduce((count, line) => count + Math.max(0, line.stations.length - 1) * 2, 0)`));
+    assert(run(`N_lines.filter(line => line && line.name !== 'N/A' && line.stations.length >= 2).every(line => {
+      const route = trip_trace_service_route(line, false);
+      return route && route.length === line.stations.length - 1 && route.every((edge,i) =>
+        edge.line === line && edge.from === line.stations[i] && edge.to === line.stations[i+1]);
+    })`), 'Every complete starter service follows its exact served station order');
     run(`N_game_started = true; trip_trace_open();
       var routeA = N_lines[0].stations[0], routeB = N_lines[0].stations[3];`);
     assert(run("$('#trip-trace-reverse').prop('disabled')"));
@@ -360,6 +365,42 @@ function assertNoInactiveLinks(run) {
     run('traceWalk.undraw(); N_transfers = [];');
     assert(run('trip_trace.route === null && trip_trace.marker === null && trip_trace.frame === null && trip_trace.dwell === null && trip_trace.dwellStops.length === 0 && trip_trace.nextDwell === 0'));
     assert.equal(run('find_trip_trace_route(0,4)'), null);
+    // Entire service follows the selected local even when a parallel express
+    // connects the same terminals. Every intermediate served stop dwells.
+    const fullServiceSave = snapshot(run);
+    run("$('#trip-trace-mode').val('service').trigger('change')");
+    assert(run("$('#trip-trace-station-fields').prop('hidden') && !$('#trip-trace-service-fields').prop('hidden')"));
+    assert(run("$('#trip-trace-service option').filter(function(){return this.value===String(local.id)}).length === 1"));
+    assert(run("$('#trip-trace-service option').filter(function(){return this.value===String(find_line_by_name('G').id)}).length === 0"), 'One-station services are excluded');
+    assert(run("$('#trip-trace-run').prop('disabled') && $('#trip-trace-reverse').prop('disabled')"));
+    run("$('#trip-trace-service').val(String(local.id)).trigger('change')");
+    assert.equal(run("$('#trip-trace-direction option:selected').text()"), 'To Junction');
+    run("map.setZoom(17,{animate:false}); $('#trip-trace-run').trigger('click'); trip_trace_cancel_frame()");
+    assert(run('trip_trace.route.every(edge => edge.line === local) && trip_trace.route.length === 2 && trip_trace.route[0].from === 0 && trip_trace.route[0].to === 1 && trip_trace.route[1].to === 2'));
+    assert.equal(bulletLabel(), 'C');
+    assert.equal(traceStatus(), 'Next Stop: Local Only');
+    assert.equal(run('trip_trace.dwellStops[0].station'), 1);
+    run("trip_trace_pick_station(4)");
+    assert(run('trip_trace.route[0].line === local'), 'Map station clicks cannot change a service run');
+    run('trip_trace.elapsed = trip_trace.dwellStops[0].elapsed - 0.01; trip_trace_advance(100); trip_trace_render_current()');
+    assert.equal(traceStatus(), 'Stopped at Local Only.');
+    run('trip_trace_advance(1000); trip_trace_render_current()');
+    assert.equal(traceStatus(), 'Next Stop: Junction');
+    run("$('#trip-trace-reverse').trigger('click'); trip_trace_cancel_frame()");
+    assert.equal(run("$('#trip-trace-direction').val()"), 'reverse');
+    assert.equal(run('map.getZoom()'), 17);
+    assert(run('trip_trace.route.every(edge => edge.line === local && edge.parts.every(part => part.reverse)) && trip_trace.route[0].from === 2 && trip_trace.route[1].to === 0'));
+    run("$('#trip-trace-service').val(String(express.id)).trigger('change'); $('#trip-trace-run').trigger('click'); trip_trace_cancel_frame()");
+    assert(run('trip_trace.route.length === 1 && trip_trace.route[0].parts.length === 2 && trip_trace.dwellStops.length === 0'));
+    assert.equal(traceStatus(), 'Next Stop: Junction');
+    assert.equal(bulletLabel(), 'A');
+    // A broken drawing must not produce a partial full-service trip.
+    run('var savedTrack = local.tracks[0]; local.tracks[0] = null;');
+    assert.equal(run('trip_trace_service_route(local, false)'), null);
+    run('local.tracks[0] = savedTrack');
+    assert.deepEqual(snapshot(run), fullServiceSave, 'Full-service runs must not change a save');
+    run("$('#trip-trace-mode').val('stations').trigger('change')");
+    assert(run("!$('#trip-trace-station-fields').prop('hidden') && $('#trip-trace-service-fields').prop('hidden') && trip_trace.route === null"));
     run('trip_trace_close();');
 
     // A stand-alone station, a line with a second station, and deletion/transfer cleanup.
@@ -406,7 +447,22 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(bulletColors(), ['rgb(204, 0, 0)', 'rgb(255, 255, 255)']);
     assert(run("trip_trace.marker.getElement().firstElementChild.classList.contains('trip-trace-bullet-long')"));
     assert(run('trip_trace.markerLine === conn'));
-    run('trip_trace_close();');
+    run("$('#trip-trace-mode').val('service').trigger('change')");
+    assert(run("$('#trip-trace-service optgroup[label=Connectors] option').filter(function(){return this.value===String(conn.id)}).length === 1"));
+    run("$('#trip-trace-service').val(String(conn.id)).trigger('change'); $('#trip-trace-direction').val('reverse').trigger('change'); $('#trip-trace-run').trigger('click'); trip_trace_cancel_frame()");
+    assert(run('trip_trace.route.length === 1 && trip_trace.route[0].line === conn && trip_trace.route[0].from === conn.stations[1] && trip_trace.route[0].to === conn.stations[0]'));
+    assert.equal(bulletLabel(), 'TestLine');
+    run("$('#trip-trace-reverse').trigger('click'); trip_trace_cancel_frame()");
+    assert(run('trip_trace.route[0].from === conn.stations[0] && trip_trace.route[0].line === conn'));
+    run("$('#trip-trace-clear').trigger('click')");
+    assert(run("trip_trace.route === null && $('#trip-trace-service').val() === '' && $('#trip-trace-run').prop('disabled')"));
+    // The custom parent becomes selectable when its own tracks are built;
+    // it is not confused with the same-colored connector.
+    run("parent.insert_station(st.id); parent.insert_station(st2.id); redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD); trip_trace_refresh_services()");
+    assert(run("$('#trip-trace-service optgroup[label=Lines] option').filter(function(){return this.value===String(parent.id)}).length === 1"));
+    run("$('#trip-trace-service').val(String(parent.id)).trigger('change'); $('#trip-trace-run').trigger('click'); trip_trace_cancel_frame()");
+    assert(run('trip_trace.route.length === 1 && trip_trace.route[0].line === parent'));
+    run("$('#trip-trace-mode').val('stations').trigger('change'); trip_trace_close();");
     assert.equal(run("$('#custom-connector-group [data-connector]').length"), 1);
     assert.equal(run("$('#custom-lines .subway-clickable').length"), 1);
     run("$('#add-lines').trigger('click')");

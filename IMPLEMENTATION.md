@@ -171,6 +171,31 @@ custom service/transfer bullets, skipped express stations, one-second dwells,
 next-stop updates, speed changes, pause/resume, follow-camera behavior,
 reverse/replay zoom retention, save invariance and network-change cleanup.
 
+### End-to-end service tracing
+
+Added a separate Entire line / connector mode alongside between-stations routing.
+The selected service's ordered station list and drawn track geometry determine
+the full run in either direction; the journey planner cannot substitute a
+shortcut, transfer or parallel service. Only connected services with at least
+two served stations are selectable. Existing train bullets, dwell, next-stop,
+speed, camera, replay and reverse controls also apply. This feature does not
+modify saved network data. Automated tests cover all complete 2025 starter
+services, express versus local routes, custom lines/connectors, reverse
+direction, incomplete/empty services and save invariance. Both `npm test` and
+`npm run validate` passed. An offline Chromium test verified the A service's
+37-station sequence, reversal at zoom 17, arrival at the AirTrain JFK-Archer
+connector terminal, and switching back to between-stations tracing.
+
+### Future trip-planner improvements (not yet implemented)
+
+- Add routing preferences: fastest estimated journey, shortest distance,
+  fewest transfers, least walking, and preferred services.
+- Estimate travel time using per-service/segment speeds, station dwell and
+  transfer/walking/waiting times, rather than geographical cost alone.
+- Consider service schedules, frequencies, directional restrictions and
+  disruptions as later simulation enhancements. Keep the current planner and
+  full-service tracing usable without schedules.
+
 ## Verification results
 
 On 2026-12-27, the three automated checks were rerun successfully against

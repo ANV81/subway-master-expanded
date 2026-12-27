@@ -29,42 +29,65 @@ function trip_trace_reverse_parts(parts) {
     });
 }
 
+// The forward edges are shared by journey planning and full-service runs.
+// The latter uses this exact sequence, never the shortest-path solver.
+function trip_trace_line_edges(line) {
+    var edges = [];
+    if (!line || line.name === 'N/A') return edges;
+    var previous = -1;
+    line.stations.forEach(function (id) {
+        if (!trip_trace_station(id)) { previous = -1; return; }
+        var index = line.draw_map.indexOf(id, previous + 1);
+        if (index === -1) { previous = -1; return; }
+        if (previous !== -1) {
+            var parts = [];
+            for (var i = previous; i < index; i++) {
+                var from = line.draw_map[i], to = line.draw_map[i + 1], track = line.tracks[i];
+                if (!track || !trip_trace_station(from) || !trip_trace_station(to)) { parts = []; break; }
+                parts.push({track: track, from: from, to: to, reverse: false, length: trip_trace_distance(from, to)});
+            }
+            if (parts.length && line.draw_map[previous] !== id) {
+                edges.push({from: line.draw_map[previous], to: id, line: line, parts: parts,
+                    distance: parts.reduce(function (sum, part) { return sum + part.length; }, 0)});
+            }
+        }
+        previous = index;
+    });
+    return edges;
+}
+
+function trip_trace_reverse_edge(edge) {
+    return {from: edge.to, to: edge.from, line: edge.line, parts: trip_trace_reverse_parts(edge.parts), distance: edge.distance};
+}
+
+function trip_trace_service_route(line, reverse) {
+    if (!line || line.name === 'N/A' || line.stations.length < 2) return null;
+    var edges = trip_trace_line_edges(line);
+    // Reject partial/broken lines rather than jumping across missing track.
+    if (edges.length !== line.stations.length - 1 || !edges.every(function (edge, i) {
+        return edge.from === line.stations[i] && edge.to === line.stations[i + 1];
+    })) return null;
+    return reverse ? edges.reverse().map(trip_trace_reverse_edge) : edges;
+}
+
 function trip_trace_graph() {
     var graph = new Map();
     function add(edge) {
         if (!graph.has(edge.from)) graph.set(edge.from, []);
         graph.get(edge.from).push(edge);
     }
-    function connect(from, to, line, parts) {
-        if (!parts.length || from === to) return;
-        var distance = parts.reduce(function (sum, part) { return sum + part.length; }, 0);
-        add({from: from, to: to, line: line, parts: parts, distance: distance});
-        add({from: to, to: from, line: line, parts: trip_trace_reverse_parts(parts), distance: distance});
+    function connect(edge) {
+        add(edge);
+        add(trip_trace_reverse_edge(edge));
     }
-    N_lines.forEach(function (line) {
-        if (!line || line.name === 'N/A') return;
-        var previous = -1;
-        line.stations.forEach(function (id) {
-            if (!trip_trace_station(id)) { previous = -1; return; }
-            var index = line.draw_map.indexOf(id, previous + 1);
-            if (index === -1) { previous = -1; return; }
-            if (previous !== -1) {
-                var parts = [];
-                for (var i = previous; i < index; i++) {
-                    var from = line.draw_map[i], to = line.draw_map[i + 1], track = line.tracks[i];
-                    if (!track || !trip_trace_station(from) || !trip_trace_station(to)) { parts = []; break; }
-                    parts.push({track: track, from: from, to: to, reverse: false, length: trip_trace_distance(from, to)});
-                }
-                connect(line.draw_map[previous], id, line, parts);
-            }
-            previous = index;
-        });
-    });
+    N_lines.forEach(function (line) { trip_trace_line_edges(line).forEach(connect); });
     N_transfers.forEach(function (transfer) {
         var from = Number(transfer.origin), to = Number(transfer.end);
-        if (!trip_trace_station(from) || !trip_trace_station(to) || !transfer.track) return;
-        connect(from, to, null, [{track: transfer.track, from: from, to: to, reverse: false,
-            length: trip_trace_distance(from, to)}]);
+        if (from === to || !trip_trace_station(from) || !trip_trace_station(to) || !transfer.track) return;
+        var distance = trip_trace_distance(from, to);
+        connect({from: from, to: to, line: null, distance: distance, parts: [{
+            track: transfer.track, from: from, to: to, reverse: false, length: distance
+        }]});
     });
     return graph;
 }
@@ -164,23 +187,81 @@ function trip_trace_status(message) {
     if (status.text() !== message) status.text(message);
 }
 
+function trip_trace_service_mode() {
+    return $('#trip-trace-mode').val() === 'service';
+}
+
+function trip_trace_selected_service() {
+    var id = $('#trip-trace-service').val();
+    return id ? find_line_by_id(id) : null;
+}
+
 function trip_trace_update_reverse() {
     var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
-    $('#trip-trace-reverse').prop('disabled', !from || !to || from === to);
+    var serviceMode = trip_trace_service_mode();
+    $('#trip-trace-reverse').prop('disabled', serviceMode ? !trip_trace_selected_service() : !from || !to || from === to);
+    $('#trip-trace-run').prop('disabled', serviceMode ? !trip_trace_selected_service() : $('#trip-trace-from option').length < 3);
+}
+
+function trip_trace_refresh_directions(reset) {
+    var select = $('#trip-trace-direction'), previous = select.val(), line = trip_trace_selected_service();
+    select.empty().prop('disabled', !line);
+    if (!line) return;
+    var first = trip_trace_station(line.stations[0]).name;
+    var last = trip_trace_station(line.stations[line.stations.length - 1]).name;
+    // Label by destination so even long terminal pairs fit the compact panel.
+    if (first === last) {
+        first += ' (first terminal)';
+        last += ' (last terminal)';
+    }
+    select.append($('<option>').val('forward').text('To ' + last));
+    select.append($('<option>').val('reverse').text('To ' + first));
+    select.val(!reset && previous === 'reverse' ? 'reverse' : 'forward');
+}
+
+function trip_trace_refresh_services() {
+    var select = $('#trip-trace-service'), previous = select.val();
+    var lines = $('<optgroup>').attr('label', 'Lines');
+    var connectors = $('<optgroup>').attr('label', 'Connectors');
+    select.empty().append($('<option>').val('').text('Choose a service'));
+    N_lines.forEach(function (line) {
+        if (!trip_trace_service_route(line, false)) return;
+        var group = looks_like_connector(line) ? connectors : lines;
+        group.append($('<option>').val(line.id).text(line.name));
+    });
+    if (lines.children().length) select.append(lines);
+    if (connectors.children().length) select.append(connectors);
+    if (previous && select.find('option').filter(function () { return this.value === previous; }).length) select.val(previous);
+    else select.val('');
+    trip_trace_refresh_directions(false);
+    trip_trace_update_reverse();
+}
+
+function trip_trace_prompt() {
+    if (trip_trace_service_mode()) {
+        if ($('#trip-trace-service option').length < 2) return 'Build a line or connector with at least two connected stations.';
+        return 'Choose a line or connector and direction.';
+    }
+    if ($('#trip-trace-from option').length < 3) return 'Build at least two stations before tracing a trip.';
+    return 'Choose two stations, or click them on the map.';
 }
 
 function trip_trace_reverse() {
     if (!trip_trace.open || !can_start_game()) return;
-    var from = $('#trip-trace-from'), to = $('#trip-trace-to');
-    var origin = from.val(), destination = to.val();
-    if (!origin || !destination || origin === destination) return;
-    from.val(destination);
-    to.val(origin);
+    if (trip_trace_service_mode()) {
+        if (!trip_trace_selected_service()) return;
+        var direction = $('#trip-trace-direction');
+        direction.val(direction.val() === 'reverse' ? 'forward' : 'reverse');
+    } else {
+        var from = $('#trip-trace-from'), to = $('#trip-trace-to');
+        var origin = from.val(), destination = to.val();
+        if (!origin || !destination || origin === destination) return;
+        from.val(destination);
+        to.val(origin);
+    }
     trip_trace_update_reverse();
-    // Reuse the normal route runner: cancel any old animation, rebuild the
-    // itinerary and endpoints, and restart at the former destination.
-    // A return journey should keep the current zoom even after a manual pan
-    // has released camera follow.
+    // Rebuild the selected trip/whole service in the opposite direction,
+    // keeping the current zoom even when camera follow has been released.
     trip_trace_run(true);
 }
 
@@ -209,16 +290,15 @@ function trip_trace_refresh_stations() {
         options.forEach(function (option) { select.append(option.clone()); });
         if (stations.some(function (s) { return String(s.id) === previous; })) select.val(previous);
     });
-    $('#trip-trace-run').prop('disabled', stations.length < 2);
     trip_trace_update_reverse();
-    if (stations.length < 2) trip_trace_status('Build at least two stations before tracing a trip.');
 }
 
 function trip_trace_clear() {
     trip_trace_clear_result();
-    $('#trip-trace-from, #trip-trace-to').val('');
+    $('#trip-trace-from, #trip-trace-to, #trip-trace-service').val('');
+    trip_trace_refresh_directions(true);
     trip_trace_update_reverse();
-    trip_trace_status('Choose two stations, or click them on the map.');
+    trip_trace_status(trip_trace_prompt());
 }
 
 function trip_trace_open() {
@@ -229,8 +309,9 @@ function trip_trace_open() {
     map.closePopup();
     $('#trip-trace-panel').prop('hidden', false);
     $('#trip-trace-toggle').attr('aria-expanded', 'true');
-    trip_trace_clear();
     trip_trace_refresh_stations();
+    trip_trace_refresh_services();
+    trip_trace_clear();
 }
 
 function trip_trace_close() {
@@ -245,17 +326,24 @@ function trip_trace_close() {
 function trip_trace_network_changed() {
     if (!trip_trace.open) return;
     if (trip_trace.route) trip_trace_clear_result();
-    trip_trace_status('Network changed. Select stations and trace again.');
+    trip_trace_status('Network changed. Select a route and trace again.');
     // Many tracks may redraw during the same edit. Refresh only once, after
     // station membership has been updated.
     if (trip_trace.refreshTimer === null) trip_trace.refreshTimer = setTimeout(function () {
         trip_trace.refreshTimer = null;
-        if (trip_trace.open) trip_trace_refresh_stations();
+        if (trip_trace.open) {
+            trip_trace_refresh_stations();
+            trip_trace_refresh_services();
+            if ((trip_trace_service_mode() && !trip_trace_selected_service()) ||
+                (!trip_trace_service_mode() && $('#trip-trace-from option').length < 3)) trip_trace_status(trip_trace_prompt());
+        }
     }, 0);
 }
 
 function trip_trace_pick_station(id) {
     if (!trip_trace.open) return false;
+    // In service mode the line determines the terminals, not map clicks.
+    if (trip_trace_service_mode()) return true;
     var station = trip_trace_station(id);
     if (!station || !station.lines.length) return true;
     var from = $('#trip-trace-from'), to = $('#trip-trace-to');
@@ -520,19 +608,26 @@ function trip_trace_fit(route) {
 
 function trip_trace_run(preserveZoom) {
     if (!trip_trace.open || !can_start_game()) return;
-    var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
-    var previousRoute = trip_trace.route;
-    // Pressing Trace route again for the same stations is a restart, not a
-    // new journey. Preserve the view just as Replay and Reverse trip do.
-    preserveZoom = preserveZoom === true || (previousRoute &&
-        previousRoute[0].from === Number(from) && previousRoute[previousRoute.length - 1].to === Number(to));
+    var previousRoute = trip_trace.route, route, from, to;
     trip_trace_clear_result();
-    if (from === '' || to === '' || from === null || to === null) {
-        trip_trace_status('Choose a starting station and a destination.'); return;
+    if (trip_trace_service_mode()) {
+        var line = trip_trace_selected_service();
+        if (!line) { trip_trace_status('Choose a line or connector.'); return; }
+        route = trip_trace_service_route(line, $('#trip-trace-direction').val() === 'reverse');
+        if (!route) { trip_trace_status('This service does not have a complete connected route.'); return; }
+        from = route[0].from;
+        to = route[route.length - 1].to;
+    } else {
+        var origin = $('#trip-trace-from').val(), destination = $('#trip-trace-to').val();
+        if (!origin || !destination) { trip_trace_status('Choose a starting station and a destination.'); return; }
+        if (origin === destination) { trip_trace_status('Choose two different stations.'); return; }
+        from = Number(origin); to = Number(destination);
+        route = find_trip_trace_route(from, to);
+        if (!route) { trip_trace_status('No connected route between those stations.'); return; }
     }
-    if (from === to) { trip_trace_status('Choose two different stations.'); return; }
-    var route = find_trip_trace_route(Number(from), Number(to));
-    if (!route) { trip_trace_status('No connected route between those stations.'); return; }
+    // Pressing Trace route again for the same selection is a restart.
+    preserveZoom = preserveZoom === true || (previousRoute &&
+        previousRoute[0].from === from && previousRoute[previousRoute.length - 1].to === to);
     trip_trace.route = route;
     var distance = 0;
     route.forEach(function (edge, edgeIndex) {
@@ -610,6 +705,21 @@ function initialize_trip_trace() {
         if (trip_trace.open && trip_trace.marker && trip_trace.follow) trip_trace_set_follow(false);
     });
     map.on('resize fullscreenchange', trip_trace_follow_marker);
+    $('#trip-trace-mode').on('change', function () {
+        trip_trace_clear_result();
+        var serviceMode = trip_trace_service_mode();
+        $('#trip-trace-station-fields').prop('hidden', serviceMode);
+        $('#trip-trace-service-fields').prop('hidden', !serviceMode);
+        if (serviceMode) trip_trace_refresh_services();
+        trip_trace_update_reverse();
+        trip_trace_status(trip_trace_prompt());
+    });
+    $('#trip-trace-service, #trip-trace-direction').on('change', function () {
+        trip_trace_clear_result();
+        if (this.id === 'trip-trace-service') trip_trace_refresh_directions(true);
+        trip_trace_update_reverse();
+        trip_trace_status(trip_trace_selected_service() ? 'Ready to trace the entire service.' : trip_trace_prompt());
+    });
     $('#trip-trace-from, #trip-trace-to').on('change', function () {
         trip_trace_clear_result();
         trip_trace_update_reverse();

@@ -436,7 +436,9 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
+    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-connector-btn,edit-line-btn,delete-line-btn', 'Delete Line follows Edit Line in the menu');
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'No editor without a custom main line');
+    assert.equal(run("$('#delete-line-btn').css('display')"), 'none', 'No delete action without a custom route');
     run("$('#edit-line-btn').trigger('click')");
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
     const lockedBefore = snapshot(run);
@@ -449,6 +451,7 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run), lockedBefore, 'Built-in mutation rejected even through direct calls');
     run("make_connector(find_line_by_name('A'), 'User Spur')");
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'A connector alone is not independently editable');
+    assert.notEqual(run("$('#delete-line-btn').css('display')"), 'none', 'A custom connector can still be deleted');
     run("$('#edit-line-btn').trigger('click')");
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
     assert.equal(run("editable_line(find_line_by_name('A-User Spur'))"), false);
@@ -478,7 +481,14 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
     assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
     run("var editParentId = find_line_by_name('Custom Airport').id, editConnectorId = find_line_by_name('Custom Airport-Terminal').id");
+    assert.notEqual(run("$('#edit-line-btn').css('display')"), 'none');
+    assert.notEqual(run("$('#delete-line-btn').css('display')"), 'none');
+    assert.equal(run("$('#edit-line-btn').next().attr('id')"), 'edit-line-panel', 'Open edit form remains directly below Edit Line');
+    run("$('#edit-line-btn').trigger('click'); $('#delete-line-btn').trigger('click')");
+    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
+    assert.notEqual(run("$('#delete-line-panel').css('display')"), 'none');
     run("$('#edit-line-btn').trigger('click')");
+    assert.equal(run("$('#delete-line-panel').css('display')"), 'none');
     assert(run("$('#edit-line-line option').toArray().every(o=>editable_line(find_line_by_id(o.value)))"));
     assert.equal(run("$('#edit-line-line option').filter(function(){return this.value===String(editConnectorId)}).length"), 0);
     run("$('#edit-line-line').val(String(editParentId)).trigger('change')");

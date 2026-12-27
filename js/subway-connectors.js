@@ -541,7 +541,9 @@ function build_delete_line_panel() {
   if ($('#delete-line-panel').length) return;
   add_panel_styles();
   if (!$('#delete-line-btn').length) {
-    $('<div id="delete-line-btn" class="game-button" style="display:none">Delete Line</div>').insertAfter('#add-connector-btn');
+    // Keep Delete Line below Edit Line, with the edit form directly under its own button.
+    var anchor = $('#edit-line-panel').length ? '#edit-line-panel' : '#add-connector-btn';
+    $('<div id="delete-line-btn" class="game-button" style="display:none">Delete Line</div>').insertAfter(anchor);
   }
   var panel = $(
     '<div id="delete-line-panel" style="display:none">' +

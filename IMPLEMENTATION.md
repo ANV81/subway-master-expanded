@@ -186,24 +186,31 @@ direction, incomplete/empty services and save invariance. Both `npm test` and
 37-station sequence, reversal at zoom 17, arrival at the AirTrain JFK-Archer
 connector terminal, and switching back to between-stations tracing.
 
-### Regional route categories
+### Regional route categories and Edit Line
 
-Added persistent route metadata to support regional transit types without
-changing service geometry, track sharing, demand, scores or trip-trace pacing.
-The `category` property supports `subway`, `commuter_rail`, `light_rail`,
-`airtrain` and `unassigned`. Older saves are classified from service names
-and route labels; PATH and SIRR are rapid transit, Northeast Corridor and
-Dinky Shuttle are commuter rail, and H-numbered Hempstead services are light
-rail. Existing assignments take precedence over name inference. Unassigned
-slots are reset when deleted or reused. Connected branches inherit the
-parent's category, including on load and after manual edits.
+PR #14 introduced persistent route metadata. Route categories remain
+`subway`, `commuter_rail`, `light_rail`, `airtrain` and `unassigned`.
+The follow-up removes name/symbol inference and the main-screen category
+editor in favor of an **Edit Line** management panel. Built-in categories
+are explicitly defined. Untyped legacy and newly created custom lines
+default to Unassigned; previously saved assignments remain intact.
 
-The sidebar exposes the selected route's type and lets players change it;
-the custom line form supports automatic detection or an explicit assignment.
-Connector creation and whole-service trace lists display the type as well.
-Regression coverage checks naming rules, the form, connector inheritance,
-legacy saves, explicit type persistence, and slot cleanup. `npm test` and
-`npm run validate` passed with the three starter scores unchanged.
+The panel edits custom main-line names, main-line display labels, background
+and text colors, and categories. Built-in names, route IDs, station sequences,
+service roles and connector parents stay locked. Custom connectors may be
+renamed within their parent's prefix, but inherit its appearance and category.
+Main-line renames update connector references atomically after collision
+validation. Route buttons and deletion now use stable IDs instead of display
+text. The current automatic bullet shape rule remains; no shape control is
+exposed. Colors update track color groups, station popups, diagram and trace
+labels without changing scoring or served station sequences. The optional
+`appearance_customized` marker preserves explicit built-in appearance edits
+without applying obsolete palettes in historical starter maps.
+
+Regression tests verify manual-only categorization, preview versus commit,
+built-in restrictions, duplicate-label selection, rename collision handling,
+connector inheritance, explicit appearance save/reload, deletion and original
+starter scores. Both `npm test` and `npm run validate` passed.
 
 ### Future trip-planner improvements (not yet implemented)
 

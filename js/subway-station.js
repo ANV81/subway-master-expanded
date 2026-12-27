@@ -80,11 +80,8 @@ class Station {
         for (var i = 0; i < this.lines.length; i++) {
             var line_id = this.lines[i];
             var shown = N_lines[line_id];
-            if (shown.is_connector && shown.connector_parent) {
-                var parent_line = N_lines.find(function (l) { return l.name == shown.connector_parent && !l.is_connector; });
-                if (parent_line) shown = parent_line;
-            }
-            var key = shown.html + ' ' + shown.css;
+            shown = route_category_parent(shown) || shown;
+            var key = route_bullet_group_key(shown);
             var group = groups.find(function (g) { return g.key == key; });
             if (!group) { group = {key: key, shown: shown, ids: []}; groups.push(group); }
             group.ids.push(line_id);
@@ -97,7 +94,7 @@ class Station {
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             var target = (N_active_line && g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
-            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="background-color: '+g.shown.color_bg+'; color: '+g.shown.color_text+';"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete '+N_lines[target].name+'</span></div>';
+            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="background-color: '+g.shown.color_bg+'; color: '+g.shown.color_text+';"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete ' +encode_line_text(N_lines[target].name)+'</span></div>';
         }
         station_content += ' </div>';
 

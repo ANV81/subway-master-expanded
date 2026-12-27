@@ -261,7 +261,7 @@ function line_select_click_handler(td) {
         $('.subway-clickable').removeClass('subway-selected');
         $(td).addClass('subway-selected');
         
-        if ($(td).attr('data-line-id') !== undefined) {
+        if ($(td).attr('data-line-id') !== undefined && !$(td).hasClass('subway-shuttle')) {
             N_active_line = find_line_by_id($(td).attr('data-line-id'));
         } else if ($(td).attr('data-connector')) {
             // Connectors created with the Add Line Connector button.
@@ -296,12 +296,13 @@ function line_select_click_handler(td) {
             active_line = $(td).attr('id');
             N_active_line = find_line_by_name($(td).attr('id'));
             if ($(td).hasClass("subway-shuttle-add")) {
-                $(td).children(".content").text("S");
+                $(td).children(".content").text(bullet_text(N_active_line.html));
                 $(td).removeClass("subway-shuttle-add");
                 number_of_shuttles += 1;
                 if (number_of_shuttles < 4) {
                     $(td).parent().append(newShuttleTemplate(number_of_shuttles+1));
                 }
+                sync_line_button_appearances();
             }
         } else {
             active_line = $(td).text();

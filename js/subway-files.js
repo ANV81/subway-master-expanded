@@ -86,7 +86,18 @@ function load_game_json(data) {
             line.color_bg = d.color_bg;
             line.color_text = d.color_text;
         }
-        line.category = valid_route_category(d.category) ? d.category : infer_route_category(line.name, line.html);
+        // Old starter maps have historical palettes. Only an explicit edit
+        // marker opts built-in lines into restoring edited appearance.
+        if (d.id < CONNECTOR_FIRST_ID && d.appearance_customized === true && line.name === d.name) {
+            line.html = d.html;
+            line.css = /(?:^|\s)subway-line-long(?:\s|$)/.test(d.css) ? 'subway-line-long' : 'subway-line';
+            line.color_bg = d.color_bg;
+            line.color_text = d.color_text;
+            line.appearance_customized = true;
+        }
+        // Explicit saved categories win; built-in default values are authored
+        // in initialize_game_state. Untyped custom lines remain unassigned.
+        if (valid_route_category(d.category)) line.category = d.category;
         line.stations = d.stations.filter(function(sid, index, ids) {
             return data.stations[sid].active && ids.indexOf(sid) === index;
         });
@@ -114,7 +125,7 @@ function load_game_json(data) {
             var group = N_line_groups.find(function(g) { return g.name === line.color_bg; });
             if (group) group.add_line(line.id);
             else N_line_groups.push(new LineGroup(line.color_bg, [line.id]));
-            add_custom_line_selector(line.html, line.css, line.color_bg, line.color_text);
+            add_custom_line_selector(line.html, line.css, line.color_bg, line.color_text, line);
         }
     }
     N_lines.forEach(function(line) {
@@ -123,7 +134,9 @@ function load_game_json(data) {
         if (parent) add_connector_to_group(line, parent);
     });
 
+    sync_connector_appearances();
     sync_route_categories();
+    sync_line_color_groups();
 
     data.stations.forEach(function(d) {
         var station = new Station(d.lat, d.lng, d.name, d.info);

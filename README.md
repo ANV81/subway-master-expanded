@@ -29,22 +29,31 @@ Use **Show Additional Lines** to access created lines and connectors. Use **Save
 to keep a JSON copy before deleting a line or changing maps. Existing saved
 station and line IDs are kept stable.
 
-## Route types
+## Edit a line
 
-Select any route bullet to view or change its **Route type** in the sidebar.
-When creating a custom line, choose a type yourself or leave it on **Auto-detect**.
-The types are Subway / Rapid Transit (including PATH and SIRR), Commuter Rail,
-Light Rail, AirTrain, and Unassigned. Saved games without type information
-are automatically classified by the line name and bullet: letters/numbers,
-airport symbols or AirTrain names, Line/Branch names and regional commuter
-exceptions, and multi-letter light-rail codes (including H 1 through H 6).
-Unrecognized names can be assigned manually.
+Choose **Edit Line** alongside Add Custom Line, Add Line Connector and
+Delete Line. Select a main line or connector. Edit a custom main line's name,
+bullet display text, category, background color or text color, then select
+**Update**. Built-in names stay locked; their bullet text, colors and category
+can be updated. The live preview uses the existing bullet-shape rule (short
+labels are round, longer labels are extended); there is no shape setting.
+Existing nondefault shapes are preserved if the display label is unchanged.
 
-Connectors, including built-in branches, inherit their parent line's current
-type; change the parent to update all of its connectors. The end-to-end trace
-service list displays route types. Saves preserve these assignments as a
-`category` property on each line. Existing station lists, route IDs, colors,
-map geometry, ridership, scoring and trace movement rules are unchanged.
+Connectors inherit their main line's bullet, colors and category. A custom
+connector's name can be edited within its existing parent prefix; parent
+relationships, service role, station membership and IDs remain locked.
+Renaming a main line updates its connector names and references. Selectors
+use immutable IDs, allowing different routes to display the same bullet.
+Updates appear in the map, station popups, route diagram, and trip trace.
+The new-line form offers an optional category choice (default Unassigned).
+Built-in categories are predefined, including SIRR as rapid transit; no
+categories are inferred from custom route names or symbols. Older custom
+lines without a saved category remain Unassigned until edited. Previously
+saved categories are preserved.
+
+Existing save formats remain supported. Explicit built-in appearance edits
+are marked in saves so historical starter palettes remain compatible.
+No scoring constants or travel-speed behavior changed.
 
 ## Trace a trip
 After opening a map or building a connected network, select **Trace trip** at

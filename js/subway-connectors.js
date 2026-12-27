@@ -279,6 +279,7 @@ function make_connector(parent, suffix) {
   add_connector_button(slot);
   redraw_all_lines();
   update_delete_line_button();
+  refresh_edit_line_panel();
   update_user_group_visibility();
   return null;
 }

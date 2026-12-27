@@ -32,10 +32,10 @@ station and line IDs are kept stable.
 ## Edit a line
 
 Choose **Edit Line** alongside Add Custom Line, Add Line Connector and
-Delete Line. Select a main line or connector. Edit a custom main line's name,
-bullet display text, category, background color or text color, then select
-**Update**. Built-in names stay locked; their bullet text, colors and category
-can be updated. The live preview uses the existing bullet-shape rule (short
+Delete Line. The editor appears only when a custom line or custom connector
+exists. Select one of these services, edit a custom main line's name, bullet
+display text, category, background color or text color, then select
+**Update**. All built-in lines and built-in connectors are excluded from the editor. The live preview uses the existing bullet-shape rule (short
 labels are round, longer labels are extended); there is no shape setting.
 Existing nondefault shapes are preserved if the display label is unchanged.
 
@@ -51,8 +51,8 @@ categories are inferred from custom route names or symbols. Older custom
 lines without a saved category remain Unassigned until edited. Previously
 saved categories are preserved.
 
-Existing save formats remain supported. Explicit built-in appearance edits
-are marked in saves so historical starter palettes remain compatible.
+Existing save formats remain supported. Previously saved built-in attributes,
+including explicit appearance edits made in earlier versions, are preserved.
 No scoring constants or travel-speed behavior changed.
 
 ## Trace a trip

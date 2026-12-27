@@ -210,7 +210,19 @@ labels without changing scoring or served station sequences. The optional
 `appearance_customized` marker remains supported for built-in appearance edits
 saved by prior versions, without applying obsolete palettes in historical starter maps.
 
-Regression tests verify manual-only categorization, preview versus commit,
+New custom main-line bullets must be unique by visible label and background
+hex color. The shared conflict check protects creation and edits before any
+state mutation, ignores connectors and unused slots, compares decoded display
+text with normalized whitespace, and compares hex colors case-insensitively.
+Text color and shape do not distinguish an otherwise identical bullet. The
+stored route name must still be unique at creation; labels are independently
+editable. Existing built-in and saved duplicates are preserved, and edits
+that keep a legacy duplicate's existing bullet identity remain allowed.
+
+Regression tests verify duplicate-bullet rejection in Add Custom Line and
+Edit Line, same-label/different-color creation and edits, same-color/different-
+label services, connector inheritance and legacy duplicate preservation,
+manual-only categorization, preview versus commit,
 built-in exclusion and preserved historical edits, duplicate-label selection,
 absence of a name input, immutable line and connector names,
 connector inheritance, explicit appearance save/reload, deletion and original

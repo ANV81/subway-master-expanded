@@ -58,6 +58,25 @@ function encode_line_text(text) {
     return $('<div>').text(text).html();
 }
 
+// Main services may share a label or a background, but not both. Compare
+// visible text (not HTML encoding) and the case-insensitive hex background.
+// Text color, category and shape do not make a duplicate bullet distinct.
+function bullet_identity(label, bg) {
+    return JSON.stringify([String(label).trim().replace(/[ \t\r\n\f]+/g, ' ').normalize('NFC'), String(bg).toUpperCase()]);
+}
+
+function find_bullet_conflict(label, bg, exceptLine) {
+    var key = bullet_identity(label, bg);
+    return N_lines.find(function (line) {
+        return line && line !== exceptLine && line.name !== 'N/A' && !looks_like_connector(line) &&
+            bullet_identity(bullet_text(line.html), line.color_bg) === key;
+    }) || null;
+}
+
+function bullet_conflict_message(line) {
+    return 'Bullet already in use by ' + line.name + '. Choose different bullet text or background color.';
+}
+
 function route_bullet_group_key(line) {
     var main = route_category_parent(line) || line;
     return /^S-[1-4]$/.test(main.name) ?
@@ -129,6 +148,12 @@ function apply_line_edit(line, values) {
     if (!label || (label !== bullet_text(line.html) && Array.from(label).length > 20)) return 'Enter bullet text of 1–20 characters.';
     if (!is_css_color(bg) || !is_css_color(fg)) return 'Enter valid six-digit hex colors.';
     if (!valid_route_category(category)) return 'Choose a valid category.';
+    // Existing saved duplicates are not rewritten or prevented from changing
+    // unrelated metadata. Only an edit that introduces a collision is blocked.
+    if (bullet_identity(label, bg) !== bullet_identity(bullet_text(line.html), line.color_bg)) {
+        var conflict = find_bullet_conflict(label, bg, line);
+        if (conflict) return bullet_conflict_message(conflict);
+    }
 
     var colorChanged = bg !== line.color_bg.toUpperCase();
     if (label !== bullet_text(line.html)) {

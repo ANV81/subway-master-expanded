@@ -165,6 +165,7 @@ function is_css_color(s) {
 }
 
 function add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, category) {
+    if (find_bullet_conflict(custom_line_name, custom_line_css_bg)) return null;
     var line = new Line(custom_line_name, encode_line_text(custom_line_name), custom_line_css_class, custom_line_css_bg, custom_line_css_text, category);
     N_lines.push(line);
     var line_group_exists = false;

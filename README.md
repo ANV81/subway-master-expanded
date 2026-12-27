@@ -44,8 +44,14 @@ the display label is unchanged.
 
 Connectors inherit their main line's bullet, colors and category. Their names,
 parent relationships, service role, station membership and IDs remain locked.
-Selectors use immutable IDs, allowing different routes to display the same
-bullet. Updates appear in the map, station popups, route diagram and trip trace.
+Selectors use immutable IDs. Separate main lines may display the same bullet
+text in different background colors (or different text in the same color).
+Add Custom Line and Edit Line reject new duplicates of both visible text and
+background color, even if the text color differs. Create each route with a
+unique stored name, then use Edit Line to share a display label if desired.
+Existing saved duplicates and built-in services remain unchanged; connectors
+continue to share their parent's bullet. Updates appear in the map, station
+popups, route diagram and trip trace.
 The new-line form offers an optional category choice (default Unassigned).
 Built-in categories are predefined, including SIRR as rapid transit; no
 categories are inferred from custom route names or symbols. Older custom

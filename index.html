@@ -63,13 +63,26 @@
             <div class="trip-trace-heading"><strong>Trip trace</strong>
                 <button id="trip-trace-close" type="button" aria-label="Close trip trace">×</button>
             </div>
-            <label for="trip-trace-from">From</label>
-            <select id="trip-trace-from"><option value="">Choose a station</option></select>
-            <label for="trip-trace-to">To</label>
-            <select id="trip-trace-to"><option value="">Choose a station</option></select>
+            <label for="trip-trace-mode">Trace type</label>
+            <select id="trip-trace-mode">
+                <option value="stations">Between stations</option>
+                <option value="service">Entire line / connector</option>
+            </select>
+            <div id="trip-trace-station-fields">
+                <label for="trip-trace-from">From</label>
+                <select id="trip-trace-from"><option value="">Choose a station</option></select>
+                <label for="trip-trace-to">To</label>
+                <select id="trip-trace-to"><option value="">Choose a station</option></select>
+            </div>
+            <div id="trip-trace-service-fields" hidden>
+                <label for="trip-trace-service">Line or connector</label>
+                <select id="trip-trace-service"><option value="">Choose a service</option></select>
+                <label for="trip-trace-direction">Direction</label>
+                <select id="trip-trace-direction" disabled></select>
+            </div>
             <div class="trip-trace-actions">
                 <button id="trip-trace-run" type="button">Trace route</button>
-                <button id="trip-trace-reverse" type="button" disabled title="Swap stations and trace the return trip">Reverse trip</button>
+                <button id="trip-trace-reverse" type="button" disabled title="Reverse direction and trace the return trip">Reverse trip</button>
                 <button id="trip-trace-clear" type="button">Clear</button>
             </div>
             <p id="trip-trace-status" role="status" aria-live="polite"></p>

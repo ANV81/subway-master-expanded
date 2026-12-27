@@ -158,7 +158,11 @@ function trip_trace_clear_result() {
     $('#trip-trace-progress').val(0);
 }
 
-function trip_trace_status(message) { $('#trip-trace-status').text(message); }
+function trip_trace_status(message) {
+    var status = $('#trip-trace-status');
+    // Avoid announcing the same status on every animation frame.
+    if (status.text() !== message) status.text(message);
+}
 
 function trip_trace_update_reverse() {
     var from = $('#trip-trace-from').val(), to = $('#trip-trace-to').val();
@@ -406,7 +410,15 @@ function trip_trace_playback_rate() {
 }
 
 function trip_trace_playing_status() {
-    trip_trace_status(trip_trace.dwell ? 'Stopped at ' + trip_trace_station(trip_trace.dwell.station).name + '.' : 'Tracing route…');
+    if (trip_trace.dwell) {
+        trip_trace_status('Stopped at ' + trip_trace_station(trip_trace.dwell.station).name + '.');
+        return;
+    }
+    // Route edges end at served stations, unlike drawing parts which can
+    // include express pass-through stops. Walking edges have endpoints too.
+    var route = trip_trace.route;
+    var next = route.find(function (edge) { return trip_trace.elapsed < edge.endElapsed; }) || route[route.length - 1];
+    trip_trace_status('Next Stop: ' + trip_trace_station(next.to).name);
 }
 
 function trip_trace_advance(delta) {
@@ -420,7 +432,6 @@ function trip_trace_advance(delta) {
         delta -= trip_trace.dwellRemaining;
         trip_trace.dwell = null;
         trip_trace.dwellRemaining = 0;
-        trip_trace_playing_status();
     }
     var stops = trip_trace.dwellStops;
     // Normally exactly the next stop is reached. Also tolerate an externally
@@ -435,9 +446,9 @@ function trip_trace_advance(delta) {
         trip_trace.dwell = next;
         trip_trace.dwellRemaining = TRIP_TRACE_DWELL_MS;
         trip_trace.nextDwell++;
-        trip_trace_playing_status();
         // Start the full second when the arrival frame becomes visible.
     } else trip_trace.elapsed = Math.min(trip_trace.duration, proposed);
+    if (trip_trace.elapsed < trip_trace.duration) trip_trace_playing_status();
 }
 
 function trip_trace_tick(time) {
@@ -524,6 +535,7 @@ function trip_trace_run() {
             trip_trace.parts.push(part);
             distance += part.animationLength;
         });
+        edge.endDistance = distance;
         // Each rail edge ends at a served station, even if its drawing has
         // several parts for express pass-through stops. Walking edges are
         // not train stops, and the final destination already stops playback.
@@ -536,6 +548,9 @@ function trip_trace_run() {
     // A compressed preview, not an estimate of actual travel time. Dwell
     // seconds are separate from movement duration (and from zoom slowing).
     trip_trace.duration = Math.max(5000, Math.min(45000, trip_trace.totalLength / 0.8));
+    route.forEach(function (edge) {
+        edge.endElapsed = edge.endDistance / trip_trace.totalLength * trip_trace.duration;
+    });
     trip_trace.dwellStops.forEach(function (stop) {
         stop.elapsed = stop.distance / trip_trace.totalLength * trip_trace.duration;
     });

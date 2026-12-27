@@ -429,6 +429,53 @@ function assertNoInactiveLinks(run) {
     run('zero.generate_popup(); zero.del();');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
 
+    // Route types: infer the regional naming convention and preserve explicit choices.
+    run("initialize_game_state(); select_default_line(); refresh_line_controls()");
+    for (const [name, label, category] of [
+      ['A-Euclid', 'A', 'subway'], ['S-4', 'S', 'subway'], ['13', '13', 'subway'],
+      ['SIRR', 'SI', 'subway'], ['PATH-NWK', 'PATH', 'subway'],
+      ['AirTrain JFK', '&#9992;', 'airtrain'], ['JFK Express', '&#9992;', 'airtrain'],
+      ['Airport Shuttle', '✈', 'airtrain'], ['N/A', 'N/A', 'unassigned'],
+      ['New Haven Line-Waterbury', 'New Haven Line', 'commuter_rail'],
+      ['Pt Washington Branch', 'Pt Washington Branch', 'commuter_rail'],
+      ['Northeast Corridor', 'Northeast Corridor', 'commuter_rail'],
+      ['Dinky Shuttle', 'Dinky Shuttle', 'commuter_rail'],
+      ['HBLR', 'HBLR', 'light_rail'], ['NLR-Irvington B', 'NLR', 'light_rail'],
+      ['H 6-Rockville', 'H 6', 'light_rail'], ['NS', 'NS', 'light_rail'],
+      ['Custom named service', 'Custom named service', 'unassigned'],
+    ]) {
+      assert.equal(run('infer_route_category(' + JSON.stringify(name) + ',' + JSON.stringify(label) + ')'), category, name);
+    }
+    assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
+    assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
+    assert.equal(run("$('#route-category-select').val()"), 'subway');
+    run("$('#route-category-select').val('light_rail').trigger('change')");
+    assert.equal(run("get_route_category(find_line_by_name('A-Euclid'))"), 'light_rail');
+    run("line_select_click_handler($('#subway-a-euclid'))");
+    assert(run("$('#route-category-select').prop('disabled')"));
+    assert.equal(run("$('#route-category-select').val()"), 'light_rail');
+    assert.equal(run("$('#route-category-note').text()"), 'Inherited from A');
+    assert.equal(run("set_route_category(N_active_line, 'airtrain')"), false);
+    run("set_route_category(find_line_by_name('A'), 'subway'); select_default_line(); refresh_line_controls()");
+    // Exercise the actual custom-line form, including manual override.
+    run("$('#custom-line-name').val('Custom Airport').trigger('keyup'); $('#custom-line-css-bg').val('#123456'); $('#custom-line-css-text').val('#FFFFFF'); $('#custom-line-category').val('airtrain'); $('#custom-line-add').trigger('click')");
+    assert.equal(run("find_line_by_name('Custom Airport').category"), 'airtrain');
+    assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
+    assert.equal(run("get_route_category(find_line_by_name('Custom Airport-Terminal', 1))"), 'airtrain');
+    run("set_route_category(find_line_by_name('Custom Airport'),'commuter_rail')");
+    assert.equal(run("find_line_by_name('Custom Airport-Terminal', 1).category"), 'commuter_rail');
+    const typeSave = snapshot(run);
+    load(run, typeSave);
+    assert.deepEqual(snapshot(run), typeSave, 'Explicit route types and connector inheritance must survive reload');
+    const legacyTypeSave = JSON.parse(JSON.stringify(typeSave));
+    legacyTypeSave.lines.forEach(line => delete line.category);
+    load(run, legacyTypeSave);
+    assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
+    assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
+    assert.equal(run("get_route_category(find_line_by_name('Custom Airport-Terminal', 1))"), 'unassigned');
+    run("delete_line(find_line_by_name('Custom Airport'))");
+    assert(run("N_lines.filter(l => l.name === 'N/A').every(l => l.category === 'unassigned')"));
+
     // Custom parent plus connector, then persisted reload and cascading deletion.
     load(run, {lines: [], stations: [], transfers: []});
     run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF');

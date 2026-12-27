@@ -186,6 +186,25 @@ direction, incomplete/empty services and save invariance. Both `npm test` and
 37-station sequence, reversal at zoom 17, arrival at the AirTrain JFK-Archer
 connector terminal, and switching back to between-stations tracing.
 
+### Regional route categories
+
+Added persistent route metadata to support regional transit types without
+changing service geometry, track sharing, demand, scores or trip-trace pacing.
+The `category` property supports `subway`, `commuter_rail`, `light_rail`,
+`airtrain` and `unassigned`. Older saves are classified from service names
+and route labels; PATH and SIRR are rapid transit, Northeast Corridor and
+Dinky Shuttle are commuter rail, and H-numbered Hempstead services are light
+rail. Existing assignments take precedence over name inference. Unassigned
+slots are reset when deleted or reused. Connected branches inherit the
+parent's category, including on load and after manual edits.
+
+The sidebar exposes the selected route's type and lets players change it;
+the custom line form supports automatic detection or an explicit assignment.
+Connector creation and whole-service trace lists display the type as well.
+Regression coverage checks naming rules, the form, connector inheritance,
+legacy saves, explicit type persistence, and slot cleanup. `npm test` and
+`npm run validate` passed with the three starter scores unchanged.
+
 ### Future trip-planner improvements (not yet implemented)
 
 - Add routing preferences: fastest estimated journey, shortest distance,

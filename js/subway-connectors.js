@@ -269,6 +269,7 @@ function make_connector(parent, suffix) {
   slot.branch = true;
   slot.is_connector = true;
   slot.connector_parent = parent.name;
+  slot.category = get_route_category(parent);
   add_connector_to_group(slot, parent);
   add_connector_button(slot);
   redraw_all_lines();
@@ -337,7 +338,7 @@ function fill_connector_parent_list() {
   for (var i = 0; i < N_lines.length; i++) {
     var l = N_lines[i];
     if (!l || l.name == 'N/A' || looks_like_connector(l)) continue;
-    $('<option>').val(l.id).text(l.name).appendTo(sel);
+    $('<option>').val(l.id).text(l.name + ' · ' + route_category_label(l)).appendTo(sel);
   }
   if (prev && sel.find('option[value="' + prev + '"]').length) sel.val(prev);
 }
@@ -349,7 +350,7 @@ function set_connector_message(text, ok) {
 function update_connector_preview() {
   var parent = find_line_by_id($('#connector-parent').val());
   var suffix = ($('#connector-suffix').val() || '').trim();
-  $('#connector-preview').text(parent && suffix ? 'Will create: ' + parent.name + '-' + suffix : '');
+  $('#connector-preview').text(parent && suffix ? 'Will create: ' + parent.name + '-' + suffix + ' (' + route_category_label(parent) + ')' : '');
   set_connector_message('');
 }
 
@@ -489,6 +490,7 @@ function reset_line_slot(line) {
   line.branch = false;
   line.is_connector = false;
   line.connector_parent = null;
+  line.category = 'unassigned';
 }
 
 function select_default_line() {
@@ -666,6 +668,7 @@ function submit_delete_line_panel() {
 }
 
 function refresh_line_controls() {
+  refresh_route_category_panel(N_active_line);
   sync_connector_buttons();
   update_delete_line_button();
   fix_connector_button_display();

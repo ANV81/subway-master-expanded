@@ -749,3 +749,36 @@ div.game-start-greyed {
     box-shadow: 0 0 0 1px #17212b;
     pointer-events: none !important;
 }
+
+/* Route metadata uses the same compact sidebar treatment as route controls. */
+#route-category-panel {
+    margin: 8px 0 0;
+    font-size: 12px;
+}
+#route-category-panel label, #route-category-note {
+    display: block;
+    overflow-wrap: anywhere;
+}
+#route-category-panel[hidden], #route-category-note[hidden] {
+    display: none;
+}
+#route-category-select, #custom-line-category {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    padding: 5px;
+    margin-top: 4px;
+    border: 1px solid #999;
+    border-radius: 3px;
+    color: #222;
+    background: #fff;
+    font: inherit;
+}
+#route-category-select:disabled {
+    color: #444;
+    background: #eee;
+}
+#route-category-note {
+    margin-top: 3px;
+}

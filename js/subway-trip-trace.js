@@ -227,7 +227,7 @@ function trip_trace_refresh_services() {
     N_lines.forEach(function (line) {
         if (!trip_trace_service_route(line, false)) return;
         var group = looks_like_connector(line) ? connectors : lines;
-        group.append($('<option>').val(line.id).text(line.name));
+        group.append($('<option>').val(line.id).text(line.name + ' · ' + route_category_label(line)));
     });
     if (lines.children().length) select.append(lines);
     if (connectors.children().length) select.append(connectors);

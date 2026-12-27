@@ -34,8 +34,9 @@ station and line IDs are kept stable.
 Choose **Edit Line** alongside Add Custom Line, Add Line Connector and
 Delete Line. The editor appears only when a custom main line exists.
 Select it, edit its bullet display text, category, background color or
-text color, then select **Update**. Its stored name is read-only; changing
-the display text does not rename the service. Built-in lines and all
+text color, then select **Update**. The original line name identifies the
+service in the dropdown; there is no name input, and changing the display
+text does not rename the service. Built-in lines and all
 connectors are excluded from the editor. The live preview uses the existing
 bullet-shape rule (short labels are round, longer labels are extended);
 there is no shape setting. Existing nondefault shapes are preserved if

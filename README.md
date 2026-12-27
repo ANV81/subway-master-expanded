@@ -32,19 +32,19 @@ station and line IDs are kept stable.
 ## Edit a line
 
 Choose **Edit Line** alongside Add Custom Line, Add Line Connector and
-Delete Line. The editor appears only when a custom line or custom connector
-exists. Select one of these services, edit a custom main line's name, bullet
-display text, category, background color or text color, then select
-**Update**. All built-in lines and built-in connectors are excluded from the editor. The live preview uses the existing bullet-shape rule (short
-labels are round, longer labels are extended); there is no shape setting.
-Existing nondefault shapes are preserved if the display label is unchanged.
+Delete Line. The editor appears only when a custom main line exists.
+Select it, edit its bullet display text, category, background color or
+text color, then select **Update**. Its stored name is read-only; changing
+the display text does not rename the service. Built-in lines and all
+connectors are excluded from the editor. The live preview uses the existing
+bullet-shape rule (short labels are round, longer labels are extended);
+there is no shape setting. Existing nondefault shapes are preserved if
+the display label is unchanged.
 
-Connectors inherit their main line's bullet, colors and category. A custom
-connector's name can be edited within its existing parent prefix; parent
-relationships, service role, station membership and IDs remain locked.
-Renaming a main line updates its connector names and references. Selectors
-use immutable IDs, allowing different routes to display the same bullet.
-Updates appear in the map, station popups, route diagram, and trip trace.
+Connectors inherit their main line's bullet, colors and category. Their names,
+parent relationships, service role, station membership and IDs remain locked.
+Selectors use immutable IDs, allowing different routes to display the same
+bullet. Updates appear in the map, station popups, route diagram and trip trace.
 The new-line form offers an optional category choice (default Unassigned).
 Built-in categories are predefined, including SIRR as rapid transit; no
 categories are inferred from custom route names or symbols. Older custom

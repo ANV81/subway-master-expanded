@@ -235,16 +235,32 @@ function assertNoInactiveLinks(run) {
     centered();
     assert(run('trip_trace.frame !== null'));
     // Reversing during playback must start a new return journey immediately.
-    run("$('#trip-trace-speed').val('1.5').trigger('input'); $('#trip-trace-reverse').trigger('click')");
+    run("map.setZoom(17, {animate:false}); $('#trip-trace-speed').val('1.5').trigger('input'); $('#trip-trace-reverse').trigger('click')");
+    assert.equal(run('map.getZoom()'), 17, 'Reverse with follow on must retain zoom');
     assert(run("trip_trace.speed === 1.5 && $('#trip-trace-speed-value').text() === '1.5×'"));
     assert(run("Number($('#trip-trace-from').val()) === routeB && Number($('#trip-trace-to').val()) === routeA"));
     assert(run('trip_trace.route[0].from === routeB && trip_trace.route[trip_trace.route.length - 1].to === routeA'));
     assert.equal(traceStatus(), nextStop(0), 'The return trip announces its own next station');
     assert(run('trip_trace.frame !== null && trip_trace.elapsed === 0 && trip_trace.endpoints.length === 2'));
     centered();
-    run("$('#trip-trace-reverse').trigger('click')");
+    // A map drag releases follow. The return trip must not fit to overview
+    // just because follow is off, or silently re-enable it.
+    run("map.fire('dragstart'); map.setZoom(18,{animate:false}); $('#trip-trace-reverse').trigger('click')");
     assert(run('trip_trace.route[0].from === routeA && trip_trace.route[trip_trace.route.length - 1].to === routeB'));
+    assert.equal(run('map.getZoom()'), 18, 'Reverse after a map drag retains close zoom');
+    assert(run("!trip_trace.follow && !$('#trip-trace-follow').prop('checked') && trip_trace.frame !== null"));
+    const returnView = JSON.stringify(run('map.getCenter()'));
+    run("$('#trip-trace-run').trigger('click')");
+    assert.equal(run('map.getZoom()'), 18, 'Tracing the same return route again retains zoom');
+    assert.equal(JSON.stringify(run('map.getCenter()')), returnView, 'Free camera view stays put');
+    run("$('#trip-trace-replay').trigger('click')");
+    assert.equal(run('map.getZoom()'), 18);
     assert.deepEqual(snapshot(run), beforeTrace, 'Reversing must not change the save');
+    // An explicitly new journey with follow off still fits its full route.
+    run("$('#trip-trace-to').val(String(N_lines[0].stations[4])).trigger('change'); $('#trip-trace-run').trigger('click')");
+    assert(run('map.getZoom() <= 15 && !trip_trace.follow'), 'A new overview trip should still fit its route');
+    run("$('#trip-trace-follow').prop('checked', true).trigger('change')");
+    centered();
     run("$('#trip-trace-clear').trigger('click')");
     assert(run("$('#trip-trace-reverse').prop('disabled') && trip_trace.frame === null"));
     assert.equal(run('trip_trace.speed'), 1.5, 'Clearing a trip keeps the speed preference');

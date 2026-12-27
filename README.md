@@ -48,7 +48,8 @@ restarting it. Replay, reverse trips, and new trips keep the selected speed. Tra
 served stop, including before transfers, without stopping at skipped express
 stations or along walking paths. The dwell is independent of zoom and travel speed, and freezes
 while playback is paused. Select **Reverse trip** to swap the starting station
-and destination and immediately trace the return journey. Pause, resume,
+and destination and immediately trace the return journey at your current zoom,
+even if camera follow is off. Running the same trip again also keeps the zoom. Pause, resume,
 replay, or clear the trace; close the panel to resume building. A route is
 calculated from the current network, including custom lines and connectors. Express trains cannot board at skipped
 stations. Unconnected stations show a clear no-route message.

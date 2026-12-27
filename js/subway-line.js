@@ -1,11 +1,12 @@
 class Line {
-    constructor(name, html, css, color_bg, color_text) {
+    constructor(name, html, css, color_bg, color_text, category) {
         this.name = name;
         this.html = html;
         this.css = css;
         this.color_bg = color_bg;
         this.color_text = color_text;
         this.branch = false;
+        this.category = valid_route_category(category) ? category : infer_route_category(name, html);
 
         this.stations = [];
         this.draw_map = [];
@@ -26,7 +27,8 @@ class Line {
             "draw_map": this.draw_map,
             "id": this.id,
             "is_connector": this.is_connector || false,
-            "connector_parent": this.connector_parent || null
+            "connector_parent": this.connector_parent || null,
+            "category": get_route_category(this)
         };
         return json;
     }
@@ -585,6 +587,7 @@ function generate_draw_map(impacted_lines) {
 }
 
 function generate_route_diagram(line) {
+    refresh_route_category_panel(line);
     $('#route-diagram').empty();
     if (!line) return;
     var line_stations = line.stations;

@@ -86,6 +86,7 @@ function load_game_json(data) {
             line.color_bg = d.color_bg;
             line.color_text = d.color_text;
         }
+        line.category = valid_route_category(d.category) ? d.category : infer_route_category(line.name, line.html);
         line.stations = d.stations.filter(function(sid, index, ids) {
             return data.stations[sid].active && ids.indexOf(sid) === index;
         });
@@ -121,6 +122,8 @@ function load_game_json(data) {
         var parent = find_connector_parent(line);
         if (parent) add_connector_to_group(line, parent);
     });
+
+    sync_route_categories();
 
     data.stations.forEach(function(d) {
         var station = new Station(d.lat, d.lng, d.name, d.info);

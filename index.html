@@ -41,6 +41,7 @@
     <script src='js/subway-files.js'></script>
     <script src='js/subway-id-generator.js'></script>
     <script src='js/subway-station.js'></script>
+    <script src='js/subway-route-types.js'></script>
     <script src='js/subway-line.js'></script>
     <script src='js/subway-transfer.js'></script>
     <script src='js/subway-geocoding.js'></script>
@@ -254,6 +255,15 @@
                 <input type="text" id="custom-line-css-bg" name="custom-line-css-bg" placeholder="#808183" /></div>
                 <div class="custom-line-options-label">Text color<br />
                 <input type="text" id="custom-line-css-text" name="custom-line-css-text" placeholder="#FFFFFF" /></div>
+                <div class="custom-line-options-label"><label for="custom-line-category">Route type</label><br />
+                <select id="custom-line-category">
+                    <option value="auto">Auto-detect</option>
+                    <option value="subway">Subway / Rapid Transit</option>
+                    <option value="commuter_rail">Commuter Rail</option>
+                    <option value="light_rail">Light Rail</option>
+                    <option value="airtrain">AirTrain</option>
+                    <option value="unassigned">Unassigned</option>
+                </select></div>
                 <div id="custom-line-add" class="game-button">Add</div>
                 <div id="custom-line-error"></div>
             </div>
@@ -269,6 +279,17 @@
     </div>
 
     <div id="option-section-route">
+        <div id="route-category-panel" hidden>
+            <label for="route-category-select"><strong id="route-category-name"></strong> · Route type</label>
+            <select id="route-category-select">
+                    <option value="subway">Subway / Rapid Transit</option>
+                    <option value="commuter_rail">Commuter Rail</option>
+                    <option value="light_rail">Light Rail</option>
+                    <option value="airtrain">AirTrain</option>
+                    <option value="unassigned">Unassigned</option>
+            </select>
+            <small id="route-category-note" hidden></small>
+        </div>
         <div id="route-header"><span id="route-triangle"><i class="fa fa-caret-right" aria-hidden="true"></i></span> Route Diagram</div>
         <div id="route-diagram-container"><div id="route-diagram"></div></div>
     </div>

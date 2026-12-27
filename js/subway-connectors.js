@@ -213,7 +213,12 @@ function sync_connector_buttons() {
   move_created_connectors_out_of_builtin();
   $('#custom-connector-group [data-connector]').each(function () {
     var l = find_line_by_id(button_line_id(this));
-    if (!l || !is_created_connector(l) || l.name !== $(this).attr('data-connector')) $(this).remove();
+    if (!l || !is_created_connector(l)) $(this).remove();
+    else {
+      $(this).attr('data-connector', l.name);
+      $(this).find('.tooltiptext').text(l.name + ' Connector');
+      update_line_button_appearance($(this), l);
+    }
   });
   for (var i = CONNECTOR_FIRST_ID; i <= CONNECTOR_LAST_ID && i < N_lines.length; i++) {
     var l = N_lines[i];
@@ -281,19 +286,20 @@ function make_connector(parent, suffix) {
 function add_panel_styles() {
   if ($('#connector-panel-style').length) return;
   $('<style id="connector-panel-style">').text(
-    '#connector-panel, #delete-line-panel { margin: 6px 0; padding: 8px; border: none; border-radius: 4px; color: #fff;' +
+    '#connector-panel, #delete-line-panel, #edit-line-panel { margin: 6px 0; padding: 8px; border: none; border-radius: 4px; color: #fff;' +
     '  background: transparent; font-size: 13px; box-sizing: border-box; }' +
-    '#connector-panel .cp-row, #delete-line-panel .cp-row { margin-bottom: 4px; }' +
-    '#connector-panel label, #delete-line-panel label { display: block; font-weight: bold; margin-bottom: 2px; }' +
-    '#connector-panel select, #connector-panel input, #delete-line-panel select { width: 50%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
+    '#connector-panel .cp-row, #delete-line-panel .cp-row, #edit-line-panel .cp-row { margin-bottom: 4px; }' +
+    '#connector-panel label, #delete-line-panel label, #edit-line-panel label { display: block; font-weight: bold; margin-bottom: 2px; }' +
+    '#connector-panel select, #connector-panel input, #delete-line-panel select, #edit-line-panel select { width: 50%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
     '#connector-panel input::placeholder { color: #ccc; }' +
-    '#connector-panel option, #delete-line-panel option, #delete-line-panel optgroup { background: #333; color: #fff; }' +
+    '#connector-panel option, #delete-line-panel option, #delete-line-panel optgroup, #edit-line-panel option, #edit-line-panel optgroup { background: #333; color: #fff; }' +
+    '#edit-line-panel select, #edit-line-panel input { width: 100%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
     '#connector-preview, #delete-line-preview { color: #ddd; margin-bottom: 4px; }' +
     '#connector-message, #delete-line-message { margin-bottom: 4px; }' +
     '#connector-preview:empty, #connector-message:empty, #delete-line-preview:empty, #delete-line-message:empty { display: none; }' +
     '#connector-message.cp-error, #delete-line-message.cp-error { color: #c00; }' +
     '#connector-message.cp-ok, #delete-line-message.cp-ok { color: #080; }' +
-    '#connector-panel .cp-buttons button, #delete-line-panel .cp-buttons button { margin-right: 4px; cursor: pointer; }' +
+    '#connector-panel .cp-buttons button, #delete-line-panel .cp-buttons button, #edit-line-panel .cp-buttons button { margin-right: 4px; cursor: pointer; }' +
     '#connector-group [data-connector][style*="display: block"] { display: inline-block !important; }' +
     '#custom-connector-group [data-connector] { display: inline-block !important; }' +
     // v9 visibility rules: hidden unless "Show Additional Lines" is on, and never shown when empty.
@@ -355,6 +361,7 @@ function update_connector_preview() {
 }
 
 function open_connector_panel() {
+  close_edit_line_panel();
   close_delete_line_panel();
   fill_connector_parent_list();
   $('#connector-suffix').val('');
@@ -474,11 +481,7 @@ function remove_line_button(line, kind) {
     all_connector_buttons().filter('[data-line-id="' + line.id + '"]').remove();
     return;
   }
-  var html = line.html;
-  $('#custom-lines .subway-clickable').filter(function () {
-    if ($(this).attr('data-connector')) return false;
-    return $(this).children('.content').html() === html || $(this).children('.content').text() === html;
-  }).remove();
+  $('#custom-lines .subway-clickable[data-line-id="' + line.id + '"]').remove();
 }
 
 function reset_line_slot(line) {
@@ -491,14 +494,13 @@ function reset_line_slot(line) {
   line.is_connector = false;
   line.connector_parent = null;
   line.category = 'unassigned';
+  delete line.appearance_customized;
 }
 
 function select_default_line() {
   N_active_line = find_line_by_name('A');
   $('.subway-clickable').removeClass('subway-selected');
-  $('#option-section-lines .subway-clickable').filter(function () {
-    return !this.id && !$(this).attr('data-connector') && $(this).children('.content').text() === 'A';
-  }).first().addClass('subway-selected');
+  $('#option-section-lines .subway-clickable[data-line-id="0"]').first().addClass('subway-selected');
 }
 
 function delete_line(line) {
@@ -618,6 +620,7 @@ function update_delete_line_preview() {
 }
 
 function open_delete_line_panel() {
+  close_edit_line_panel();
   close_connector_panel();
   fill_delete_line_list();
   update_delete_line_preview();
@@ -668,8 +671,9 @@ function submit_delete_line_panel() {
 }
 
 function refresh_line_controls() {
-  refresh_route_category_panel(N_active_line);
+  refresh_edit_line_panel();
   sync_connector_buttons();
+  sync_line_button_appearances();
   update_delete_line_button();
   fix_connector_button_display();
   update_user_group_visibility();

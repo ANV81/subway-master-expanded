@@ -6,7 +6,7 @@ class Line {
         this.color_bg = color_bg;
         this.color_text = color_text;
         this.branch = false;
-        this.category = valid_route_category(category) ? category : infer_route_category(name, html);
+        this.category = valid_route_category(category) ? category : 'unassigned';
 
         this.stations = [];
         this.draw_map = [];
@@ -30,6 +30,7 @@ class Line {
             "connector_parent": this.connector_parent || null,
             "category": get_route_category(this)
         };
+        if (this.appearance_customized === true) json.appearance_customized = true;
         return json;
     }
 
@@ -587,7 +588,6 @@ function generate_draw_map(impacted_lines) {
 }
 
 function generate_route_diagram(line) {
-    refresh_route_category_panel(line);
     $('#route-diagram').empty();
     if (!line) return;
     var line_stations = line.stations;
@@ -622,9 +622,9 @@ function generate_route_diagram(line) {
 
         var html_css_combos = [];
         for (var q = 0; q < line_transfers.length; q++) {
-            var html_css_combo = N_lines[line_transfers[q]].html + ' ' + N_lines[line_transfers[q]].css;
+            var html_css_combo = route_bullet_group_key(N_lines[line_transfers[q]]);
             if (!is_in_array(html_css_combo, html_css_combos)) {
-                station_entry += '<div class="subway-line-mini '+N_lines[line_transfers[q]].css+'"><div class="height_fix"></div><div class="content">'+N_lines[line_transfers[q]].html+'</div></div>';
+                station_entry += '<div class="subway-line-mini '+N_lines[line_transfers[q]].css+'" style="background-color: '+N_lines[line_transfers[q]].color_bg+'; color: '+N_lines[line_transfers[q]].color_text+';"><div class="height_fix"></div><div class="content">'+N_lines[line_transfers[q]].html+'</div></div>';
                 html_css_combos.push(html_css_combo);
             }
         }

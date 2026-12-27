@@ -60,6 +60,9 @@ $('#custom-line').click(function(e) {
         $('#custom-line-options').hide();
         N_custom_line_shown = false;
     } else {
+        close_edit_line_panel();
+        close_connector_panel();
+        close_delete_line_panel();
         $('#custom-line-options').show();
         N_custom_line_shown = true;
         $("#option-section-lines").animate({scrollTop: $('#option-section-lines').prop('scrollHeight')}, 1000);
@@ -83,12 +86,14 @@ var N_number_of_shuttles = 0;
 var N_game_started = false;
 var game_generation = 0;
 var HEADLESS_MODE = false;
+var N_line_group_defaults = [];
 
 function initialize_game_state() {
 
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
     trip_trace_close();
+    close_edit_line_panel();
     station_layer.clearLayers();
     curve_layer.clearLayers();
     station_layer.bringToFront();
@@ -107,59 +112,59 @@ function initialize_game_state() {
 
     // NEVER CHANGE THE ORDER OF THESE or you break saved games
     // Only add to the end
-    N_lines.push(new Line('A', 'A', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('B', 'B', 'subway-line', '#FF6319', '#FFFFFF'));
-    N_lines.push(new Line('C', 'C', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('D', 'D', 'subway-line', '#FF6319', '#FFFFFF'));
-    N_lines.push(new Line('E', 'E', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('F', 'F', 'subway-line', '#FF6319', '#FFFFFF'));
-    N_lines.push(new Line('G', 'G', 'subway-line', '#6CBE45', '#FFFFFF'));
-    N_lines.push(new Line('J', 'J', 'subway-line', '#996633', '#FFFFFF'));
-    N_lines.push(new Line('L', 'L', 'subway-line', '#A7A9AC', '#FFFFFF'));
-    N_lines.push(new Line('M', 'M', 'subway-line', '#996633', '#FFFFFF'));
-    N_lines.push(new Line('N', 'N', 'subway-line', '#FCCC0A', '#000000'));
-    N_lines.push(new Line('Q', 'Q', 'subway-line', '#FCCC0A', '#000000'));
-    N_lines.push(new Line('R', 'R', 'subway-line', '#FCCC0A', '#000000'));
-    N_lines.push(new Line('S-1', 'S', 'subway-line', '#808183', '#FFFFFF'));
-    N_lines.push(new Line('S-2', 'S', 'subway-line', '#808183', '#FFFFFF'));
-    N_lines.push(new Line('S-3', 'S', 'subway-line', '#808183', '#FFFFFF'));
-    N_lines.push(new Line('Z', 'Z', 'subway-line', '#996633', '#FFFFFF'));
-    N_lines.push(new Line('1', '1', 'subway-line', '#EE352E', '#FFFFFF'));
-    N_lines.push(new Line('2', '2', 'subway-line', '#EE352E', '#FFFFFF'));
-    N_lines.push(new Line('3', '3', 'subway-line', '#EE352E', '#FFFFFF'));
-    N_lines.push(new Line('4', '4', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('5', '5', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('6', '6', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('7', '7', 'subway-line', '#B933AD', '#FFFFFF'));
-    N_lines.push(new Line('SIRR', 'SI', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('AirTrain JFK', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('AirTrain LGA', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('T', 'T', 'subway-line', '#00ADD0', '#FFFFFF'));
-    N_lines.push(new Line('BQX', 'BQX', 'subway-line-long', '#212121', '#FFFFFF'));
-    N_lines.push(new Line('S-4', 'S', 'subway-line', '#808183', '#FFFFFF'));
-    N_lines.push(new Line('W', 'W', 'subway-line', '#FCCC0A', '#000000'));
-    N_lines.push(new Line('8', '8', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('9', '9', 'subway-line', '#EE352E', '#FFFFFF'));
-    N_lines.push(new Line('10', '10', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('11', '11', 'subway-line', '#B933AD', '#FFFFFF'));
-    N_lines.push(new Line('12', '12', 'subway-line', '#00933C', '#FFFFFF'));
-    N_lines.push(new Line('13', '13', 'subway-line', '#EE352E', '#FFFFFF'));
-    N_lines.push(new Line('H', 'H', 'subway-line', '#FF6319', '#FFFFFF'));
-    N_lines.push(new Line('K', 'K', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('V', 'V', 'subway-line', '#00ADD0', '#FFFFFF'));
-    N_lines.push(new Line('JFK Express', '&#9992;', 'subway-line', '#00ADD0', '#FFFFFF'));
-    N_lines.push(new Line('MJ', 'MJ', 'subway-line', '#AB3F57', '#FFFFFF'));
-    N_lines.push(new Line('A-Euclid', 'A', 'subway-line', '#0039A6', '#FFFFFF'));
-    N_lines.push(new Line('AirTrain JFK-Howard', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('AirTrain JFK-Archer', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('AirTrain JFK-Connectors', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('TriboroRX', 'TriboroRX', 'subway-line-long', '#FCCC0A', '#000000'));
-    N_lines.push(new Line('AirTrain EWR', '&#9992;', 'subway-line', '#FFF200', '#000000'));
-    N_lines.push(new Line('5-Nereid', '5', 'subway-line', '#00933C', '#FFFFFF'));
+    N_lines.push(new Line('A', 'A', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('B', 'B', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('C', 'C', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('D', 'D', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('E', 'E', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('F', 'F', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('G', 'G', 'subway-line', '#6CBE45', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('J', 'J', 'subway-line', '#996633', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('L', 'L', 'subway-line', '#A7A9AC', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('M', 'M', 'subway-line', '#996633', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('N', 'N', 'subway-line', '#FCCC0A', '#000000', 'subway'));
+    N_lines.push(new Line('Q', 'Q', 'subway-line', '#FCCC0A', '#000000', 'subway'));
+    N_lines.push(new Line('R', 'R', 'subway-line', '#FCCC0A', '#000000', 'subway'));
+    N_lines.push(new Line('S-1', 'S', 'subway-line', '#808183', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('S-2', 'S', 'subway-line', '#808183', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('S-3', 'S', 'subway-line', '#808183', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('Z', 'Z', 'subway-line', '#996633', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('1', '1', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('2', '2', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('3', '3', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('4', '4', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('5', '5', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('6', '6', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('7', '7', 'subway-line', '#B933AD', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('SIRR', 'SI', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('AirTrain JFK', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('AirTrain LGA', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('T', 'T', 'subway-line', '#00ADD0', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('BQX', 'BQX', 'subway-line-long', '#212121', '#FFFFFF', 'light_rail'));
+    N_lines.push(new Line('S-4', 'S', 'subway-line', '#808183', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('W', 'W', 'subway-line', '#FCCC0A', '#000000', 'subway'));
+    N_lines.push(new Line('8', '8', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('9', '9', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('10', '10', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('11', '11', 'subway-line', '#B933AD', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('12', '12', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('13', '13', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('H', 'H', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('K', 'K', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('V', 'V', 'subway-line', '#00ADD0', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('JFK Express', '&#9992;', 'subway-line', '#00ADD0', '#FFFFFF', 'airtrain'));
+    N_lines.push(new Line('MJ', 'MJ', 'subway-line', '#AB3F57', '#FFFFFF', 'light_rail'));
+    N_lines.push(new Line('A-Euclid', 'A', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('AirTrain JFK-Howard', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('AirTrain JFK-Archer', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('AirTrain JFK-Connectors', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('TriboroRX', 'TriboroRX', 'subway-line-long', '#FCCC0A', '#000000', 'light_rail'));
+    N_lines.push(new Line('AirTrain EWR', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
+    N_lines.push(new Line('5-Nereid', '5', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
 
     //Saving space here in case we want to add more defaults later
     for(var i = 0; i < 48; i++) {
-        N_lines.push(new Line('N/A', 'N/A', 'subway-line-long', '#808183', '#FFFFFF'));
+        N_lines.push(new Line('N/A', 'N/A', 'subway-line-long', '#808183', '#FFFFFF', 'unassigned'));
     }
 
 
@@ -189,7 +194,9 @@ function initialize_game_state() {
     N_line_groups.push(new LineGroup('#AB3F57', [find_line_by_name('MJ').id]));
 
 
+    N_line_group_defaults = N_line_groups.map(function (g) { return new LineGroup(g.name, g.lines.slice()); });
     N_custom_line_colors = {};
+    sync_line_button_appearances();
 
     // Initialize demand matrix
     N_demand_station_links = {};
@@ -230,7 +237,7 @@ var CUSTOM_CITY_NAME = "";
 $(function() {
 
     initialize_trip_trace();
-    initialize_route_category_controls();
+    initialize_edit_line_controls();
     initialize_startup_assets();
     calculate_total_ridership();
 
@@ -328,15 +335,15 @@ $(function() {
             custom_line_css_class = 'subway-line-long';
         }
         if (!issue) {
-            add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, $("#custom-line-category").val());
-            add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text);
+            var newLine = add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, $("#custom-line-category").val());
+            add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, newLine);
             refresh_line_controls();
 
             $('#custom-line-name').removeClass('issue');
             $('#custom-line-css-bg').removeClass('issue');
             $('#custom-line-css-text').removeClass('issue');
             $('#custom-line-error').text('');
-            $('#custom-line-category').val('auto');
+            $('#custom-line-category').val('unassigned');
             
             $("#custom-line-options").hide();
             N_custom_line_shown = false;

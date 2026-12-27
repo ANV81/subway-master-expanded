@@ -165,11 +165,11 @@ function is_css_color(s) {
 }
 
 function add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, category) {
-    var line = new Line(custom_line_name, custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, category);
+    var line = new Line(custom_line_name, encode_line_text(custom_line_name), custom_line_css_class, custom_line_css_bg, custom_line_css_text, category);
     N_lines.push(line);
     var line_group_exists = false;
     for (var i = 0; i < N_line_groups.length; i++) {
-        if (N_line_groups[i].name == custom_line_css_bg) {
+        if (N_line_groups[i].name.toUpperCase() === custom_line_css_bg.toUpperCase()) {
             N_line_groups[i].add_line(line.id);
             line_group_exists = true;
         }
@@ -177,13 +177,22 @@ function add_custom_line(custom_line_name, custom_line_css_class, custom_line_cs
     if (!line_group_exists) {
         N_line_groups.push(new LineGroup(custom_line_css_bg, [line.id]));
     }
+    return line;
 }
 
-function add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text) {
-    $("#custom-lines").append('<div class="'+custom_line_css_class+' subway-clickable subway-imaginary" style="background-color: '+custom_line_css_bg+'; color: '+custom_line_css_text+'"><div class="height_fix"></div><div class="content">'+custom_line_name+'</div></div>');
-    $("#custom-lines").show();
+function add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, line) {
+    // Older internal callers pass the label. New calls supply the actual line
+    // because distinct routes may intentionally have the same display label.
+    if (!line) line = N_lines.find(function (l) {
+        return l && l.name === custom_line_name && !looks_like_connector(l);
+    });
+    if (!line) return;
+    var button = $('<div>').addClass('subway-clickable subway-imaginary').attr('data-line-id', line.id);
+    button.append($('<div>').addClass('height_fix'), $('<div>').addClass('content'));
+    $('#custom-lines').append(button).show();
+    update_line_button_appearance(button, line);
 }
 
 function newShuttleTemplate(num) {
-    return '<div class="subway-line subway-clickable subway-gray subway-shuttle subway-shuttle-add" id="S-'+num.toString()+'"><div class="height_fix"></div><div class="content">+</div></div>'
+    return '<div class="subway-line subway-clickable subway-gray subway-shuttle subway-shuttle-add" id="S-'+num.toString()+'" data-line-id="'+find_line_by_name('S-'+num).id+'"><div class="height_fix"></div><div class="content">+</div></div>'
 }

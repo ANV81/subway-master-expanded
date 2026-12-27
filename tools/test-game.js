@@ -526,6 +526,66 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#option-section-lines [data-line-id=0] .content').text()"), 'AX', 'Deleting custom duplicate bullet does not remove built-in A');
     assert(run("N_lines.filter(l => l.name === 'N/A').every(l => l.category === 'unassigned')"));
 
+    // Bullet uniqueness: exact visible text + background color, regardless of
+    // text color or category. Main routes only; no mutation on rejection.
+    load(run, {lines: [], stations: [], transfers: []});
+    const bulletStart = snapshot(run);
+    assert.equal(run("add_custom_line('✈','subway-line','#fff200','#FFFFFF')"), null, 'Decoded AirTrain symbol and hex case must collide');
+    assert.equal(run("add_custom_line('S','subway-line','#808183','#000000')"), null, 'Built-in shuttle bullets are reserved');
+    assert.deepEqual(snapshot(run), bulletStart, 'Direct creation collision must not consume a line or alter data');
+
+    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('Green Route').trigger('keyup'); $('#custom-line-css-bg').val('#00933C'); $('#custom-line-css-text').val('#FFFFFF'); $('#custom-line-add').trigger('click')");
+    run("var greenAA = find_line_by_name('Green Route');");
+    assert.equal(run("make_connector(greenAA,'Branch')"), null);
+    run("$('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(greenAA.id)).trigger('change'); $('#edit-line-bullet').val('AA').trigger('input'); $('#edit-line-save').trigger('click')");
+    assert.equal(run("greenAA.html"), 'AA');
+    assert.equal(run("find_line_by_name('Green Route-Branch').html"), 'AA');
+    const ownBullet = snapshot(run);
+    run("$('#edit-line-save').trigger('click')");
+    assert.match(run("$('#edit-line-message').text()"), /^Updated Green Route/);
+    assert.deepEqual(snapshot(run), ownBullet, 'Saving own unchanged bullet and its connector is allowed');
+
+    // The original name AA is still free, but green AA is not.
+    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('AA').trigger('keyup'); $('#custom-line-css-bg').val('#00933c'); $('#custom-line-css-text').val('#000000'); $('#custom-line-add').trigger('click')");
+    assert.match(run("$('#custom-line-error').text()"), /Bullet already in use by Green Route/);
+    assert.equal(run("$('#custom-line-options').css('display')"), 'block', 'Rejected creation keeps the form open');
+    assert.equal(run("$('#custom-line-name').val()"), 'AA');
+    assert.deepEqual(snapshot(run), ownBullet);
+    assert.equal(run("add_custom_line(' AA ','subway-line','#00933c','#000000')"), null, 'Whitespace and hex case cannot bypass a collision');
+
+    // Change only the background and the same visible label can be created.
+    run("$('#custom-line-css-bg').val('#0039A6').trigger('keyup'); $('#custom-line-add').trigger('click')");
+    assert.equal(run("find_line_by_name('AA').html"), 'AA');
+    assert.equal(run("find_line_by_name('AA').color_bg"), '#0039A6');
+    assert.equal(run("find_line_by_name('AA').id"), run("greenAA.id + 1"), 'Rejected adds did not consume the next custom line ID');
+    run("add_custom_line('Red Route','subway-line-long','#EE352E','#FFFFFF'); add_custom_line_selector('Red Route','subway-line-long','#EE352E','#FFFFFF'); refresh_line_controls()");
+    run("var redAA = find_line_by_name('Red Route'); $('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(redAA.id)).trigger('change'); $('#edit-line-bullet').val('AA').trigger('input'); $('#edit-line-bg').val('#00933c'); $('#edit-line-text').val('#000000'); $('#edit-line-value').val('light_rail')");
+    const beforeBulletCollision = snapshot(run);
+    run("$('#edit-line-save').trigger('click')");
+    assert.match(run("$('#edit-line-message').text()"), /Bullet already in use by Green Route/);
+    assert.deepEqual(snapshot(run), beforeBulletCollision, 'Rejected edit must not change text, colors, category, geometry or connectors');
+    assert.equal(run("$('#edit-line-bullet').val()"), 'AA');
+    assert.equal(run("$('#edit-line-bg').val()"), '#00933c');
+    // Different background permits the same text.
+    run("$('#edit-line-bg').val('#EE352E'); $('#edit-line-save').trigger('click')");
+    assert.equal(run("redAA.html"), 'AA');
+    assert.equal(run("redAA.color_bg"), '#EE352E');
+    assert.equal(run("N_lines.filter(l => !looks_like_connector(l) && l.html === 'AA').length"), 3);
+    const threeColors = snapshot(run);
+    assert.match(run("apply_line_edit(redAA,{label:'AA',bg:'#0039a6',fg:'#FFFFFF',category:'subway'})"), /Bullet already in use by AA/);
+    assert.match(run("apply_line_edit(redAA,{label:'1',bg:'#EE352E',fg:'#000000',category:'subway'})"), /Bullet already in use by 1/);
+    assert.deepEqual(snapshot(run), threeColors, 'Background-only and label-only collisions are rejected');
+    assert.equal(run("add_custom_line('Other Green','subway-line-long','#00933C','#FFFFFF').name"), 'Other Green', 'Different labels may share a color');
+    // Previously saved duplicate main lines are retained; changing unrelated
+    // metadata or resolving that duplicate remains permitted.
+    const legacyBulletSave = JSON.parse(JSON.stringify(threeColors));
+    legacyBulletSave.lines.find(l => l.name === 'Red Route').color_bg = '#00933C';
+    load(run, legacyBulletSave);
+    assert.deepEqual(snapshot(run), legacyBulletSave, 'Loading old duplicate bullets must not alter the save');
+    assert.equal(run("apply_line_edit(find_line_by_name('Red Route'),{label:'AA',bg:'#00933C',fg:'#FFFFFF',category:'commuter_rail'})"), null);
+    assert.equal(run("apply_line_edit(find_line_by_name('Red Route'),{label:'AA',bg:'#EE352E',fg:'#FFFFFF',category:'commuter_rail'})"), null);
+    assert.equal(run("find_line_by_name('Red Route').color_bg"), '#EE352E');
+
     // Custom parent plus connector, then persisted reload and cascading deletion.
     load(run, {lines: [], stations: [], transfers: []});
     run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF');

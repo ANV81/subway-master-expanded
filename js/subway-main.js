@@ -317,7 +317,7 @@ $(function() {
         }
         if (find_line_by_name(custom_line_name) != null) {
             $('#custom-line-name').addClass('issue');
-            $('#custom-line-error').text('Name already in use.');
+            $('#custom-line-error').text('Name already in use. Choose a unique line name; you can change its bullet in Edit Line.');
             issue = true;
         }
         if (!is_css_color(custom_line_css_bg)) {
@@ -329,6 +329,14 @@ $(function() {
             $('#custom-line-css-text').addClass('issue');
             $('#custom-line-error').text('Use a valid hex color code.');
             issue = true;
+        }
+        if (custom_line_name.trim() && is_css_color(custom_line_css_bg)) {
+            var conflict = find_bullet_conflict(custom_line_name, custom_line_css_bg);
+            if (conflict) {
+                $('#custom-line-name, #custom-line-css-bg').addClass('issue');
+                $('#custom-line-error').text(bullet_conflict_message(conflict));
+                issue = true;
+            }
         }
         var custom_line_css_class = 'subway-line';
         if ($("#custom-line-marker").hasClass('subway-line-long')) {

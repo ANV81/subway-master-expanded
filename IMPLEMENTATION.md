@@ -195,8 +195,11 @@ editor in favor of an **Edit Line** management panel. Built-in categories
 are explicitly defined. Untyped legacy and newly created custom lines
 default to Unassigned; previously saved assignments remain intact.
 
-The panel edits custom main-line names, main-line display labels, background
-and text colors, and categories. Built-in names, route IDs, station sequences,
+The panel edits custom main-line names, display labels, background and text
+colors, and categories. A follow-up restricts the entire editor to custom lines
+and custom connectors, and hides the action when none exist. Built-in lines
+and built-in connectors are fully read-only in the editor, including their
+name, bullet text, colors and category. Internal route IDs, station sequences,
 service roles and connector parents stay locked. Custom connectors may be
 renamed within their parent's prefix, but inherit its appearance and category.
 Main-line renames update connector references atomically after collision
@@ -204,11 +207,11 @@ validation. Route buttons and deletion now use stable IDs instead of display
 text. The current automatic bullet shape rule remains; no shape control is
 exposed. Colors update track color groups, station popups, diagram and trace
 labels without changing scoring or served station sequences. The optional
-`appearance_customized` marker preserves explicit built-in appearance edits
-without applying obsolete palettes in historical starter maps.
+`appearance_customized` marker remains supported for built-in appearance edits
+saved by prior versions, without applying obsolete palettes in historical starter maps.
 
 Regression tests verify manual-only categorization, preview versus commit,
-built-in restrictions, duplicate-label selection, rename collision handling,
+built-in exclusion and preserved historical edits, duplicate-label selection, rename collision handling,
 connector inheritance, explicit appearance save/reload, deletion and original
 starter scores. Both `npm test` and `npm run validate` passed.
 

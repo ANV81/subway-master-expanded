@@ -436,34 +436,38 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
+    assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'No editor without user-created services');
+    run("$('#edit-line-btn').trigger('click')");
+    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
+    const lockedBefore = snapshot(run);
+    for (const route of ['A', 'SIRR', 'AirTrain JFK', 'A-Euclid', 'AirTrain JFK-Howard']) {
+      const ref = 'find_line_by_name(' + JSON.stringify(route) + ')';
+      assert.equal(run('editable_line(' + ref + ')'), false);
+      assert.match(run('apply_line_edit(' + ref + ', {name:"Changed",label:"AX",bg:"#123456",fg:"#FEDCBA",category:"light_rail"})'), /Only custom lines/);
+      assert.equal(run('set_route_category(' + ref + ', "light_rail")'), false);
+    }
+    assert.deepEqual(snapshot(run), lockedBefore, 'Built-in mutation rejected even through direct calls');
+    run("make_connector(find_line_by_name('A'), 'User Spur')");
+    assert.notEqual(run("$('#edit-line-btn').css('display')"), 'none');
     run("$('#edit-line-btn').trigger('click')");
     assert.notEqual(run("$('#edit-line-panel').css('display')"), 'none');
-    assert.equal(run("$('#edit-line-line').val()"), '0');
-    assert(run("$('#edit-line-name').prop('disabled')"));
-    assert.equal(run("$('#edit-line-value').val()"), 'subway');
-    run("$('#edit-line-value').val('light_rail'); $('#edit-line-bullet').val('AX').trigger('input'); $('#edit-line-bg').val('#123456').trigger('input'); $('#edit-line-text').val('#FEDCBA').trigger('input')");
-    assert.equal(run("find_line_by_name('A').category"), 'subway', 'Only Update commits the selection');
-    assert.equal(run("$('#edit-line-preview-bullet .content').text()"), 'AX');
-    run("$('#edit-line-save').trigger('click')");
-    assert.equal(run("get_route_category(find_line_by_name('A-Euclid'))"), 'light_rail');
-    assert.equal(run("find_line_by_name('A-Euclid').html"), 'AX');
+    assert.equal(run("$('#edit-line-line option').length"), 1);
+    assert.equal(run("$('#edit-line-line').val()"), run("String(find_line_by_name('A-User Spur').id)"));
+    assert(run("!$('#edit-line-name').prop('disabled') && $('#edit-line-bullet').prop('disabled') && $('#edit-line-bg').prop('disabled') && $('#edit-line-text').prop('disabled') && $('#edit-line-value').prop('disabled')"));
+    run("$('#edit-line-name').val('A-User Branch'); $('#edit-line-save').trigger('click')");
+    assert.equal(run("find_line_by_name('A-User Branch').connector_parent"), 'A');
+    run("delete_line(find_line_by_name('A-User Branch'))");
+    assert.equal(run("$('#edit-line-btn').css('display')"), 'none');
+    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
+    // Read-only does not rewrite prior saved built-in appearance edits.
+    const priorVersionSave = snapshot(run);
+    Object.assign(priorVersionSave.lines[0], {html: 'AX', color_bg: '#123456', color_text: '#FEDCBA', appearance_customized: true, category: 'light_rail'});
+    load(run, priorVersionSave);
+    assert.equal(run("find_line_by_name('A').html"), 'AX');
     assert.equal(run("find_line_by_name('A-Euclid').color_bg"), '#123456');
-    assert.equal(run("$('#option-section-lines [data-line-id=0] .content').text()"), 'AX');
-    assert(run("N_line_groups.some(g => g.name === '#123456' && g.lines.includes(0) && g.lines.includes(find_line_by_name('A-Euclid').id))"));
-    assert.equal(run("find_line_by_name('A').id"), 0);
-    assert.match(run("$('#edit-line-message').text()"), /Updated A/);
-    run("$('#edit-line-cancel').trigger('click')");
-    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
-    run("line_select_click_handler($('#subway-a-euclid')); $('#edit-line-btn').trigger('click')");
-    assert.equal(run("$('#edit-line-line').val()"), run("String(find_line_by_name('A-Euclid').id)"));
-    assert(run("$('#edit-line-name').prop('disabled') && $('#edit-line-bullet').prop('disabled') && $('#edit-line-value').prop('disabled') && $('#edit-line-save').prop('disabled')"));
-    assert.equal(run("set_route_category(N_active_line, 'airtrain')"), false);
-    run("$('#add-connector-btn').trigger('click')");
-    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
-    run("$('#edit-line-btn').trigger('click')");
-    assert.equal(run("$('#connector-panel').css('display')"), 'none');
+    assert.equal(run("get_route_category(find_line_by_name('A-Euclid'))"), 'light_rail');
+    assert.equal(run("$('#edit-line-btn').css('display')"), 'none');
     run("$('#custom-line').trigger('click')");
-    assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
 
     // New lines default to Unassigned even with recognizable names or symbols.
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
@@ -476,7 +480,13 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
     assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
     run("var editParentId = find_line_by_name('Custom Airport').id, editConnectorId = find_line_by_name('Custom Airport-Terminal').id");
-    run("$('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(editParentId)).trigger('change'); $('#edit-line-name').val('PATH'); $('#edit-line-save').trigger('click')");
+    run("$('#edit-line-btn').trigger('click')");
+    assert(run("$('#edit-line-line option').toArray().every(o=>Number(o.value)>=CONNECTOR_FIRST_ID)"));
+    assert.equal(run("$('#edit-line-line optgroup[label=\"Built-in lines\"]').length"), 0);
+    run("$('#edit-line-line').val(String(editParentId)).trigger('change'); $('#edit-line-name').val('PATH'); $('#edit-line-bullet').val('AX').trigger('input'); $('#edit-line-value').val('commuter_rail')");
+    assert.equal(run("$('#edit-line-preview-bullet .content').text()"), 'AX');
+    assert.equal(run("find_line_by_id(editParentId).category"), 'airtrain', 'Preview must not commit');
+    run("$('#edit-line-save').trigger('click')");
     assert.match(run("$('#edit-line-message').text()"), /already in use/);
     assert.equal(run("find_line_by_id(editParentId).name"), 'Custom Airport');
     run("$('#edit-line-name').val('Airport Link'); $('#edit-line-bullet').val('AX').trigger('input'); $('#edit-line-bg').val('#445566'); $('#edit-line-text').val('#FFFF00'); $('#edit-line-value').val('commuter_rail'); $('#edit-line-save').trigger('click')");

@@ -41,7 +41,7 @@ function sync_route_categories() {
 }
 
 function set_route_category(line, category) {
-    if (!line || line.name === 'N/A' || route_category_parent(line) || !valid_route_category(category)) return false;
+    if (!editable_line(line) || route_category_parent(line) || !valid_route_category(category)) return false;
     line.category = category;
     sync_route_categories();
     return true;
@@ -97,11 +97,11 @@ function sync_line_color_groups() {
 }
 
 function editable_line(line) {
-    return !!(line && line.name !== 'N/A');
+    return is_user_added_line(line);
 }
 
 function can_rename_line(line) {
-    return editable_line(line) && line.id >= CONNECTOR_FIRST_ID &&
+    return editable_line(line) &&
         (!looks_like_connector(line) || !!route_category_parent(line));
 }
 
@@ -122,7 +122,7 @@ function sync_connector_appearances() {
 // Validate all proposed names before touching the network. A parent's rename
 // also updates the complete names and parent references of every connector.
 function apply_line_edit(line, values) {
-    if (!editable_line(line)) return 'Choose a line.';
+    if (!editable_line(line)) return 'Only custom lines and custom connectors can be edited.';
     var parent = route_category_parent(line);
     var connector = looks_like_connector(line);
     if (connector && !parent) return 'Its parent line is missing; edit the main line.';
@@ -130,7 +130,7 @@ function apply_line_edit(line, values) {
     var label = String(values.label || '').trim();
     var bg = String(values.bg || '').toUpperCase(), fg = String(values.fg || '').toUpperCase();
     var category = values.category;
-    if (!can_rename_line(line) && newName !== line.name) return 'Built-in line names are locked.';
+    if (!can_rename_line(line) && newName !== line.name) return 'This line name is locked.';
     if (can_rename_line(line) && (!newName || newName.toUpperCase() === 'N/A' || /[<>]/.test(newName))) return 'Enter a valid line name.';
     if (!connector && newName !== line.name && Array.from(newName).length > 20) return 'Line names are limited to 20 characters.';
     if (!connector && newName !== line.name && N_lines.some(function (l) { return l !== line && l.name.toUpperCase() === newName.toUpperCase(); })) return 'That line name is already in use.';
@@ -177,12 +177,10 @@ function apply_line_edit(line, values) {
         if (label !== bullet_text(line.html)) {
             line.css = line_bullet_class(line, label);
             line.html = encode_line_text(label);
-            if (line.id < CONNECTOR_FIRST_ID) line.appearance_customized = true;
         }
         if (bg !== line.color_bg.toUpperCase() || fg !== line.color_text.toUpperCase()) {
             line.color_bg = bg;
             line.color_text = fg;
-            if (line.id < CONNECTOR_FIRST_ID) line.appearance_customized = true;
         }
         line.category = category;
     }
@@ -200,9 +198,8 @@ function fill_edit_line_list(preferredId) {
     var select = $('#edit-line-line'), previous = preferredId == null ? select.val() : String(preferredId);
     select.empty();
     var groups = {
-        builtin: $('<optgroup>').attr('label', 'Built-in lines'),
         custom: $('<optgroup>').attr('label', 'Custom lines'),
-        connectors: $('<optgroup>').attr('label', 'Connectors')
+        connectors: $('<optgroup>').attr('label', 'Custom connectors')
     };
     N_lines.forEach(function (line) {
         if (!editable_line(line)) return;
@@ -212,13 +209,17 @@ function fill_edit_line_list(preferredId) {
     Object.keys(groups).forEach(function (key) {
         if (groups[key].children().length) select.append(groups[key]);
     });
+    if (!select.find('option').length) select.append($('<option>').val('').text('No custom lines or connectors yet').prop('disabled', true).prop('selected', true));
     if (previous != null && select.find('option').filter(function () { return this.value === previous; }).length) select.val(previous);
     update_edit_line_selection();
 }
 
 function update_edit_line_preview() {
     var line = find_line_by_id($('#edit-line-line').val());
-    if (!line) return;
+    if (!editable_line(line)) {
+        $('#edit-line-preview-bullet').children('.content').text('?');
+        return;
+    }
     var label = $('#edit-line-bullet').val().trim();
     var bg = $('#edit-line-bg').val(), fg = $('#edit-line-text').val();
     var bullet = $('#edit-line-preview-bullet');
@@ -243,7 +244,7 @@ function update_edit_line_selection() {
     if (parent) details += ' · Connector of ' + parent.name + '. Category, bullet and colors are inherited.';
     else if (valid) {
         var count = N_lines.filter(function (child) { return route_category_parent(child) === line; }).length;
-        details += ' · Main line · ' + count + ' connector(s).' + (can_rename_line(line) ? '' : ' Built-in name is locked.');
+        details += ' · Main line · ' + count + ' connector(s).';
     }
     $('#edit-line-details').text(details);
     $('#edit-line-message').text('');
@@ -257,6 +258,7 @@ function close_edit_line_panel() {
 }
 
 function open_edit_line_panel() {
+    if (!has_user_added_lines()) return;
     close_connector_panel();
     close_delete_line_panel();
     $('#custom-line-options').hide();
@@ -273,6 +275,9 @@ function open_edit_line_panel() {
 }
 
 function refresh_edit_line_panel() {
+    var available = has_user_added_lines();
+    $('#edit-line-btn').toggle(available);
+    if (!available) { close_edit_line_panel(); return; }
     if ($('#edit-line-panel').css('display') !== 'none') fill_edit_line_list();
 }
 

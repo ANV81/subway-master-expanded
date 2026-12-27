@@ -31,7 +31,7 @@ station and line IDs are kept stable.
 
 ## Edit a line
 
-Choose **Edit Line** alongside Add Custom Line, Add Line Connector and
+Choose **Edit Line** below Add Line Connector and immediately above
 Delete Line. The editor appears only when a custom main line exists.
 Select it, edit its bullet display text, category, background color or
 text color, then select **Update**. The original line name identifies the

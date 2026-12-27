@@ -202,7 +202,9 @@ line are still rejected. All
 connectors, including custom connectors, inherit their parent's appearance and
 category and are excluded from the editor. Names and connector parent
 references are never rewritten. The action is hidden when no custom main
-line exists. Built-in attributes, internal IDs, station sequences, service
+line exists. The line-management actions display Add Custom Line, Add Line
+Connector, Edit Line, then Delete Line; the open edit form stays beneath
+its button. Built-in attributes, internal IDs, station sequences, service
 roles and connector parents remain locked. Route buttons and deletion now use
 stable IDs instead of display text. The current automatic bullet shape rule remains; no shape control is
 exposed. Colors update track color groups, station popups, diagram and trace

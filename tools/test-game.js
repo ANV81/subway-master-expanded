@@ -94,6 +94,69 @@ function assertNoInactiveLinks(run) {
     assert(run('N_lines.every(line => line.stations.length === 0)'));
     assert.equal(run("$('#starter').css('display')"), 'none');
     assert.equal(run("$('#trip-trace-toggle').prop('disabled')"), false);
+    // The four retired built-in IDs stay reserved without exposing routes.
+    const retiredRoutes = {28: 'BQX', 41: 'MJ', 45: 'AirTrain JFK-Connectors', 46: 'TriboroRX'};
+    const blankAfterRetirement = snapshot(run);
+    assert.equal(run("N_lines.filter(l => l.name !== 'N/A').length"), 45);
+    assert.equal(run("N_lines.length"), 97);
+    assert.equal(run("find_line_by_name('A-Euclid').id"), 42);
+    assert.equal(run("find_line_by_name('5-Nereid').id"), 48);
+    assert.equal(run("find_line_by_name('AirTrain JFK-Howard').id"), 43);
+    assert.equal(run("find_line_by_name('AirTrain JFK-Archer').id"), 44);
+    assert.equal(run("find_line_by_name('AirTrain EWR').id"), 47);
+    for (const [id, name] of Object.entries(retiredRoutes)) {
+      assert.equal(run('find_line_by_name(' + JSON.stringify(name) + ')'), null);
+      assert.equal(run('N_lines[' + id + '].name'), 'N/A');
+      assert.equal(run('N_lines[' + id + '].category'), 'unassigned');
+      assert.equal(run("$('#option-section-lines [data-line-id=" + id + "]').length"), 0);
+      assert(run('N_line_groups.every(g => !g.lines.includes(' + id + '))'));
+    }
+    run("fill_connector_parent_list(); $('#add-lines').trigger('click')");
+    for (const id of Object.keys(retiredRoutes)) {
+      assert.equal(run("$('#connector-parent option[value=" + id + "]').length"), 0);
+    }
+    for (const id of [42,43,44,48]) assert.equal(run("$('#connector-group [data-line-id=" + id + "]').length"), 1);
+    run("$('#add-lines').trigger('click')");
+    assert.equal(run("add_custom_line('BQX','subway-line-long','#212121','#FFFFFF','light_rail').id"), 97, 'A new user route must not reuse a retired ID');
+    assert.equal(run("make_connector(find_line_by_name('AirTrain JFK'),'Connectors')"), null);
+    assert.equal(run("find_line_by_name('AirTrain JFK-Connectors').id"), 49);
+    assert.equal(run("make_connector(N_lines[28],'Branch')"), 'Pick a line.');
+    load(run, blankAfterRetirement);
+    assert.deepEqual(snapshot(run), blankAfterRetirement, 'Blank saves must not recreate retired defaults');
+
+    // Synthetic older save with all four retired routes in use. Preserve use
+    // at original IDs as editable/deletable custom routes, including the
+    // inherited AirTrain connector, with no automatic resurrection on delete.
+    const retiredSave = JSON.parse(JSON.stringify(blankAfterRetirement));
+    const fixture = json('tools/test-fixtures/legacy-starters/game-start-2025.json');
+    retiredSave.stations = [{id:0,lat:40.75,lng:-73.99,name:'Legacy station',info:'Manhattan<br />Test',active:true,lines:[]}];
+    for (const id of Object.keys(retiredRoutes)) {
+      retiredSave.lines[id] = {...fixture.lines[id], stations:[0], draw_map:[]};
+    }
+    load(run, retiredSave);
+    for (const [id, name] of Object.entries(retiredRoutes)) {
+      assert.equal(run('find_line_by_name(' + JSON.stringify(name) + ').id'), Number(id));
+      assert(run('is_user_added_line(N_lines[' + id + '])'));
+      assert.equal(run('editable_line(N_lines[' + id + '])'), Number(id) !== 45);
+      assert.equal(run('N_stations[0].lines.includes(' + id + ')'), true);
+      const group = Number(id) === 45 ? '#custom-connector-group' : '#custom-lines';
+      assert.equal(run("$('" + group + " [data-line-id=" + id + "]').length"), 1);
+    }
+    assert.equal(run("find_connector_parent(N_lines[45]).name"), 'AirTrain JFK');
+    assert.equal(run("N_lines[28].category"), 'light_rail');
+    assert.equal(run("N_lines[45].category"), 'airtrain');
+    const restored = snapshot(run);
+    load(run, restored);
+    assert.deepEqual(snapshot(run), restored, 'Restored retired routes survive round trips');
+    run("delete_line(N_lines[45]); delete_line(N_lines[28])");
+    assert.equal(run("find_line_by_name('AirTrain JFK-Connectors')"), null);
+    assert.equal(run("find_line_by_name('BQX')"), null);
+    assert.equal(run("N_stations[0].active"), true);
+    const afterRetiredDelete = snapshot(run);
+    load(run, afterRetiredDelete);
+    assert.deepEqual(snapshot(run), afterRetiredDelete, 'Deleted retired routes stay retired');
+    load(run, blankAfterRetirement);
+
     // The legacy example saves remain test-only fixtures for compatibility and
     // ridership regression checks, not choices in the actual game.
     const expected = {
@@ -112,6 +175,10 @@ function assertNoInactiveLinks(run) {
       assert.equal(first.grade, expected[year].grade);
       assertNoInactiveLinks(run);
       assert.equal(run('N_transfers.length'), data.transfers.length);
+      for (const [id, name] of Object.entries(retiredRoutes)) {
+        const used = data.lines[id].stations.some(sid => data.stations[sid].active);
+        assert.equal(run('N_lines[' + id + '].name'), used ? name : 'N/A', 'Only occupied legacy retired routes are restored');
+      }
       run('recalculate_all_ridership(RIDERSHIP_ADD)');
       assert.deepEqual(score(run), first, 'Recalculation must be deterministic and idempotent');
       const saved = snapshot(run);

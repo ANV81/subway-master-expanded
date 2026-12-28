@@ -67,6 +67,20 @@ function validate_save_shape(data) {
     });
 }
 
+// Legacy saves contain an entry for every retired built-in, even if unused.
+// Keep used routes (or a previously restored route, or a parent needed by a
+// saved connector) as custom routes; never recreate empty historical defaults.
+function should_restore_retired_route(data, d) {
+    if (d.name === 'N/A') return false;
+    if (d.restored_retired_builtin === true || d.stations.some(function(sid) { return data.stations[sid].active; })) return true;
+    return data.lines.some(function(other) {
+        if (other.id === d.id || other.name === 'N/A' || !is_custom_route_slot(other.id)) return false;
+        if (other.connector_parent === d.name) return true;
+        return other.id >= CONNECTOR_FIRST_ID && other.id <= CONNECTOR_LAST_ID &&
+            other.name.indexOf(d.name + '-') === 0;
+    });
+}
+
 function load_game_json(data) {
     if (!startup_ready) throw new Error("Game data is not ready.");
     validate_save_shape(data);
@@ -75,6 +89,8 @@ function load_game_json(data) {
     $("#custom-connector-group").empty();
 
     data.lines.forEach(function(d) {
+        var retired = RETIRED_BUILTIN_ROUTES[d.id];
+        if (retired && !should_restore_retired_route(data, d)) return;
         var line = N_lines[d.id];
         if (!line) {
             line = new Line(d.name, d.html, d.css, d.color_bg, d.color_text);
@@ -85,6 +101,16 @@ function load_game_json(data) {
             line.css = d.css;
             line.color_bg = d.color_bg;
             line.color_text = d.color_text;
+        }
+        if (retired) {
+            // A legacy built-in without category metadata retains its old type.
+            line.category = retired.category;
+            if (!d.restored_retired_builtin && !d.appearance_customized && retired.css) line.css = retired.css;
+            if (retired.parent) {
+                line.branch = true;
+                line.is_connector = true;
+                line.connector_parent = retired.parent;
+            }
         }
         // Older saved maps have historical palettes. Only an explicit edit
         // marker opts built-in lines into restoring edited appearance.
@@ -110,9 +136,9 @@ function load_game_json(data) {
     });
 
     // All custom lines must exist before resolving connector parents.
-    for (var i = CONNECTOR_FIRST_ID; i < N_lines.length; i++) {
+    for (var i = 0; i < N_lines.length; i++) {
         var line = N_lines[i];
-        if (line.name === 'N/A') continue;
+        if (!is_user_added_line(line)) continue;
         if (is_created_connector(line)) {
             var parent = mark_as_connector(line);
             if (parent) {

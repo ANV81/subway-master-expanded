@@ -34,6 +34,13 @@ Use **Show Additional Lines** to access created lines and connectors. Use **Save
 to keep a JSON copy before deleting a line or changing maps. Existing saved
 station and line IDs are kept stable.
 
+The built-in lineup excludes BQX, MJ, TriboroRX and the JFK AirTrain
+Connectors branch. Their former IDs remain reserved so existing saves cannot
+shift other routes. A-Euclid and 5-Nereid remain built-in. If an older save
+actually uses a retired route, it is restored at its original ID as a custom
+line or connector; empty historical defaults are omitted. New custom routes
+can still be created independently using the ordinary custom-line controls.
+
 ## Edit a line
 
 Choose **Edit Line** below Add Line Connector and immediately above

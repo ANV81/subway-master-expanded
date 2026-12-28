@@ -31,6 +31,7 @@ class Line {
             "category": get_route_category(this)
         };
         if (this.appearance_customized === true) json.appearance_customized = true;
+        if (is_retired_builtin_slot(this.id) && this.name !== 'N/A') json.restored_retired_builtin = true;
         return json;
     }
 

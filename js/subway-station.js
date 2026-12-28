@@ -1,7 +1,7 @@
 // ---- Station popup bullet order ----
 // 1) Letter bullets (1-2 letters: A, N, SI ...)  alphabetical
 // 2) Number bullets (1, 2, 3 ... 9, 10, 11; "6X" sorts right after 6)
-// 3) Longer names (3+ characters: BQX, Port Jervis Line, TriboroRX)  alphabetical
+// 3) Longer names (3+ characters: e.g. Port Jervis Line)  alphabetical
 // 4) Symbols (airplane AirTrain / JFK lines)  alphabetical by line name
 function bullet_text(html) {
     if (typeof $ === 'function') return $('<div>').html(html).text().trim();

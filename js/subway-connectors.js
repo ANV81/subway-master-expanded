@@ -2,7 +2,7 @@
 // Connectors created with "Add Line Connector" use the unused "N/A" slots 49-96.
 // - Label lookups skip connectors (delete-bullet fix); connector buttons are inline-block.
 // - Connectors YOU create go in #custom-connector-group, right after #custom-lines.
-//   Built-in connectors (A Euclid, 5 Nereid, AirTrains) stay in #connector-group.
+//   Remaining built-in connectors (A Euclid, 5 Nereid, two AirTrains) stay in #connector-group.
 // - v9: your custom lines (#custom-lines) AND your connectors (#custom-connector-group)
 //   are hidden until "Show Additional Lines" is clicked, and an EMPTY group is never shown.
 //   This is done with CSS rules (!important) because the game's own code calls
@@ -11,6 +11,22 @@
 // - "Delete Line" deletes only custom lines/connectors; hidden until one exists.
 var CONNECTOR_FIRST_ID = 49;
 var CONNECTOR_LAST_ID = 96;
+// Retired built-in IDs are permanent empty slots in new games. Older saves
+// can restore an actually used route into its original ID as a custom route.
+var RETIRED_BUILTIN_ROUTES = Object.freeze({
+  28: { name: 'BQX', category: 'light_rail', css: 'subway-line-long' },
+  41: { name: 'MJ', category: 'light_rail', css: 'subway-line' },
+  45: { name: 'AirTrain JFK-Connectors', category: 'airtrain', parent: 'AirTrain JFK' },
+  46: { name: 'TriboroRX', category: 'light_rail', css: 'subway-line-long' }
+});
+
+function is_retired_builtin_slot(id) {
+  return Object.prototype.hasOwnProperty.call(RETIRED_BUILTIN_ROUTES, id);
+}
+
+function is_custom_route_slot(id) {
+  return id >= CONNECTOR_FIRST_ID || is_retired_builtin_slot(id);
+}
 
 function find_line_by_id(id) {
   id = parseInt(id, 10);
@@ -42,7 +58,7 @@ function find_connector_parent(line) {
 function looks_like_connector(line) { return is_connector(line) || !!(line && line.id <= CONNECTOR_LAST_ID && find_connector_parent(line)); }
 
 function is_created_connector(line) {
-  return !!(line && line.id >= CONNECTOR_FIRST_ID && line.id <= CONNECTOR_LAST_ID &&
+  return !!(line && is_custom_route_slot(line.id) && line.id <= CONNECTOR_LAST_ID &&
     line.name != 'N/A' && looks_like_connector(line));
 }
 
@@ -151,7 +167,7 @@ function move_created_connectors_out_of_builtin() {
       (this.id && this.id.indexOf('subway-connector-') === 0);
     if (!is_created) return false;
     var id = button_line_id(this);
-    return isNaN(id) || id >= CONNECTOR_FIRST_ID;
+    return isNaN(id) || is_custom_route_slot(id);
   });
   if (!stray.length) return;
   var g = ensure_custom_connector_group();
@@ -220,7 +236,7 @@ function sync_connector_buttons() {
       update_line_button_appearance($(this), l);
     }
   });
-  for (var i = CONNECTOR_FIRST_ID; i <= CONNECTOR_LAST_ID && i < N_lines.length; i++) {
+  for (var i = 0; i <= CONNECTOR_LAST_ID && i < N_lines.length; i++) {
     var l = N_lines[i];
     if (!is_created_connector(l)) continue;
     if (!is_connector(l)) {
@@ -237,11 +253,11 @@ function sync_connector_buttons() {
 function rebuild_connector_buttons() {
   all_connector_buttons().filter(function () {
     var id = button_line_id(this);
-    return isNaN(id) || id >= CONNECTOR_FIRST_ID;
+    return isNaN(id) || is_custom_route_slot(id);
   }).remove();
-  for (var i = CONNECTOR_FIRST_ID; i <= CONNECTOR_LAST_ID; i++) {
+  for (var i = 0; i <= CONNECTOR_LAST_ID; i++) {
     var l = N_lines[i];
-    if (!l || l.name == 'N/A') continue;
+    if (!is_created_connector(l)) continue;
     var parent = find_connector_parent(l);
     if (!parent) continue;
     mark_as_connector(l);
@@ -254,7 +270,7 @@ function rebuild_connector_buttons() {
 }
 
 function make_connector(parent, suffix) {
-  if (!parent) return 'Pick a line.';
+  if (!parent || parent.name === 'N/A') return 'Pick a line.';
   if (looks_like_connector(parent)) return '"' + parent.name + '" is a connector. Pick its main line instead.';
   suffix = (suffix || '').trim();
   if (!suffix) return 'Enter a connector name.';
@@ -392,7 +408,7 @@ function submit_connector_panel() {
 var delete_line_pending_id = null;
 
 function line_kind(line) {
-  if (!line || line.name == 'N/A' || line.id < CONNECTOR_FIRST_ID) return 'builtin';
+  if (!line || line.name == 'N/A' || !is_custom_route_slot(line.id)) return 'builtin';
   if (looks_like_connector(line)) return 'connector';
   return 'custom';
 }
@@ -401,7 +417,7 @@ function is_user_added_line(line) { return line_kind(line) !== 'builtin'; }
 
 function has_user_added_lines() {
   if (typeof N_lines === 'undefined' || !N_lines) return false;
-  for (var i = CONNECTOR_FIRST_ID; i < N_lines.length; i++) {
+  for (var i = 0; i < N_lines.length; i++) {
     if (is_user_added_line(N_lines[i])) return true;
   }
   return false;
@@ -433,9 +449,9 @@ function station_word(n) { return n + (n === 1 ? ' station' : ' stations'); }
 
 function connectors_of(line) {
   var list = [];
-  for (var i = CONNECTOR_FIRST_ID; i < N_lines.length; i++) {
+  for (var i = 0; i < N_lines.length; i++) {
     var c = N_lines[i];
-    if (!c || c === line || c.name == 'N/A') continue;
+    if (!is_user_added_line(c) || c === line) continue;
     if (looks_like_connector(c) && find_connector_parent(c) === line) list.push(c);
   }
   return list;

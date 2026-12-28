@@ -123,7 +123,7 @@ function initialize_game_state() {
     N_lines.push(new Line('G', 'G', 'subway-line', '#6CBE45', '#FFFFFF', 'subway'));
     N_lines.push(new Line('J', 'J', 'subway-line', '#996633', '#FFFFFF', 'subway'));
     N_lines.push(new Line('L', 'L', 'subway-line', '#A7A9AC', '#FFFFFF', 'subway'));
-    N_lines.push(new Line('M', 'M', 'subway-line', '#996633', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('M', 'M', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
     N_lines.push(new Line('N', 'N', 'subway-line', '#FCCC0A', '#000000', 'subway'));
     N_lines.push(new Line('Q', 'Q', 'subway-line', '#FCCC0A', '#000000', 'subway'));
     N_lines.push(new Line('R', 'R', 'subway-line', '#FCCC0A', '#000000', 'subway'));
@@ -151,9 +151,9 @@ function initialize_game_state() {
     N_lines.push(new Line('11', '11', 'subway-line', '#B933AD', '#FFFFFF', 'subway'));
     N_lines.push(new Line('12', '12', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
     N_lines.push(new Line('13', '13', 'subway-line', '#EE352E', '#FFFFFF', 'subway'));
-    N_lines.push(new Line('H', 'H', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('H', 'H', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
     N_lines.push(new Line('K', 'K', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
-    N_lines.push(new Line('V', 'V', 'subway-line', '#00ADD0', '#FFFFFF', 'subway'));
+    N_lines.push(new Line('V', 'V', 'subway-line', '#FF6319', '#FFFFFF', 'subway'));
     N_lines.push(new Line('JFK Express', '&#9992;', 'subway-line', '#00ADD0', '#FFFFFF', 'airtrain'));
     N_lines.push(new Line('N/A', 'N/A', 'subway-line-long', '#808183', '#FFFFFF', 'unassigned')); // Retired ID 41: MJ
     N_lines.push(new Line('A-Euclid', 'A', 'subway-line', '#0039A6', '#FFFFFF', 'subway'));
@@ -179,10 +179,10 @@ function initialize_game_state() {
     N_active_line = find_line_by_name('A');
 
     N_line_groups = [];
-    N_line_groups.push(new LineGroup('#0039A6', [find_line_by_name('A').id, find_line_by_name('A-Euclid').id, find_line_by_name('C').id, find_line_by_name('E').id, find_line_by_name('K').id, find_line_by_name('SIRR').id]));
-    N_line_groups.push(new LineGroup('#FF6319', [find_line_by_name('B').id, find_line_by_name('D').id, find_line_by_name('F').id, find_line_by_name('H').id]));
+    N_line_groups.push(new LineGroup('#0039A6', [find_line_by_name('A').id, find_line_by_name('A-Euclid').id, find_line_by_name('C').id, find_line_by_name('E').id, find_line_by_name('H').id, find_line_by_name('K').id, find_line_by_name('SIRR').id]));
+    N_line_groups.push(new LineGroup('#FF6319', [find_line_by_name('B').id, find_line_by_name('D').id, find_line_by_name('F').id, find_line_by_name('M').id, find_line_by_name('V').id]));
     N_line_groups.push(new LineGroup('#6CBE45', [find_line_by_name('G').id]));
-    N_line_groups.push(new LineGroup('#996633', [find_line_by_name('J').id, find_line_by_name('M').id, find_line_by_name('Z').id]));
+    N_line_groups.push(new LineGroup('#996633', [find_line_by_name('J').id, find_line_by_name('Z').id]));
     N_line_groups.push(new LineGroup('#A7A9AC', [find_line_by_name('L').id]));
     N_line_groups.push(new LineGroup('#FCCC0A', [find_line_by_name('N').id, find_line_by_name('Q').id, find_line_by_name('R').id, find_line_by_name('W').id]));
     N_line_groups.push(new LineGroup('#808183', [find_line_by_name('S-1').id, find_line_by_name('S-2').id, find_line_by_name('S-3').id, find_line_by_name('S-4').id]));
@@ -190,7 +190,7 @@ function initialize_game_state() {
     N_line_groups.push(new LineGroup('#00933C', [find_line_by_name('4').id, find_line_by_name('5').id, find_line_by_name('6').id, find_line_by_name('8').id, find_line_by_name('10').id, find_line_by_name('12').id, find_line_by_name('5-Nereid').id]));
     N_line_groups.push(new LineGroup('#B933AD', [find_line_by_name('7').id, find_line_by_name('11').id]));
     N_line_groups.push(new LineGroup('#FFF200', [find_line_by_name('AirTrain JFK').id, find_line_by_name('AirTrain JFK-Howard').id, find_line_by_name('AirTrain JFK-Archer').id, find_line_by_name('AirTrain LGA').id, find_line_by_name('AirTrain EWR').id]));
-    N_line_groups.push(new LineGroup('#00ADD0', [find_line_by_name('JFK Express').id, find_line_by_name('T').id, find_line_by_name('V').id]));
+    N_line_groups.push(new LineGroup('#00ADD0', [find_line_by_name('JFK Express').id, find_line_by_name('T').id]));
 
 
     N_line_group_defaults = N_line_groups.map(function (g) { return new LineGroup(g.name, g.lines.slice()); });

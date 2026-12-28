@@ -293,6 +293,22 @@ legacy fixture, restoration of occupied retired routes as custom services, and
 reload of the blank save, with no page errors. Manual desktop playtesting was
 not performed.
 
+### Built-in palette regrouping
+
+M (ID 9) changed from brown to orange, H (ID 37) from orange to blue,
+and V (ID 39) from turquoise to orange. The default rendering groups and
+the sidebar button groups were updated together; the existing service IDs,
+categories, labels and Show Additional Lines visibility are unchanged.
+Standard older saves adopt the current default palette, while explicitly
+saved legacy appearance overrides continue to be honored.
+
+Verification: data validation, all game regressions (including historical
+score baselines and new palette/group, save/reload and trace-bullet tests),
+and the launcher test passed. Headless Chromium also verified actual
+sidebar color and grouping, retained visibility, route selection, save/load
+migration, SVG track strokes and shared orange-track offsets without page
+errors. Online map services were disabled for this smoke test.
+
 ## Verification results
 
 The verification results below refer to the earlier implementation, before

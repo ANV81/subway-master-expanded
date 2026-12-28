@@ -94,6 +94,44 @@ function assertNoInactiveLinks(run) {
     assert(run('N_lines.every(line => line.stations.length === 0)'));
     assert.equal(run("$('#starter').css('display')"), 'none');
     assert.equal(run("$('#trip-trace-toggle').prop('disabled')"), false);
+    // Built-in M, H and V use the new color groups without changing their IDs,
+    // selector visibility or behavior when an older save contains old colors.
+    const assertUpdatedPalette = () => {
+      const expected = [
+        {name:'M', id:9, color:'#FF6319', rgb:'rgb(255, 99, 25)', hidden:false, group:[1,3,5,9,39]},
+        {name:'H', id:37, color:'#0039A6', rgb:'rgb(0, 57, 166)', hidden:true, group:[0,2,4,37,38]},
+        {name:'V', id:39, color:'#FF6319', rgb:'rgb(255, 99, 25)', hidden:true, group:[1,3,5,9,39]}
+      ];
+      for (const {name,id,color,rgb,hidden,group} of expected) {
+        assert.equal(run('N_lines['+id+'].name'), name);
+        assert.equal(run('N_lines['+id+'].color_bg'), color);
+        assert.equal(run('N_line_groups.filter(g=>g.lines.includes('+id+')).length'), 1);
+        assert.equal(run('N_line_groups.find(g=>g.lines.includes('+id+')).name'), color);
+        const button = "$('#option-section-lines [data-line-id="+id+"]')";
+        assert.equal(run(button+'.length'),1);
+        assert.equal(run(button+'[0].style.backgroundColor'),rgb);
+        assert.equal(run(button+".hasClass('subway-hidden')"),hidden);
+        assert.deepEqual(JSON.parse(run('JSON.stringify('+button+".parent().children('[data-line-id]').map(function(){return Number(this.dataset.lineId)}).get())")),group);
+        assert.equal(run('trip_trace_bullet_icon(N_lines['+id+']).createIcon().firstElementChild.style.backgroundColor'),rgb);
+      }
+      assert.deepEqual(JSON.parse(run("JSON.stringify(N_line_groups.find(g=>g.name==='#0039A6').lines)")),[0,42,2,4,37,38,24]);
+      assert.deepEqual(JSON.parse(run("JSON.stringify(N_line_groups.find(g=>g.name==='#FF6319').lines)")),[1,3,5,9,39]);
+      assert.deepEqual(JSON.parse(run("JSON.stringify(N_line_groups.find(g=>g.name==='#996633').lines)")),[7,16]);
+      assert.deepEqual(JSON.parse(run("JSON.stringify(N_line_groups.find(g=>g.name==='#00ADD0').lines)")),[40,27]);
+    };
+    assertUpdatedPalette();
+    const paletteSave = snapshot(run);
+    const legacyPaletteSave = JSON.parse(JSON.stringify(paletteSave));
+    for (const [id, oldColor] of [[9,'#996633'],[37,'#FF6319'],[39,'#00ADD0']]) {
+      legacyPaletteSave.lines[id].color_bg = oldColor;
+      delete legacyPaletteSave.lines[id].appearance_customized;
+    }
+    load(run, legacyPaletteSave);
+    assertUpdatedPalette();
+    assert.deepEqual(snapshot(run), paletteSave, 'Legacy unedited colors should migrate to the new default palette');
+    load(run, paletteSave);
+    assertUpdatedPalette();
+
     // The four retired built-in IDs stay reserved without exposing routes.
     const retiredRoutes = {28: 'BQX', 41: 'MJ', 45: 'AirTrain JFK-Connectors', 46: 'TriboroRX'};
     const blankAfterRetirement = snapshot(run);

@@ -58,7 +58,7 @@ function score(run) {
   run("calculate_total_ridership()");
   return JSON.parse(run(`JSON.stringify({
     riders: N_stations.reduce((sum, station) => sum + (station.active ? station.riders : 0), 0),
-    fare: $('#metrocard-cost').text(),
+    fare: $('#omny-cost').text(),
     grade: $('#system-rating').text(),
     rating: calculate_total_ridership()
   })`));
@@ -90,6 +90,8 @@ function assertNoInactiveLinks(run) {
         ['Westchester (White Plains)', '41.034,-73.7629'],
         ['Connecticut (Stamford)', '41.0534,-73.5387']
       ]);
+    assert.equal(run("$('#omny .game-icon-description').text()"),'Single-ride OMNY fare');
+    assert.equal(run("$('#omny-cost').length"),1);
     const data = json('game-starters/game-start-2027.json');
     assert.equal(data.stations.length,464);
     assert.equal(data.stations.filter(s=>s.active).length,464);

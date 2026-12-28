@@ -81,7 +81,23 @@ saved categories are preserved.
 
 Existing save formats remain supported. Previously saved built-in attributes,
 including explicit appearance edits made in earlier versions, are preserved.
-No scoring constants or travel-speed behavior changed.
+Travel-speed behavior and the all-mode system rating formula are unchanged.
+
+## OMNY fare
+
+The single-ride OMNY fare is a simulated **Subway / Rapid Transit** fare,
+normalized to $3.00 for the bundled 2027 map. It excludes commuter rail,
+light rail, AirTrain and unassigned services. Connectors inherit their parent
+route category. A platform in this model is a station-to-route membership,
+not a physical platform; estimated riders at mixed-mode stations are allocated
+in proportion to the subway share of those memberships.
+
+The fare changes with the square of the subway platforms-per-rider ratio
+relative to the fixed 2027 baseline (772 memberships and approximately
+6.235 million subway riders). With no subway platforms or riders the fare
+is $0.00. Total weekday ridership and system rating continue to cover all
+transit categories. Changing a custom route's category updates the fare
+immediately. This is a game balancing model, not a real-world fare forecast.
 
 ## Trace a trip
 After opening a map or building a connected network, select **Trace trip** at
@@ -225,5 +241,6 @@ not establish that an older exposed key was revoked.
 ## Remediation status
 
 See [IMPLEMENTATION.md](IMPLEMENTATION.md) for tested results and remaining
-owner-only actions. Scoring constants remain unchanged; identical networks now
-produce the same scores every time.
+owner-only actions. All-mode rating constants remain unchanged; identical
+networks produce the same scores every time. The OMNY fare is separately
+calibrated to the 2027 subway baseline.

@@ -163,6 +163,13 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('.subway-shuttle-add').length"),0);
     verifyNetwork(snapshot(run));
     const baseline=score(run);
+    assert.equal(baseline.fare, '$3.00');
+    assert(Math.abs(baseline.riders - 6350385.922468421) < 1e-6);
+    assert(Math.abs(baseline.rating - 89.85405284152644) < 1e-9);
+    assert.equal(baseline.grade, 'B+');
+    assert.equal(run('subway_fare_inputs().platforms'), 772);
+    assert(Math.abs(run('subway_fare_inputs().riders') - 6234695.716228558) < 1e-6);
+    assert.equal(run('calculate_omny_fare()'), 3);
     console.log('2027 starter',baseline);
     load(run,saved);
     assert.deepEqual(score(run),baseline);
@@ -301,9 +308,9 @@ function assertNoInactiveLinks(run) {
     // The legacy example saves remain test-only fixtures for compatibility and
     // ridership regression checks, not choices in the actual game.
     const expected = {
-      1972: { riders: 6286073.249489939, fare: '$2.40', grade: 'B+', rating: 89.75252213698666 },
-      2016: { riders: 6085822.915713152, fare: '$2.35', grade: 'B+', rating: 89.17044659185204 },
-      2025: { riders: 6396987.664335847, fare: '$2.47', grade: 'B+', rating: 89.05554770948808 },
+      1972: { riders: 6286073.249489939, fare: '$3.13', grade: 'B+', rating: 89.75252213698666 },
+      2016: { riders: 6085822.915713152, fare: '$2.98', grade: 'B+', rating: 89.17044659185204 },
+      2025: { riders: 6396987.664335847, fare: '$3.07', grade: 'B+', rating: 89.05554770948808 },
     };
     for (const year of [1972, 2016, 2025]) {
       const data = json('tools/test-fixtures/legacy-starters/game-start-' + year + '.json');
@@ -650,6 +657,75 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('N_active_line'), null);
     run('zero.generate_popup(); zero.del();');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
+
+    // OMNY fare: count only subway/rapid transit memberships. Keep the
+    // current all-route definition of a platform and estimate each shared
+    // station's subway ridership in proportion to its serving route entries.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var fareMain = add_custom_line('Fare Subway','subway-line-long','#1267AA','#FFFFFF','subway');
+      add_custom_line_selector(fareMain.name, fareMain.css, fareMain.color_bg, fareMain.color_text, fareMain);
+      var fareRail = add_custom_line('Fare Commuter','subway-line-long','#334455','#FFFFFF','commuter_rail');
+      var fareLight = add_custom_line('Fare Light Rail','subway-line-long','#55AA33','#FFFFFF','light_rail');
+      var fareUnassigned = add_custom_line('Fare Unknown','subway-line-long','#777777','#FFFFFF','unassigned');
+      make_connector(fareMain,'Branch');
+      var fareBranch = find_line_by_name('Fare Subway-Branch');
+      var fareAirport = find_line_by_name('AirTrain JFK');
+      function test_fare_station(lat, lng, name, borough, lines) {
+          var station = new Station(lat, lng, name, borough+'<br />Test');
+          station.borough = borough;
+          N_stations.push(station);
+          lines.forEach(line => line.insert_station(station.id));
+          return station;
+      }
+      var fareOnly = test_fare_station(40.75,-73.99,'Subway only','Manhattan',[fareMain]);
+      var fareShared = test_fare_station(40.73,-73.99,'Shared modes','Manhattan',[fareMain,fareBranch,fareRail]);
+      redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD); calculate_total_ridership();`);
+    assert.equal(run('get_route_category(fareBranch)'), 'subway');
+    assert(run('fareOnly.riders > 0 && fareShared.riders > 0'));
+    assert.equal(run('subway_fare_inputs().platforms'), 3);
+    assert(Math.abs(run('subway_fare_inputs().riders - (fareOnly.riders + fareShared.riders * 2/3)')) < 1e-6);
+    const initialSubwayFare = run('calculate_omny_fare()');
+    const initialAllMode = score(run);
+    // Distant non-subway-only platforms/riders do not directly affect the
+    // subway fare. They still count for the entire network and grade.
+    run(`var fareOther = test_fare_station(40.7,-73.81,'Non-subway only','Queens',
+       [fareRail,fareLight,fareAirport,fareUnassigned]);
+      redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD); calculate_total_ridership();`);
+    assert(run('fareOther.riders > 0'));
+    assert.equal(run('number_of_active_platforms()'), 8);
+    assert.equal(run('subway_fare_inputs().platforms'), 3);
+    assert(Math.abs(run('calculate_omny_fare()') - initialSubwayFare) < 1e-9);
+    const multiModeScore = score(run);
+    assert(multiModeScore.riders > initialAllMode.riders);
+    assert.notEqual(multiModeScore.rating, initialAllMode.rating);
+    const multiModeSave = snapshot(run);
+    load(run, multiModeSave);
+    assert.deepEqual(score(run), multiModeScore, 'Category-dependent fares survive save/reload');
+
+    // Reclassifying a main route updates both its connector and the actual
+    // dashboard immediately, without requiring a manual ridership calculation.
+    run(`var fareMainReloaded = find_line_by_name('Fare Subway');
+      var fareBranchReloaded = find_line_by_name('Fare Subway-Branch');
+      var fareEditError = apply_line_edit(fareMainReloaded,{
+          label: fareMainReloaded.name, bg: fareMainReloaded.color_bg,
+          fg: fareMainReloaded.color_text, category: 'commuter_rail'
+      });`);
+    assert.equal(run('fareEditError'), null);
+    assert.equal(run('get_route_category(fareBranchReloaded)'), 'commuter_rail');
+    assert.equal(run("$('#omny-cost').text()"), '$0.00');
+    assert.equal(run('subway_fare_inputs().platforms'), 0);
+    assert.equal(run('subway_fare_inputs().riders'), 0);
+    const nonSubwayScore = score(run);
+    assert.deepEqual(nonSubwayScore, {...multiModeScore, fare:'$0.00'});
+    assert.equal(run("set_route_category(fareMainReloaded, 'subway')"), true);
+    assert.equal(run("$('#omny-cost').text()"), multiModeScore.fare);
+    assert.deepEqual(score(run), multiModeScore);
+    run(`delete_station_event.call($('<div id="delete-0">')[0]);
+      delete_station_event.call($('<div id="delete-1">')[0]);`);
+    assert.equal(run('subway_fare_inputs().platforms'), 0);
+    assert.equal(run("$('#omny-cost').text()"), '$0.00');
+    assert(score(run).riders > 0, 'Remaining non-subway station still contributes demand');
+    load(run, {lines: [], stations: [], transfers: []});
 
     // Full line editing: explicit categories, safe stable IDs and inherited metadata.
     run("initialize_game_state(); select_default_line(); refresh_line_controls()");

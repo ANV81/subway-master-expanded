@@ -309,6 +309,44 @@ sidebar color and grouping, retained visibility, route selection, save/load
 migration, SVG track strokes and shared orange-track offsets without page
 errors. Online map services were disabled for this smoke test.
 
+## Subway-only OMNY fare calibration
+
+The fare model now uses active station-to-route memberships with effective
+category `subway` (Subway / Rapid Transit), including connectors whose parent
+is a subway route. Commuter rail, light rail, AirTrain and unassigned services
+are excluded. Station-level demand and the all-mode rating formula are
+unchanged. To estimate subway ridership at a mixed-mode station, allocate
+the station's riders in the ratio of subway memberships to all valid serving
+route memberships. This is a transparent approximation, not route-specific
+passenger simulation. Separate modes may still affect subway demand indirectly
+through the existing shared demand catchments and station ridership model.
+
+The fixed reference from the shipped 2027 map is 772 subway memberships and
+6,234,695.716228558 estimated subway weekday riders. The fare is $3.00 times
+the square of the current subway memberships-per-rider ratio divided by the
+reference ratio. A network without subway memberships or subway ridership
+shows $0.00 without zeroing out all-mode ridership or rating. Editing the route
+category updates its connectors and the fare immediately; save-file schema
+and the 2027 starter content are unchanged.
+
+| Map | Previous fare | Subway-only fare |
+| --- | ---: | ---: |
+| 1972 legacy fixture | $2.40 | $3.13 |
+| 2016 legacy fixture | $2.35 | $2.98 |
+| 2025 legacy fixture | $2.47 | $3.07 |
+| 2027 starter | $2.48 | $3.00 |
+
+All-mode weekday rider totals and numerical ratings for the three legacy
+fixtures and the 2027 starter remain unchanged. The earlier fare observations
+in this document are historical, not expectations for the new calibration.
+
+Verification: `npm test` (including the actual dashboard, shared-station
+allocation, isolated non-subway service, category edits, connector inheritance,
+no-subway and round-trip assertions), `npm run validate`, and
+`python3 tools/test-launcher.py` all passed. The game test runs the actual
+browser script sequence in jsdom; a separate live desktop browser playtest
+was not performed.
+
 ## Verification results
 
 The verification results below refer to the earlier implementation, before

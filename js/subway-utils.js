@@ -194,6 +194,27 @@ function add_custom_line_selector(custom_line_name, custom_line_css_class, custo
     update_line_button_appearance(button, line);
 }
 
+// A loaded network may already use several of the four built-in shuttles.
+// Rebuild the selector from the loaded routes so existing services are
+// selectable immediately and the next unused shuttle still shows "+".
+function sync_shuttle_buttons() {
+    var highest = 1;
+    for (var n = 2; n <= 4; n++) {
+        if (find_line_by_name('S-' + n).stations.length) highest = n;
+    }
+    var group = $('#S-1').parent();
+    group.children('.subway-shuttle').not('#S-1').remove();
+    for (var i = 2; i <= Math.min(highest + 1, 4); i++) {
+        var button = $(newShuttleTemplate(i));
+        if (i <= highest) {
+            button.removeClass('subway-shuttle-add');
+            button.children('.content').text(bullet_text(find_line_by_name('S-' + i).html));
+        }
+        group.append(button);
+    }
+    number_of_shuttles = highest;
+}
+
 function newShuttleTemplate(num) {
     return '<div class="subway-line subway-clickable subway-gray subway-shuttle subway-shuttle-add" id="S-'+num.toString()+'" data-line-id="'+find_line_by_name('S-'+num).id+'"><div class="height_fix"></div><div class="content">+</div></div>'
 }

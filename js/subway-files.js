@@ -185,6 +185,7 @@ function load_game_json(data) {
         N_transfers.push(transfer);
     });
 
+    sync_shuttle_buttons();
     select_default_line();
     redraw_all_lines();
     refresh_line_controls();

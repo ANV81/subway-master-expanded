@@ -38,7 +38,7 @@ async function makeGame(fail = false) {
   // Wait until document-ready startup has executed, but leave asset fetches pending.
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.equal(run('startup_ready'), false);
-  run("$('#game-start-scratch').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
+  run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
   assert.equal(run('N_game_started'), false, 'Starter must not begin before data resolves');
   assert.equal(run('game_loading'), false);
   release();
@@ -74,6 +74,85 @@ function assertNoInactiveLinks(run) {
   assert.match(failed.run("$('#startup-status').text()"), /Could not load/);
   failed.dom.window.close();
 
+  // Exercise the actual 2027 startup button and asynchronous load path,
+  // using the exact bundled file without an HTTP server in jsdom.
+  const starter = await makeGame();
+  try {
+    const run = starter.run;
+    const data = json('game-starters/game-start-2027.json');
+    assert.equal(data.stations.length,464);
+    assert.equal(data.stations.filter(s=>s.active).length,464);
+    assert.equal(data.lines.filter(l=>l.stations.length>0).length,30);
+    assert.equal(data.transfers.length,14);
+    assert.equal(run("$('#game-start-2027').text()"),'2027 Map');
+    assert.equal(run("$('[data-starter-file]').length"),1);
+    assert.equal(run("$('#game-start-2027').attr('data-starter-file')"),'game-starters/game-start-2027.json');
+    assert.equal(run("$('#game-start-2027').prop('disabled')"),false);
+    starter.dom.window.starter2027JSON = JSON.stringify(data);
+    run(`var starterRequests = [], starterDeferred;
+      $.getJSON = function(path) {
+        starterRequests.push(path);
+        starterDeferred = $.Deferred();
+        return starterDeferred.promise();
+      };
+      $('#game-start-2027').trigger('click');`);
+    assert.equal(run('game_loading'),true);
+    assert.equal(run('N_game_started'),false);
+    assert(run("$('#game-start-scratch').prop('disabled') && $('#game-start-2027').prop('disabled')"));
+    run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click')");
+    assert.equal(run('starterRequests.length'),1);
+    assert.equal(run('starterRequests[0]'),'game-starters/game-start-2027.json');
+    run('starterDeferred.resolve(JSON.parse(starter2027JSON))');
+    assert.equal(run('game_loading'),false);
+    assert.equal(run('N_game_started'),true);
+    assert.equal(run("$('#starter').css('display')"),'none');
+    assert.equal(run("$('#trip-trace-toggle').prop('disabled')"),false);
+    assert.equal(run("$('#game-start-2027').prop('disabled')"),false);
+
+    const verifyNetwork = saved => {
+      // Drawing maps and riders are derived on load; the authored data must
+      // survive without changes to stations, route identity/order or transfers.
+      assert.deepEqual(saved.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg})),
+        data.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg})));
+      const stationFields = ({id,name,lat,lng,info,active,lines})=>({id,name,lat,lng,info,active,lines});
+      assert.deepEqual(saved.stations.map(stationFields),data.stations.map(stationFields));
+      assert.deepEqual(saved.transfers,data.transfers);
+    };
+    const saved = snapshot(run);
+    verifyNetwork(saved);
+    assertNoInactiveLinks(run);
+    assert.equal(run('N_stations.length'),464);
+    assert.equal(run('N_transfers.length'),14);
+    assert.equal(run("find_line_by_name('SIRR').category"),'light_rail');
+    assert(run(`N_lines.filter(line=>line.stations.length>=2).every(line=>{
+      const route = trip_trace_service_route(line,false);
+      return route && route.length===line.stations.length-1 && route.every((edge,i)=>
+        edge.line===line && edge.from===line.stations[i] && edge.to===line.stations[i+1]);
+    })`), 'Every 2027 service follows its authored station sequence');
+    for(const id of ['S-1','S-2','S-3']){
+      assert.equal(run("$('#"+id+" .content').text()"),'S');
+      assert.equal(run("$('#"+id+"').hasClass('subway-shuttle-add')"),false);
+    }
+    assert.equal(run("$('#S-4 .content').text()"),'+');
+    assert(run("$('#S-4').hasClass('subway-shuttle-add')"));
+    assert.equal(run('number_of_shuttles'),3);
+    run("$('#S-3').trigger('click')");
+    assert.equal(run('N_active_line.name'),'S-3');
+    const baseline=score(run);
+    console.log('2027 starter',baseline);
+    load(run,saved);
+    assert.deepEqual(score(run),baseline);
+    assert.deepEqual(snapshot(run),saved);
+    assert.equal(run("$('#S-4 .content').text()"),'+');
+    load(run,{lines:[],stations:[],transfers:[]});
+    assert.equal(run("$('#S-2 .content').text()"),'+');
+    assert.equal(run("$('#S-3, #S-4').length"),0);
+    assert.equal(run('number_of_shuttles'),1);
+    assert.deepEqual(starter.errors,[]);
+  } finally {
+    starter.dom.window.close();
+  }
+
   const { dom, run, errors } = await makeGame();
   try {
     assert.equal(run('startup_ready'), true);
@@ -82,7 +161,7 @@ function assertNoInactiveLinks(run) {
     dom.window.testBinary = Uint8Array.from(binary).buffer;
     run('demand = demand_from_binary(testBinary)');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
-    // Startup offers only a blank network until a new bundled map is supplied.
+    // Both starting choices are offered; the scratch choice stays empty.
     assert.equal(run("$('#game-start-scratch').length"), 1);
     assert.equal(run("$('#game-start-1972, #game-start-2016, #game-start-2025, #game-start-1963').length"), 0);
     assert.equal(run("$('#game-start-scratch').attr('aria-disabled')"), 'false');

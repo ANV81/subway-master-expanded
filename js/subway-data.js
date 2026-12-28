@@ -111,6 +111,46 @@ function calculate_ridership(station_id, instruction) {
     
 }
 
+// The game models a platform as one active station-to-route membership,
+// not a physical platform. Only Subway / Rapid Transit counts for OMNY.
+// At shared stations, estimate the subway share using the proportion of
+// served routes in that category; all-mode ridership remains unchanged.
+function subway_fare_inputs() {
+    var platforms = 0, riders = 0;
+    for (var i = 0; i < N_stations.length; i++) {
+        var station = N_stations[i];
+        if (!station || !station.active) continue;
+        var total = 0, subway = 0;
+        for (var j = 0; j < station.lines.length; j++) {
+            var line = N_lines[station.lines[j]];
+            if (!line || line.name === 'N/A') continue;
+            total++;
+            if (get_route_category(line) === 'subway') subway++;
+        }
+        platforms += subway;
+        if (subway > 0 && Number.isFinite(station.riders) && station.riders > 0) {
+            riders += station.riders * (subway / total);
+        }
+    }
+    return { platforms: platforms, riders: riders };
+}
+
+// Fixed reference measurements from the unmodified bundled 2027 map
+// using the same station-level ridership model and category allocation.
+var OMNY_FARE_BASELINE = Object.freeze({
+    fare: 3.00,
+    platforms: 772,
+    riders: 6234695.716228558
+});
+
+function calculate_omny_fare() {
+    var subway = subway_fare_inputs();
+    if (subway.platforms === 0 || subway.riders <= 0 || !Number.isFinite(subway.riders)) return 0;
+    var baseline_ratio = OMNY_FARE_BASELINE.platforms / OMNY_FARE_BASELINE.riders;
+    var ratio = subway.platforms / subway.riders;
+    return OMNY_FARE_BASELINE.fare * Math.pow(ratio / baseline_ratio, 2);
+}
+
 function calculate_total_ridership() {
     var r = 0;
     for (var i = 0; i < N_stations.length; i++) {
@@ -134,9 +174,8 @@ function calculate_total_ridership() {
         $('#system-rating').text("F");
         return 0;
     }
-    var alpha = 6651.72; // This is derived from $2.75 = (platforms/riders)^2 / alpha
-    var fare_cost = Math.pow(platforms/riders_millions, 2) / alpha;
-    $('#omny-cost').text("$"+Number(fare_cost).toFixed(2).toString());
+    // Fare is mode-specific; the ridership and rating below still use all modes.
+    $('#omny-cost').text("$" + calculate_omny_fare().toFixed(2));
     
     var beta = 5.0;
     var gamma = 5.0;

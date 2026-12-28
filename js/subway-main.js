@@ -195,7 +195,10 @@ function initialize_game_state() {
 
     N_line_group_defaults = N_line_groups.map(function (g) { return new LineGroup(g.name, g.lines.slice()); });
     N_custom_line_colors = {};
-    sync_shuttle_buttons();
+    // Always start the shuttle selector with one S and the original +.
+    // Existing shuttle routes remain loaded; clicking + reveals them in order.
+    $('#S-1').siblings('.subway-shuttle').remove();
+    $('#S-1').after(newShuttleTemplate(2));
     sync_line_button_appearances();
 
     // Initialize demand matrix

@@ -129,25 +129,36 @@ function assertNoInactiveLinks(run) {
       return route && route.length===line.stations.length-1 && route.every((edge,i)=>
         edge.line===line && edge.from===line.stations[i] && edge.to===line.stations[i+1]);
     })`), 'Every 2027 service follows its authored station sequence');
-    for(const id of ['S-1','S-2','S-3']){
+    // Preserve the original progressive shuttle selector even when the save
+    // already contains several active shuttle services.
+    const assertInitialShuttles = () => {
+      assert.equal(run("$('#S-1 .content').text()"),'S');
+      assert.equal(run("$('#S-2 .content').text()"),'+');
+      assert(run("$('#S-2').hasClass('subway-shuttle-add')"));
+      assert.equal(run("$('#S-3, #S-4').length"),0);
+      assert.equal(run('number_of_shuttles'),1);
+    };
+    assertInitialShuttles();
+    for(const id of ['S-2','S-3','S-4']){
+      assert.equal(run("$('#"+id+" .content').text()"),'+');
+      run("$('#"+id+"').trigger('click')");
+      assert.equal(run('N_active_line.name'),id);
       assert.equal(run("$('#"+id+" .content').text()"),'S');
       assert.equal(run("$('#"+id+"').hasClass('subway-shuttle-add')"),false);
     }
-    assert.equal(run("$('#S-4 .content').text()"),'+');
-    assert(run("$('#S-4').hasClass('subway-shuttle-add')"));
-    assert.equal(run('number_of_shuttles'),3);
-    run("$('#S-3').trigger('click')");
-    assert.equal(run('N_active_line.name'),'S-3');
+    assert.equal(run('number_of_shuttles'),4);
+    assert.equal(run("$('.subway-shuttle-add').length"),0);
+    verifyNetwork(snapshot(run));
     const baseline=score(run);
     console.log('2027 starter',baseline);
     load(run,saved);
     assert.deepEqual(score(run),baseline);
     assert.deepEqual(snapshot(run),saved);
-    assert.equal(run("$('#S-4 .content').text()"),'+');
+    assertInitialShuttles();
+    run("$('#S-2').trigger('click')");
+    assert.equal(run("$('#S-3 .content').text()"),'+');
     load(run,{lines:[],stations:[],transfers:[]});
-    assert.equal(run("$('#S-2 .content').text()"),'+');
-    assert.equal(run("$('#S-3, #S-4').length"),0);
-    assert.equal(run('number_of_shuttles'),1);
+    assertInitialShuttles();
     assert.deepEqual(starter.errors,[]);
   } finally {
     starter.dom.window.close();

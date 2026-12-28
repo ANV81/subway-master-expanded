@@ -113,7 +113,7 @@
 
             <div class="game-start-section">
                 <div class="game-start-interior">
-                    <div class="game-start-choice-large" id="game-start-scratch" aria-disabled="true">Start from scratch</div>
+                    <button type="button" class="game-start-choice-large" id="game-start-scratch" aria-disabled="true" disabled>Start from scratch</button>
                     <div id="game-start-city-picker">
                         <label for="metro-preset">Or start in a regional hub:</label>
                         <select id="metro-preset" disabled>
@@ -126,6 +126,12 @@
                             <option value="39.9526,-75.1652">Philadelphia</option>
                         </select>
                     </div>
+                </div>
+            </div>
+
+            <div class="game-start-section">
+                <div class="game-start-interior">
+                    <button type="button" class="game-start-choice-large" id="game-start-2027" data-starter-file="game-starters/game-start-2027.json" aria-disabled="true" disabled>2027 Map</button>
                 </div>
             </div>
 

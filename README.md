@@ -5,7 +5,7 @@ Build and extend a transit network across the New York metropolitan region, incl
 parts of NY, NJ, CT and PA. The 1,625 × 1,700 demand grid retains the original NYC
 cell spacing and calibration while adding outlying population, county employment
 modifiers, local neighborhoods, Newark Airport, additional lines, user-created
-connectors. New games currently begin with a blank transit network.
+connectors. New games can begin with a blank network or the bundled 2027 map.
 
 ## Start playing
 
@@ -26,9 +26,10 @@ are optional network services; offline, the game uses local neighborhood and
 landmark labels and the basemap may be blank. No Google API key is required.
 
 Select **Start from scratch** to build an empty transit network in NYC, or choose
-a regional hub to start building there. Use **Load** to open an existing JSON
-save. The former 1972, 2016 and 2025 example maps are retired from the startup
-menu; a new bundled map can be added after the base game changes are complete.
+a regional hub to start building there. Select **2027 Map** to begin with the
+provided network of 464 active stations, 30 populated routes and 14 transfers.
+Use **Load** to open an existing JSON save. The former 1972, 2016 and 2025 example
+maps remain retired from the startup menu.
 
 Use **Show Additional Lines** to access created lines and connectors. Use **Save**
 to keep a JSON copy before deleting a line or changing maps. Existing saved
@@ -207,7 +208,7 @@ not establish that an older exposed key was revoked.
   third-party libraries and their notices.
 - `json/demand.json`, `json/demand.u32.gz`, `geojson/neighborhoods.geojson`,
   `geojson/landmarks.geojson`: game data.
-- `game-starters/` (when present): bundled starting maps.
+- `game-starters/game-start-2027.json`: bundled 2027 starting map.
 - `tools/test-fixtures/legacy-starters/`: retired examples, kept exclusively
   as regression-test data.
 - `json/demand_nyc_original.json`, `geojson/neighborhoods_nyc.geojson`:

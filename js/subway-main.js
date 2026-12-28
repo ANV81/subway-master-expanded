@@ -13,7 +13,7 @@ function set_startup_status(message) {
 function set_game_controls_enabled(enabled) {
     $('#game-start-scratch, [data-starter-file], #game-load')
         .attr('aria-disabled', String(!enabled));
-    $('#metro-preset, #fileElem').prop('disabled', !enabled);
+    $('#game-start-scratch, [data-starter-file], #metro-preset, #fileElem').prop('disabled', !enabled);
     $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
     if (!enabled && trip_trace_is_open()) trip_trace_close();
 }
@@ -195,6 +195,10 @@ function initialize_game_state() {
 
     N_line_group_defaults = N_line_groups.map(function (g) { return new LineGroup(g.name, g.lines.slice()); });
     N_custom_line_colors = {};
+    // Always start the shuttle selector with one S and the original +.
+    // Existing shuttle routes remain loaded; clicking + reveals them in order.
+    $('#S-1').siblings('.subway-shuttle').remove();
+    $('#S-1').after(newShuttleTemplate(2));
     sync_line_button_appearances();
 
     // Initialize demand matrix
@@ -373,7 +377,7 @@ $(function() {
         $("#starter").hide();
     });
 
-    // A future bundled map can supply its JSON path with data-starter-file.
+    // Bundled starting maps supply their JSON path with data-starter-file.
     $("[data-starter-file]").click(function() {
         if (!can_start_game()) return;
         handle_server_file($(this).attr("data-starter-file"));

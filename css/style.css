@@ -626,11 +626,11 @@ div.game-start-greyed {
 /* The local startup screen no longer reserves space for a remote video. */
 #starter { height: auto; max-height: 94%; overflow: auto; box-sizing: border-box; padding: 20px; }
 #game-header { height: auto; padding: 10px 0; margin-bottom: 10px; }
-#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: 1fr; gap: 12px; }
+#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 #startup-status { grid-column: 1 / -1; }
 .game-start-section { width: auto; height: auto; float: none; overflow: visible; }
-.game-start-interior { margin: 0; box-sizing: border-box; }
-.game-start-choice-large { height: auto; width: auto; line-height: normal; }
+.game-start-interior { margin: 0; box-sizing: border-box; height: 100%; }
+.game-start-choice-large { display: block; height: auto; width: 100%; box-sizing: border-box; line-height: normal; background: transparent; color: inherit; font: inherit; }
 .game-start-choice-small { margin: 10px; padding: 12px; }
 #game-start-city-picker { width: auto; }
 @media (max-width: 700px) {

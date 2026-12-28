@@ -79,6 +79,17 @@ function assertNoInactiveLinks(run) {
   const starter = await makeGame();
   try {
     const run = starter.run;
+    // Verify the regional hub labels and coordinates without changing the
+    // starter-map path or invoking a different regional start.
+    assert.deepEqual(Array.from(starter.dom.window.document.querySelectorAll('#metro-preset option'),
+      option => [option.textContent, option.value]), [
+        ['Choose a location', ''],
+        ['New York City', '40.713,-74.006'],
+        ['New Jersey (Newark)', '40.7357,-74.1724'],
+        ['Long Island (Hempstead)', '40.7062,-73.6187'],
+        ['Westchester (White Plains)', '41.034,-73.7629'],
+        ['Connecticut (Stamford)', '41.0534,-73.5387']
+      ]);
     const data = json('game-starters/game-start-2027.json');
     assert.equal(data.stations.length,464);
     assert.equal(data.stations.filter(s=>s.active).length,464);

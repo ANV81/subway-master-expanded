@@ -33,7 +33,7 @@ function close_custom_line_color_pickers() {
     $('.custom-line-picker-toggle').attr('aria-expanded', 'false');
 }
 
-var CUSTOM_COLOR_SLOT_COUNTS = Object.freeze({ background: 6, text: 3 });
+var CUSTOM_COLOR_SLOT_COUNTS = Object.freeze({ background: 8, text: 4 });
 
 function read_custom_color_slots(key, count) {
     var saved = [];

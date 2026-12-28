@@ -130,13 +130,13 @@ function calculate_total_ridership() {
     var platforms = number_of_active_platforms();
     if (platforms === 0 || riders_millions <= 0 || !Number.isFinite(riders_millions)) {
         $('#system-ridership').text("0.00 million");
-        $('#metrocard-cost').text("$0.00");
+        $('#omny-cost').text("$0.00");
         $('#system-rating').text("F");
         return 0;
     }
     var alpha = 6651.72; // This is derived from $2.75 = (platforms/riders)^2 / alpha
-    var mc_cost = Math.pow(platforms/riders_millions, 2) / alpha;
-    $('#metrocard-cost').text("$"+Number(mc_cost).toFixed(2).toString());
+    var fare_cost = Math.pow(platforms/riders_millions, 2) / alpha;
+    $('#omny-cost').text("$"+Number(fare_cost).toFixed(2).toString());
     
     var beta = 5.0;
     var gamma = 5.0;

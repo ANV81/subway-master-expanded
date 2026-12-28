@@ -56,6 +56,53 @@ $('#add-lines').click(function(e) {
     refresh_line_controls();
 });
 
+// Normalize only creation-form input; existing saved colors keep their format.
+function normalize_custom_line_color(value) {
+    var hex = String(value).trim();
+    if (/^[0-9a-f]{6}$/i.test(hex)) hex = '#' + hex;
+    return is_css_color(hex) ? hex.toUpperCase() : null;
+}
+
+function update_custom_line_color(input, palette, property) {
+    var color = normalize_custom_line_color(input.val());
+    palette.find('button').each(function () {
+        $(this).attr('aria-pressed', String($(this).attr('data-color') === color));
+    });
+    if (color) {
+        $('#custom-line-marker').css(property, color);
+        input.removeClass('issue');
+    }
+}
+
+function initialize_custom_line_colors() {
+    var choices = [
+        { input: '#custom-line-css-bg', palette: '#custom-line-bg-presets',
+            property: 'background-color',
+            colors: N_line_group_defaults.map(function (group) { return { color: group.name }; }) },
+        { input: '#custom-line-css-text', palette: '#custom-line-text-presets',
+            property: 'color',
+            colors: [{ color: '#000000', label: 'Black' }, { color: '#FFFFFF', label: 'White' }] }
+    ];
+    choices.forEach(function (choice) {
+        var input = $(choice.input);
+        var palette = $(choice.palette).empty();
+        choice.colors.forEach(function (preset) {
+            var color = preset.color.toUpperCase();
+            var name = preset.label ? preset.label + ' (' + color + ')' : color;
+            var button = $('<button type="button">').attr({
+                'data-color': color, 'aria-label': name, 'title': name, 'aria-pressed': 'false'
+            }).css('background-color', color);
+            if (preset.label) button.text(preset.label).css('color', color === '#000000' ? '#FFFFFF' : '#000000');
+            button.on('click', function () { input.val(color).trigger('input'); });
+            palette.append(button);
+        });
+        input.on('input change keyup', function () {
+            update_custom_line_color(input, palette, choice.property);
+        });
+        update_custom_line_color(input, palette, choice.property);
+    });
+}
+
 var N_custom_line_shown = false;
 $('#custom-line').click(function(e) {
     if (N_custom_line_shown) {
@@ -241,6 +288,7 @@ $(function() {
 
     initialize_trip_trace();
     initialize_edit_line_controls();
+    initialize_custom_line_colors();
     initialize_startup_assets();
     calculate_total_ridership();
 
@@ -280,7 +328,7 @@ $(function() {
         e.preventDefault(); // prevent navigation to "#"
     });
 
-    $('#custom-line-name').keyup(function() {
+    $('#custom-line-name').on('input keyup', function() {
         var custom_line_name = $(this).val().substring(0, 20);
 
         if (custom_line_name.length > 2) {
@@ -294,24 +342,10 @@ $(function() {
         $('#custom-line-marker-content').text(custom_line_name);
 
     });
-    $('#custom-line-css-bg').keyup(function() {
-        var custom_line_css_bg = $(this).val();
-        if (is_css_color(custom_line_css_bg)) {
-            $('#custom-line-marker').css('background-color', custom_line_css_bg);
-            $(this).removeClass('issue');
-        }
-    });
-    $('#custom-line-css-text').keyup(function() {
-        var custom_line_css_text = $(this).val();
-        if (is_css_color(custom_line_css_text)) {
-            $('#custom-line-marker').css('color', custom_line_css_text);
-            $(this).removeClass('issue');
-        }
-    });
     $("#custom-line-add").click(function() {
         var custom_line_name = $("#custom-line-name").val().substring(0, 20);
-        var custom_line_css_bg = $("#custom-line-css-bg").val();
-        var custom_line_css_text = $("#custom-line-css-text").val();
+        var custom_line_css_bg = normalize_custom_line_color($("#custom-line-css-bg").val());
+        var custom_line_css_text = normalize_custom_line_color($("#custom-line-css-text").val());
         var issue = false;
         if (custom_line_name.length == 0) {
             $('#custom-line-name').addClass('issue');
@@ -325,12 +359,12 @@ $(function() {
         }
         if (!is_css_color(custom_line_css_bg)) {
             $('#custom-line-css-bg').addClass('issue');
-            $('#custom-line-error').text('Use a valid hex color code.');
+            $('#custom-line-error').text('Enter a valid six-digit hex color (e.g. #0039A6).');
             issue = true;
         }
         if (!is_css_color(custom_line_css_text)) {
             $('#custom-line-css-text').addClass('issue');
-            $('#custom-line-error').text('Use a valid hex color code.');
+            $('#custom-line-error').text('Enter a valid six-digit hex color (e.g. #0039A6).');
             issue = true;
         }
         if (custom_line_name.trim() && is_css_color(custom_line_css_bg)) {
@@ -346,6 +380,9 @@ $(function() {
             custom_line_css_class = 'subway-line-long';
         }
         if (!issue) {
+            // Canonical values also keep color-group matching consistent.
+            $('#custom-line-css-bg').val(custom_line_css_bg).trigger('input');
+            $('#custom-line-css-text').val(custom_line_css_text).trigger('input');
             var newLine = add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, $("#custom-line-category").val());
             add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, newLine);
             refresh_line_controls();

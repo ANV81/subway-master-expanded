@@ -679,14 +679,44 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none');
     run("$('#custom-line').trigger('click')");
 
+    // Creation presets are the original palette, not saved recolors or custom groups.
+    assert.equal(run("$('#custom-line-bg-presets button').length"), 12);
+    assert.equal(run("$('#custom-line-bg-presets button').map(function(){return this.dataset.color}).get().join(',')"), run("N_line_group_defaults.map(g=>g.name).join(',')"));
+    assert.equal(run("$('#custom-line-text-presets button').map(function(){return this.dataset.color}).get().join(',')"), '#000000,#FFFFFF');
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').attr('data-color')"), '#808183');
+    assert.equal(run("$('#custom-line-text-presets button[aria-pressed=true]').attr('data-color')"), '#FFFFFF');
+    run("$('#custom-line-bg-presets button[data-color=\"#FCCC0A\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#000000\"]').trigger('click')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#FCCC0A');
+    assert.equal(run("$('#custom-line-css-text').val()"), '#000000');
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(252, 204, 10)');
+    assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(0, 0, 0)');
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').attr('data-color')"), '#FCCC0A');
+    run("$('#custom-line-css-bg').val('00933c').trigger('input'); $('#custom-line-css-text').val('#ffffff').trigger('input')");
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').attr('data-color')"), '#00933C');
+    assert.equal(run("$('#custom-line-text-presets button[aria-pressed=true]').attr('data-color')"), '#FFFFFF');
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(0, 147, 60)');
+    assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(255, 255, 255)');
+    const beforeInvalidColor = snapshot(run);
+    run("$('#custom-line-name').val('Custom Airport').trigger('input'); $('#custom-line-css-bg').val('nope').trigger('input'); $('#custom-line-add').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').length"), 0);
+    assert.match(run("$('#custom-line-error').text()"), /six-digit hex color/);
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(0, 147, 60)', 'Invalid typing retains the last valid preview');
+    assert.deepEqual(snapshot(run), beforeInvalidColor, 'Invalid colors do not create a line or consume an ID');
+
     // New lines default to Unassigned even with recognizable names or symbols.
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
     run("add_custom_line('PATH','subway-line-long','#123456','#FFFFFF'); add_custom_line_selector('PATH','subway-line-long','#123456','#FFFFFF')");
     assert.equal(run("find_line_by_name('PATH').category"), 'unassigned');
     run("add_custom_line('New Haven Line','subway-line-long','#123456','#FFFFFF'); add_custom_line_selector('New Haven Line','subway-line-long','#123456','#FFFFFF')");
     assert.equal(run("find_line_by_name('New Haven Line').category"), 'unassigned');
-    run("$('#custom-line-name').val('Custom Airport').trigger('keyup'); $('#custom-line-css-bg').val('#123456'); $('#custom-line-css-text').val('#FFFFFF'); $('#custom-line-category').val('airtrain'); $('#custom-line-add').trigger('click')");
+    run("$('#custom-line-name').val('Custom Airport').trigger('input'); $('#custom-line-css-bg').val('123456').trigger('input'); $('#custom-line-css-text').val('#fedcba').trigger('input'); $('#custom-line-category').val('airtrain')");
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true], #custom-line-text-presets button[aria-pressed=true]').length"), 0);
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(18, 52, 86)');
+    assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(254, 220, 186)');
+    run("$('#custom-line-add').trigger('click')");
     assert.equal(run("find_line_by_name('Custom Airport').category"), 'airtrain');
+    assert.equal(run("find_line_by_name('Custom Airport').color_bg"), '#123456');
+    assert.equal(run("find_line_by_name('Custom Airport').color_text"), '#FEDCBA');
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
     assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
     run("var editParentId = find_line_by_name('Custom Airport').id, editConnectorId = find_line_by_name('Custom Airport-Terminal').id");
@@ -753,8 +783,11 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("add_custom_line('S','subway-line','#808183','#000000')"), null, 'Built-in shuttle bullets are reserved');
     assert.deepEqual(snapshot(run), bulletStart, 'Direct creation collision must not consume a line or alter data');
 
-    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('Green Route').trigger('keyup'); $('#custom-line-css-bg').val('#00933C'); $('#custom-line-css-text').val('#FFFFFF'); $('#custom-line-add').trigger('click')");
+    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('Green Route').trigger('input'); $('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#FFFFFF\"]').trigger('click'); $('#custom-line-add').trigger('click')");
     run("var greenAA = find_line_by_name('Green Route');");
+    assert.equal(run("greenAA.color_bg"), '#00933C');
+    assert.equal(run("greenAA.color_text"), '#FFFFFF');
+    assert(run("N_line_groups.find(g=>g.name === '#00933C').lines.includes(greenAA.id)"), 'Preset color shares the original track group');
     assert.equal(run("make_connector(greenAA,'Branch')"), null);
     run("$('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(greenAA.id)).trigger('change'); $('#edit-line-bullet').val('AA').trigger('input'); $('#edit-line-save').trigger('click')");
     assert.equal(run("greenAA.html"), 'AA');

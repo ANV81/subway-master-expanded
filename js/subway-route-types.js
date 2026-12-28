@@ -42,8 +42,10 @@ function sync_route_categories() {
 
 function set_route_category(line, category) {
     if (!editable_line(line) || route_category_parent(line) || !valid_route_category(category)) return false;
+    var categoryChanged = get_route_category(line) !== category;
     line.category = category;
     sync_route_categories();
+    if (categoryChanged) calculate_total_ridership();
     return true;
 }
 
@@ -156,6 +158,7 @@ function apply_line_edit(line, values) {
     }
 
     var colorChanged = bg !== line.color_bg.toUpperCase();
+    var categoryChanged = get_route_category(line) !== category;
     if (label !== bullet_text(line.html)) {
         line.css = line_bullet_class(line, label);
         line.html = encode_line_text(label);
@@ -172,6 +175,7 @@ function apply_line_edit(line, values) {
     refresh_line_controls();
     regenerate_popups();
     generate_route_diagram(N_active_line);
+    if (categoryChanged) calculate_total_ridership();
     return null;
 }
 

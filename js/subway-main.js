@@ -344,10 +344,17 @@ $(function() {
         $('#custom-line-marker-content').text(custom_line_name);
 
     });
+    $('#custom-line-category').on('change', function() {
+        if (selectable_route_category($(this).val())) {
+            $(this).removeAttr('aria-invalid');
+            if ($('#custom-line-error').text() === 'Choose a transit category.') $('#custom-line-error').text('');
+        }
+    });
     $("#custom-line-add").click(function() {
         var custom_line_name = $("#custom-line-name").val().substring(0, 20);
         var custom_line_css_bg = normalize_custom_line_color($("#custom-line-css-bg").val());
         var custom_line_css_text = normalize_custom_line_color($("#custom-line-css-text").val());
+        var category = $("#custom-line-category").val();
         var issue = false;
         if (custom_line_name.length == 0) {
             $('#custom-line-name').addClass('issue');
@@ -377,6 +384,13 @@ $(function() {
                 issue = true;
             }
         }
+        // Keep the old error priority for invalid names, colors and bullets.
+        // A missing category cannot silently become a new unassigned route.
+        if (!selectable_route_category(category)) {
+            $('#custom-line-category').attr('aria-invalid', 'true');
+            if (!issue) $('#custom-line-error').text('Choose a transit category.');
+            issue = true;
+        }
         var custom_line_css_class = 'subway-line';
         if ($("#custom-line-marker").hasClass('subway-line-long')) {
             custom_line_css_class = 'subway-line-long';
@@ -385,7 +399,7 @@ $(function() {
             // Canonical values also keep color-group matching consistent.
             $('#custom-line-css-bg').val(custom_line_css_bg).trigger('input');
             $('#custom-line-css-text').val(custom_line_css_text).trigger('input');
-            var newLine = add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, $("#custom-line-category").val());
+            var newLine = add_custom_line(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, category);
             add_custom_line_selector(custom_line_name, custom_line_css_class, custom_line_css_bg, custom_line_css_text, newLine);
             refresh_line_controls();
 
@@ -393,7 +407,7 @@ $(function() {
             $('#custom-line-css-bg').removeClass('issue');
             $('#custom-line-css-text').removeClass('issue');
             $('#custom-line-error').text('');
-            $('#custom-line-category').val('unassigned');
+            $('#custom-line-category').val('').removeAttr('aria-invalid');
             
             close_custom_line_color_pickers();
             $("#custom-line-options").hide();

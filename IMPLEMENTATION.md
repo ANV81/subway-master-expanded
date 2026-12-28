@@ -192,8 +192,9 @@ PR #14 introduced persistent route metadata. Route categories remain
 `subway`, `commuter_rail`, `light_rail`, `airtrain` and `unassigned`.
 The follow-up removes name/symbol inference and the main-screen category
 editor in favor of an **Edit Line** management panel. Built-in categories
-are explicitly defined. Untyped legacy and newly created custom lines
-default to Unassigned; previously saved assignments remain intact.
+are explicitly defined. Historically, untyped legacy and newly created
+custom lines defaulted to Unassigned; previously saved assignments remained
+intact. See the later required-category update for current behavior.
 
 The Edit Line panel is restricted to user-created main lines. It edits display
 labels, background and text colors, and categories. The original line name
@@ -346,6 +347,38 @@ no-subway and round-trip assertions), `npm run validate`, and
 `python3 tools/test-launcher.py` all passed. The game test runs the actual
 browser script sequence in jsdom; a separate live desktop browser playtest
 was not performed.
+
+## Required route categories and legacy saves
+
+The Add Custom Line and Edit Line forms expose only Subway / Rapid Transit,
+Commuter Rail, Light Rail and AirTrain. New lines begin with a disabled blank
+category prompt and cannot be created without an explicit valid choice. The
+category setter and edit validation also reject requests to assign the old
+`unassigned` value, without otherwise changing the route.
+
+The stored `unassigned` sentinel remains valid for compatibility only.
+An old custom line with a missing, invalid or explicitly unassigned category
+loads without inference or mandatory conversion. Such routes are displayed as
+Needs category and remain operational, with their save data, station service
+and parent/connector relationships preserved. The player can use Edit Line
+on the main route to choose a real category; connectors immediately inherit
+it, and the assignment is persisted on the next save. All old unresolved
+routes can be left untouched until the player is ready to edit them.
+
+The all-mode ridership and rating formulas are unchanged. A legacy
+unclassified route remains excluded from the subway-only OMNY fare until
+categorized as Subway / Rapid Transit. The existing 2027 starter calibration
+and data format are unchanged. README.md includes player-facing instructions
+for older saves.
+
+Verification: `npm test`, `npm run validate` and
+`python3 tools/test-launcher.py` passed. Tests include the four selectable
+categories in both forms, rejection of blank and invalid creation or edit
+requests, missing/invalid/explicit-unassigned legacy data, selective
+classification through the actual edit controls, inherited connector
+categories, and save/reload. All four map score baselines are unchanged.
+The tests run the browser scripts in jsdom; no separate live desktop browser
+playtest was performed.
 
 ## Verification results
 

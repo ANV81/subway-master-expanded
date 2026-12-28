@@ -5,12 +5,18 @@ var ROUTE_CATEGORY_LABELS = Object.freeze({
     commuter_rail: 'Commuter Rail',
     light_rail: 'Light Rail',
     airtrain: 'AirTrain',
-    unassigned: 'Unassigned'
+    unassigned: 'Needs category'
 });
 
 function valid_route_category(category) {
     return typeof category === 'string' &&
         Object.prototype.hasOwnProperty.call(ROUTE_CATEGORY_LABELS, category);
+}
+
+// The legacy sentinel remains valid in saved data, but is not an assignable
+// route type. Only defined transit modes may be chosen in creation or editing.
+function selectable_route_category(category) {
+    return valid_route_category(category) && category !== 'unassigned';
 }
 
 function route_category_parent(line) {
@@ -41,7 +47,7 @@ function sync_route_categories() {
 }
 
 function set_route_category(line, category) {
-    if (!editable_line(line) || route_category_parent(line) || !valid_route_category(category)) return false;
+    if (!editable_line(line) || route_category_parent(line) || !selectable_route_category(category)) return false;
     var categoryChanged = get_route_category(line) !== category;
     line.category = category;
     sync_route_categories();
@@ -149,7 +155,7 @@ function apply_line_edit(line, values) {
     var category = values.category;
     if (!label || (label !== bullet_text(line.html) && Array.from(label).length > 20)) return 'Enter bullet text of 1–20 characters.';
     if (!is_css_color(bg) || !is_css_color(fg)) return 'Enter valid six-digit hex colors.';
-    if (!valid_route_category(category)) return 'Choose a valid category.';
+    if (!selectable_route_category(category)) return 'Choose a transit category.';
     // Existing saved duplicates are not rewritten or prevented from changing
     // unrelated metadata. Only an edit that introduces a collision is blocked.
     if (bullet_identity(label, bg) !== bullet_identity(bullet_text(line.html), line.color_bg)) {
@@ -212,7 +218,9 @@ function update_edit_line_selection() {
     $('#edit-line-bullet').val(valid ? bullet_text(line.html) : '').prop('disabled', !valid);
     $('#edit-line-bg').val(valid ? line.color_bg : '').prop('disabled', !valid);
     $('#edit-line-text').val(valid ? line.color_text : '').prop('disabled', !valid);
-    $('#edit-line-value').val(valid ? get_route_category(line) : 'unassigned').prop('disabled', !valid);
+    var category = valid ? get_route_category(line) : null;
+    $('#edit-line-value').val(selectable_route_category(category) ? category : '')
+        .prop('disabled', !valid);
     $('#edit-line-save').prop('disabled', !valid);
     var details = valid ? 'ID: ' + line.id + ' · ' + station_word(count_active_stations(line)) : '';
     if (valid) {

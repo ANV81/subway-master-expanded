@@ -666,7 +666,9 @@ function assertNoInactiveLinks(run) {
       add_custom_line_selector(fareMain.name, fareMain.css, fareMain.color_bg, fareMain.color_text, fareMain);
       var fareRail = add_custom_line('Fare Commuter','subway-line-long','#334455','#FFFFFF','commuter_rail');
       var fareLight = add_custom_line('Fare Light Rail','subway-line-long','#55AA33','#FFFFFF','light_rail');
-      var fareUnassigned = add_custom_line('Fare Unknown','subway-line-long','#777777','#FFFFFF','unassigned');
+      var fareUnassigned = add_custom_line('Fare Unknown','subway-line-long','#777777','#FFFFFF','airtrain');
+      // Emulate an older route that was loaded without a category.
+      fareUnassigned.category = 'unassigned';
       make_connector(fareMain,'Branch');
       var fareBranch = find_line_by_name('Fare Subway-Branch');
       var fareAirport = find_line_by_name('AirTrain JFK');
@@ -877,12 +879,33 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(0, 147, 60)', 'Invalid typing retains the last valid preview');
     assert.deepEqual(snapshot(run), beforeInvalidColor, 'Invalid colors do not create a line or consume an ID');
 
-    // New lines default to Unassigned even with recognizable names or symbols.
-    assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
-    run("add_custom_line('PATH','subway-line-long','#123456','#FFFFFF'); add_custom_line_selector('PATH','subway-line-long','#123456','#FFFFFF')");
-    assert.equal(run("find_line_by_name('PATH').category"), 'unassigned');
-    run("add_custom_line('New Haven Line','subway-line-long','#123456','#FFFFFF'); add_custom_line_selector('New Haven Line','subway-line-long','#123456','#FFFFFF')");
-    assert.equal(run("find_line_by_name('New Haven Line').category"), 'unassigned');
+    // Only four actual transit modes are selectable in either form. The
+    // disabled blank prompt is not a category and cannot be committed.
+    for (const id of ['custom-line-category', 'edit-line-value']) {
+      assert.equal(run("$('#"+id+" option:not(:disabled)').map(function(){return this.value}).get().join(',')"),
+        'subway,commuter_rail,light_rail,airtrain');
+      assert.equal(run("$('#"+id+" option[value=unassigned]').length"), 0);
+      assert(run("$('#"+id+" option[value=\"\"]').prop('disabled')"));
+    }
+    assert.equal(run("document.getElementById('custom-line-category').value"), '');
+    const beforeMissingCategory = snapshot(run);
+    run("$('#custom-line-name').val('PATH').trigger('input'); $('#custom-line-css-bg').val('#123456').trigger('input'); $('#custom-line-css-text').val('#FFFFFF').trigger('input'); $('#custom-line-add').trigger('click')");
+    assert.match(run("$('#custom-line-error').text()"), /Choose a transit category/);
+    assert.equal(run("$('#custom-line-options').css('display')"), 'block');
+    assert.deepEqual(snapshot(run), beforeMissingCategory, 'A recognizable name does not infer or default a category');
+    for (const value of [undefined, 'unassigned', 'invalid']) {
+      const arg = value === undefined ? 'undefined' : JSON.stringify(value);
+      assert.equal(run("add_custom_line('PATH','subway-line-long','#123456','#FFFFFF',"+arg+")"), null);
+    }
+    assert.deepEqual(snapshot(run), beforeMissingCategory, 'Invalid direct creation cannot consume an ID');
+    run("add_custom_line('PATH','subway-line-long','#123456','#FFFFFF','subway'); add_custom_line_selector('PATH','subway-line-long','#123456','#FFFFFF')");
+    assert.equal(run("find_line_by_name('PATH').category"), 'subway');
+    assert.equal(run("set_route_category(find_line_by_name('PATH'),'unassigned')"), false);
+    const assignedTypeSave = snapshot(run);
+    assert.match(run("apply_line_edit(find_line_by_name('PATH'),{label:'PATH',bg:'#123456',fg:'#FFFFFF',category:'unassigned'})"), /Choose a transit category/);
+    assert.deepEqual(snapshot(run), assignedTypeSave, 'An assigned route cannot be changed back to unassigned');
+    run("add_custom_line('New Haven Line','subway-line-long','#123456','#FFFFFF','commuter_rail'); add_custom_line_selector('New Haven Line','subway-line-long','#123456','#FFFFFF')");
+    assert.equal(run("find_line_by_name('New Haven Line').category"), 'commuter_rail');
     run("$('#custom-line-name').val('Custom Airport').trigger('input'); $('#custom-line-css-bg').val('123456').trigger('input'); $('#custom-line-css-text').val('#fedcba').trigger('input'); $('#custom-line-category').val('airtrain')");
     assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true], #custom-line-text-presets button[aria-pressed=true]').length"), 0);
     assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(18, 52, 86)');
@@ -896,7 +919,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('Custom Airport').color_text"), '#00FF80');
     assert.equal(run("$('#custom-line-text-picker').prop('hidden')"), true);
 
-    assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
+    assert.equal(run("document.getElementById('custom-line-category').value"), '');
     assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
     run("var editParentId = find_line_by_name('Custom Airport').id, editConnectorId = find_line_by_name('Custom Airport-Terminal').id");
     assert.notEqual(run("$('#edit-line-btn').css('display')"), 'none');
@@ -948,12 +971,38 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-lines [data-line-id='+editParentId+'] .content').text()"), 'AX');
     const legacyTypeSave = JSON.parse(JSON.stringify(typeSave));
     legacyTypeSave.lines.forEach(line => delete line.category);
+    // Support a missing category, the explicit unassigned sentinel and an
+    // invalid old value. Neither is inferred from names or forced on load.
+    legacyTypeSave.lines.find(line => line.name === 'PATH').category = 'unassigned';
+    legacyTypeSave.lines.find(line => line.name === 'New Haven Line').category = 'obsolete_category';
+    legacyTypeSave.lines.find(line => line.id === run('editConnectorId')).category = 'subway';
     load(run, legacyTypeSave);
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("find_line_by_name('PATH').category"), 'unassigned');
     assert.equal(run("find_line_by_name('New Haven Line').category"), 'unassigned');
     assert.equal(run("get_route_category(find_line_by_id(editConnectorId))"), 'unassigned');
+    const unclassifiedSave = snapshot(run);
+    load(run, unclassifiedSave);
+    assert.deepEqual(snapshot(run), unclassifiedSave, 'Legacy classification can be postponed across saves');
+    run("$('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(find_line_by_name('PATH').id)).trigger('change')");
+    assert.equal(run("document.getElementById('edit-line-value').value"), '');
+    assert.match(run("$('#edit-line-line option:selected').text()"), /Needs category/);
+    run("$('#edit-line-save').trigger('click')");
+    assert.match(run("$('#edit-line-message').text()"), /Choose a transit category/);
+    assert.deepEqual(snapshot(run), unclassifiedSave, 'Leaving the legacy category blank does not modify the route');
+    run("$('#edit-line-value').val('subway'); $('#edit-line-save').trigger('click')");
+    assert.equal(run("find_line_by_name('PATH').category"), 'subway');
+    assert.equal(run("document.getElementById('edit-line-value').value"), 'subway');
+    run("$('#edit-line-line').val(String(editParentId)).trigger('change')");
+    assert.equal(run("document.getElementById('edit-line-value').value"), '');
+    run("$('#edit-line-value').val('commuter_rail'); $('#edit-line-save').trigger('click')");
+    assert.equal(run("find_line_by_id(editParentId).category"), 'commuter_rail');
+    assert.equal(run("get_route_category(find_line_by_id(editConnectorId))"), 'commuter_rail');
+    assert.equal(run("find_line_by_name('New Haven Line').category"), 'unassigned', 'Other old routes remain untouched');
+    const classifiedSave = snapshot(run);
+    load(run, classifiedSave);
+    assert.deepEqual(snapshot(run), classifiedSave, 'Explicit assignments and unresolved legacy lines survive reload');
     run("delete_line(find_line_by_id(editParentId))");
     assert.equal(run("$('#option-section-lines [data-line-id=0] .content').text()"), 'AX', 'Deleting custom duplicate bullet does not remove built-in A');
     assert(run("N_lines.filter(l => l.name === 'N/A').every(l => l.category === 'unassigned')"));
@@ -962,11 +1011,11 @@ function assertNoInactiveLinks(run) {
     // text color or category. Main routes only; no mutation on rejection.
     load(run, {lines: [], stations: [], transfers: []});
     const bulletStart = snapshot(run);
-    assert.equal(run("add_custom_line('✈','subway-line','#fff200','#FFFFFF')"), null, 'Decoded AirTrain symbol and hex case must collide');
-    assert.equal(run("add_custom_line('S','subway-line','#808183','#000000')"), null, 'Built-in shuttle bullets are reserved');
+    assert.equal(run("add_custom_line('✈','subway-line','#fff200','#FFFFFF','airtrain')"), null, 'Decoded AirTrain symbol and hex case must collide');
+    assert.equal(run("add_custom_line('S','subway-line','#808183','#000000','subway')"), null, 'Built-in shuttle bullets are reserved');
     assert.deepEqual(snapshot(run), bulletStart, 'Direct creation collision must not consume a line or alter data');
 
-    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('Green Route').trigger('input'); $('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#FFFFFF\"]').trigger('click'); $('#custom-line-add').trigger('click')");
+    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('Green Route').trigger('input'); $('#custom-line-category').val('subway'); $('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#FFFFFF\"]').trigger('click'); $('#custom-line-add').trigger('click')");
     run("var greenAA = find_line_by_name('Green Route');");
     assert.equal(run("greenAA.color_bg"), '#00933C');
     assert.equal(run("greenAA.color_text"), '#FFFFFF');
@@ -981,19 +1030,19 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run), ownBullet, 'Saving own unchanged bullet and its connector is allowed');
 
     // The original name AA is still free, but green AA is not.
-    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('AA').trigger('keyup'); $('#custom-line-css-bg').val('#00933c'); $('#custom-line-css-text').val('#000000'); $('#custom-line-add').trigger('click')");
+    run("$('#custom-line').trigger('click'); $('#custom-line-name').val('AA').trigger('keyup'); $('#custom-line-category').val('subway'); $('#custom-line-css-bg').val('#00933c'); $('#custom-line-css-text').val('#000000'); $('#custom-line-add').trigger('click')");
     assert.match(run("$('#custom-line-error').text()"), /Bullet already in use by Green Route/);
     assert.equal(run("$('#custom-line-options').css('display')"), 'block', 'Rejected creation keeps the form open');
     assert.equal(run("$('#custom-line-name').val()"), 'AA');
     assert.deepEqual(snapshot(run), ownBullet);
-    assert.equal(run("add_custom_line(' AA ','subway-line','#00933c','#000000')"), null, 'Whitespace and hex case cannot bypass a collision');
+    assert.equal(run("add_custom_line(' AA ','subway-line','#00933c','#000000','subway')"), null, 'Whitespace and hex case cannot bypass a collision');
 
     // Change only the background and the same visible label can be created.
     run("$('#custom-line-css-bg').val('#0039A6').trigger('keyup'); $('#custom-line-add').trigger('click')");
     assert.equal(run("find_line_by_name('AA').html"), 'AA');
     assert.equal(run("find_line_by_name('AA').color_bg"), '#0039A6');
     assert.equal(run("find_line_by_name('AA').id"), run("greenAA.id + 1"), 'Rejected adds did not consume the next custom line ID');
-    run("add_custom_line('Red Route','subway-line-long','#EE352E','#FFFFFF'); add_custom_line_selector('Red Route','subway-line-long','#EE352E','#FFFFFF'); refresh_line_controls()");
+    run("add_custom_line('Red Route','subway-line-long','#EE352E','#FFFFFF','subway'); add_custom_line_selector('Red Route','subway-line-long','#EE352E','#FFFFFF'); refresh_line_controls()");
     run("var redAA = find_line_by_name('Red Route'); $('#edit-line-btn').trigger('click'); $('#edit-line-line').val(String(redAA.id)).trigger('change'); $('#edit-line-bullet').val('AA').trigger('input'); $('#edit-line-bg').val('#00933c'); $('#edit-line-text').val('#000000'); $('#edit-line-value').val('light_rail')");
     const beforeBulletCollision = snapshot(run);
     run("$('#edit-line-save').trigger('click')");
@@ -1010,7 +1059,7 @@ function assertNoInactiveLinks(run) {
     assert.match(run("apply_line_edit(redAA,{label:'AA',bg:'#0039a6',fg:'#FFFFFF',category:'subway'})"), /Bullet already in use by AA/);
     assert.match(run("apply_line_edit(redAA,{label:'1',bg:'#EE352E',fg:'#000000',category:'subway'})"), /Bullet already in use by 1/);
     assert.deepEqual(snapshot(run), threeColors, 'Background-only and label-only collisions are rejected');
-    assert.equal(run("add_custom_line('Other Green','subway-line-long','#00933C','#FFFFFF').name"), 'Other Green', 'Different labels may share a color');
+    assert.equal(run("add_custom_line('Other Green','subway-line-long','#00933C','#FFFFFF','subway').name"), 'Other Green', 'Different labels may share a color');
     // Previously saved duplicate main lines are retained; changing unrelated
     // metadata or resolving that duplicate remains permitted.
     const legacyBulletSave = JSON.parse(JSON.stringify(threeColors));
@@ -1083,7 +1132,7 @@ function assertNoInactiveLinks(run) {
 
     // Custom parent plus connector, then persisted reload and cascading deletion.
     load(run, {lines: [], stations: [], transfers: []});
-    run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF');
+    run(`add_custom_line('TestLine','subway-line-long','#CC0000','#FFFFFF','subway');
          add_custom_line_selector('TestLine','subway-line-long','#CC0000','#FFFFFF'); refresh_line_controls();`);
     assert.equal(run("make_connector(find_line_by_name('TestLine'),'Branch')"), null);
     run(`var parent = find_line_by_name('TestLine'), conn = find_line_by_name('TestLine-Branch');

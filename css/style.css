@@ -387,6 +387,150 @@ textarea.station-name-edit {
     outline-offset: 2px;
 }
 
+/* Empty slots appear directly after the game's built-in swatches. */
+.custom-line-color-presets .custom-line-empty-slot {
+    border-style: dashed;
+    background: transparent;
+    color: #eee;
+    font-size: 18px;
+    line-height: 1;
+}
+.custom-line-color-presets .custom-line-empty-slot:hover {
+    background: #444;
+}
+.custom-line-slot-actions:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+}
+.custom-line-slot-label {
+    flex-basis: 100%;
+    font-size: 12px;
+}
+.custom-line-slot-actions button {
+    border: 1px solid #999;
+    border-radius: 3px;
+    padding: 4px 6px;
+    background: #333;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+}
+.custom-line-slot-actions .custom-line-save-slot {
+    background: #eee;
+    color: #222;
+}
+.custom-line-slot-actions button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+
+/* Keep the picker compact in the scrollable line-management sidebar. */
+.custom-line-color-entry {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.custom-line-color-entry input {
+    box-sizing: border-box;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+}
+.custom-line-picker-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid #aaa;
+    border-radius: 4px;
+    background: #303030;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+.custom-line-picker-toggle[aria-expanded="true"] {
+    border-color: white;
+    background: #444;
+}
+.custom-line-picker-chip {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 17px;
+    height: 17px;
+    border: 1px solid #aaa;
+    border-radius: 2px;
+}
+.custom-line-picker:not([hidden]) {
+    display: grid;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 8px;
+    line-height: 1.2;
+    border: 1px solid #777;
+    background: #242424;
+    border-radius: 5px;
+}
+.custom-line-color-square {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1.65;
+    max-height: 105px;
+    border-radius: 3px;
+    background: linear-gradient(to top, #000, transparent),
+        linear-gradient(to right, #fff, transparent), var(--picker-hue, #f00);
+    cursor: crosshair;
+    touch-action: none;
+    margin-bottom: 5px;
+}
+.custom-line-color-cursor {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 2px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px black;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.custom-line-picker .custom-line-color-slider {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 15px;
+    padding: 0;
+    margin: 0 0 2px;
+    cursor: pointer;
+    accent-color: #ddd;
+    border-radius: 10px;
+}
+.custom-line-picker .custom-line-hue-slider {
+    appearance: none;
+    background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+.custom-line-hue-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: #333;
+}
+.custom-line-hue-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: #333;
+}
+.custom-line-picker-toggle:focus-visible,
+.custom-line-picker .custom-line-color-slider:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+}
+
 #custom-line-add {
     width: 75%;
     text-align: center;

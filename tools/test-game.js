@@ -693,9 +693,9 @@ function assertNoInactiveLinks(run) {
     run("$('#custom-line').trigger('click')");
 
     // Creation presets are the original palette, not saved recolors or custom groups.
-    assert.equal(run("$('#custom-line-bg-presets button').length"), 12);
-    assert.equal(run("$('#custom-line-bg-presets button').map(function(){return this.dataset.color}).get().join(',')"), run("N_line_group_defaults.map(g=>g.name).join(',')"));
-    assert.equal(run("$('#custom-line-text-presets button').map(function(){return this.dataset.color}).get().join(',')"), '#000000,#FFFFFF');
+    assert.equal(run("$('#custom-line-bg-presets button:not([data-saved-slot])').length"), 12);
+    assert.equal(run("$('#custom-line-bg-presets button:not([data-saved-slot])').map(function(){return this.dataset.color}).get().join(',')"), run("N_line_group_defaults.map(g=>g.name).join(',')"));
+    assert.equal(run("$('#custom-line-text-presets button:not([data-saved-slot])').map(function(){return this.dataset.color}).get().join(',')"), '#000000,#FFFFFF');
     assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').attr('data-color')"), '#808183');
     assert.equal(run("$('#custom-line-text-presets button[aria-pressed=true]').attr('data-color')"), '#FFFFFF');
     run("$('#custom-line-bg-presets button[data-color=\"#FCCC0A\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#000000\"]').trigger('click')");
@@ -709,6 +709,89 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-line-text-presets button[aria-pressed=true]').attr('data-color')"), '#FFFFFF');
     assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(0, 147, 60)');
     assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(255, 255, 255)');
+    // The visual picker is independent for background/text and stays synced
+    // with the editable hex fields and selected preset.
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), true);
+    assert.equal(run("$('#custom-line-text-picker').prop('hidden')"), true);
+    run("$('.custom-line-picker-toggle[aria-controls=custom-line-bg-picker]').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), false);
+    assert.equal(run("$('.custom-line-picker-toggle[aria-controls=custom-line-bg-picker]').attr('aria-expanded')"), 'true');
+    run("$('#custom-line-bg-picker-hue').val(240).trigger('input'); $('#custom-line-bg-picker-saturation').val(100).trigger('input'); $('#custom-line-bg-picker-brightness').val(50).trigger('input')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#000080');
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(0, 0, 128)');
+    assert.equal(run("$('#custom-line-css-text').val()"), '#ffffff', 'Background tuning must not change text');
+    assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').length"), 0);
+    // Adjust from black without losing the selected blue hue and saturation.
+    run("$('#custom-line-bg-picker-brightness').val(0).trigger('input')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#000000');
+    run("$('#custom-line-bg-picker-brightness').val(100).trigger('input')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#0000FF');
+    // Exercise pointer interaction with a deterministic square bounding box.
+    run(`var square = $('#custom-line-bg-picker .custom-line-color-square')[0];
+      square.getBoundingClientRect = () => ({left: 10, top: 20, width: 100, height: 100});
+      function colorPointer(type, x, y) {
+        var event = new MouseEvent(type, {clientX:x, clientY:y, button:0, bubbles:true});
+        Object.defineProperty(event, 'pointerId', {value:1});
+        square.dispatchEvent(event);
+      }
+      colorPointer('pointerdown', 60, 70)`);
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#404080');
+    run("colorPointer('pointermove', 110, 20); colorPointer('pointerup', 110, 20)");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#0000FF');
+    run("colorPointer('pointermove', 10, 120)");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#0000FF', 'Dragging stops on release');
+    // Open text picker; it must close the background picker.
+    run("$('.custom-line-picker-toggle[aria-controls=custom-line-text-picker]').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), true);
+    assert.equal(run("$('#custom-line-text-picker').prop('hidden')"), false);
+    run("$('#custom-line-text-picker-hue').val(0).trigger('input'); $('#custom-line-text-picker-saturation').val(100).trigger('input'); $('#custom-line-text-picker-brightness').val(100).trigger('input')");
+    assert.equal(run("$('#custom-line-css-text').val()"), '#FF0000');
+    assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(255, 0, 0)');
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#0000FF');
+    run("$('#custom-line-text-picker-brightness').val(0).trigger('input')");
+    assert.equal(run("$('#custom-line-text-presets button[aria-pressed=true]').attr('data-color')"), '#000000');
+    run("$('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#FFFFFF\"]').trigger('click')");
+    assert.equal(run("Number($('#custom-line-bg-picker-brightness').val())"), 147 / 255 * 100, 'Preset synchronizes brightness');
+    assert.equal(run("Number($('#custom-line-text-picker-brightness').val())"), 100);
+    run("$('#custom-line-text-picker-hue').trigger($.Event('keydown',{key:'Escape'}))");
+    assert.equal(run("$('#custom-line-text-picker').prop('hidden')"), true);
+    assert.equal(run("$('.custom-line-picker-toggle[aria-controls=custom-line-text-picker]').attr('aria-expanded')"), 'false');
+    // Saved swatches are separate from the built-in palette and persist locally.
+    assert.equal(run("$('#custom-line-bg-presets .custom-line-empty-slot').length"), 6);
+    assert.equal(run("$('#custom-line-text-presets .custom-line-empty-slot').length"), 3);
+    assert.equal(run("$('#custom-line-bg-presets button').last().attr('data-saved-slot')"), '5');
+    assert.equal(run("$('#custom-line-text-presets button').last().attr('data-saved-slot')"), '2');
+    run("localStorage.setItem('bns.slot-count-test',JSON.stringify(['#123456','#654321','#000000','#FFFFFF']))");
+    assert.equal(run("JSON.stringify(read_custom_color_slots('bns.slot-count-test',6))"), '["#123456","#654321","#000000","#FFFFFF",null,null]');
+    assert.equal(run("JSON.stringify(read_custom_color_slots('bns.slot-count-test',3))"), '["#123456","#654321","#000000"]');
+    run("localStorage.removeItem('bns.slot-count-test')");
+    run("$('#custom-line-bg-presets [data-saved-slot=0]').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), false);
+    assert.equal(run("$('#custom-line-bg-picker .custom-line-slot-actions').prop('hidden')"), false);
+    run("$('#custom-line-bg-picker-hue').val(30).trigger('input'); $('#custom-line-bg-picker-saturation').val(100).trigger('input'); $('#custom-line-bg-picker-brightness').val(80).trigger('input')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#CC6600');
+    assert.equal(run("$('#custom-line-bg-presets [data-saved-slot=0]').attr('data-color')"), undefined, 'Slot stays empty until Save');
+    run("$('#custom-line-bg-picker .custom-line-save-slot').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-presets [data-saved-slot=0]').attr('data-color')"), '#CC6600');
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), true);
+    assert.equal(run("JSON.parse(localStorage.getItem('bns.custom-colors.v1.custom-line-bg-picker'))[0]"), '#CC6600');
+    assert.equal(run("read_custom_color_slots('bns.custom-colors.v1.custom-line-bg-picker', 6)[0]"), '#CC6600');
+    assert.equal(run("$('#custom-line-text-presets .custom-line-empty-slot').length"), 3, 'Independent palettes');
+    run("$('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-bg-presets [data-saved-slot=0]').trigger('click')");
+    assert.equal(run("$('#custom-line-css-bg').val()"), '#CC6600');
+    assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(204, 102, 0)');
+    assert.equal(run("$('#custom-line-bg-picker').prop('hidden')"), true, 'Filled swatch selects without opening picker');
+    run("$('.custom-line-picker-toggle[aria-controls=custom-line-bg-picker]').trigger('click'); $('#custom-line-bg-picker-brightness').val(50).trigger('input'); $('#custom-line-bg-picker .custom-line-save-slot').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-presets [data-saved-slot=0]').attr('data-color')"), '#804000', 'Selected slot can be updated using Pick');
+    run("$('#custom-line-bg-presets [data-saved-slot=0]').trigger('click'); $('.custom-line-picker-toggle[aria-controls=custom-line-bg-picker]').trigger('click'); $('#custom-line-bg-picker .custom-line-clear-slot').trigger('click')");
+    assert.equal(run("$('#custom-line-bg-presets [data-saved-slot=0]').hasClass('custom-line-empty-slot')"), true);
+    assert.equal(run("read_custom_color_slots('bns.custom-colors.v1.custom-line-bg-picker', 6)[0]"), null);
+    run("$('#custom-line-text-presets [data-saved-slot=1]').trigger('click'); $('#custom-line-text-picker-hue').val(120).trigger('input'); $('#custom-line-text-picker-saturation').val(100).trigger('input'); $('#custom-line-text-picker-brightness').val(50).trigger('input'); $('#custom-line-text-picker .custom-line-cancel-slot').trigger('click')");
+    assert.equal(run("$('#custom-line-text-presets [data-saved-slot=1]').hasClass('custom-line-empty-slot')"), true, 'Cancel never saves');
+    run("$('#custom-line-text-presets [data-saved-slot=1]').trigger('click'); $('#custom-line-text-picker .custom-line-save-slot').trigger('click')");
+    assert.equal(run("$('#custom-line-text-presets [data-saved-slot=1]').attr('data-color')"), '#008000');
+    assert.equal(run("read_custom_color_slots('bns.custom-colors.v1.custom-line-text-picker', 3)[1]"), '#008000');
+    run("$('#custom-line-bg-presets button[data-color=\"#00933C\"]').trigger('click'); $('#custom-line-text-presets button[data-color=\"#FFFFFF\"]').trigger('click')");
     const beforeInvalidColor = snapshot(run);
     run("$('#custom-line-name').val('Custom Airport').trigger('input'); $('#custom-line-css-bg').val('nope').trigger('input'); $('#custom-line-add').trigger('click')");
     assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true]').length"), 0);
@@ -726,10 +809,15 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#custom-line-bg-presets button[aria-pressed=true], #custom-line-text-presets button[aria-pressed=true]').length"), 0);
     assert.equal(run("$('#custom-line-marker').css('background-color')"), 'rgb(18, 52, 86)');
     assert.equal(run("$('#custom-line-marker').css('color')"), 'rgb(254, 220, 186)');
+    // A picked text color is stored through the same path as typed colors.
+    run("$('.custom-line-picker-toggle[aria-controls=custom-line-text-picker]').trigger('click'); $('#custom-line-text-picker-hue').val(150).trigger('input'); $('#custom-line-text-picker-saturation').val(100).trigger('input'); $('#custom-line-text-picker-brightness').val(100).trigger('input')");
+    assert.equal(run("$('#custom-line-css-text').val()"), '#00FF80');
     run("$('#custom-line-add').trigger('click')");
     assert.equal(run("find_line_by_name('Custom Airport').category"), 'airtrain');
     assert.equal(run("find_line_by_name('Custom Airport').color_bg"), '#123456');
-    assert.equal(run("find_line_by_name('Custom Airport').color_text"), '#FEDCBA');
+    assert.equal(run("find_line_by_name('Custom Airport').color_text"), '#00FF80');
+    assert.equal(run("$('#custom-line-text-picker').prop('hidden')"), true);
+
     assert.equal(run("$('#custom-line-category').val()"), 'unassigned');
     assert.equal(run("make_connector(find_line_by_name('Custom Airport'),'Terminal')"), null);
     run("var editParentId = find_line_by_name('Custom Airport').id, editConnectorId = find_line_by_name('Custom Airport-Terminal').id");
@@ -774,6 +862,10 @@ function assertNoInactiveLinks(run) {
     load(run, typeSave);
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
     assert.deepEqual(snapshot(run), typeSave, 'All edits and connector inheritance must survive reload');
+    assert.equal(run("$('#custom-line-text-presets [data-saved-slot=1]').attr('data-color')"), '#008000', 'Saved swatches survive map reload');
+    run("localStorage.setItem('bns.invalid-color-test',JSON.stringify(['bogus','#00aaff',null,123]))");
+    assert.equal(run("JSON.stringify(read_custom_color_slots('bns.invalid-color-test', 4))"), '[null,"#00AAFF",null,null]');
+    run("localStorage.removeItem('bns.invalid-color-test')");
     assert.equal(run("$('#option-section-lines [data-line-id=0] .content').text()"), 'AX');
     assert.equal(run("$('#custom-lines [data-line-id='+editParentId+'] .content').text()"), 'AX');
     const legacyTypeSave = JSON.parse(JSON.stringify(typeSave));

@@ -76,10 +76,10 @@ function update_custom_line_color(input, palette, property) {
 
 function initialize_custom_line_colors() {
     var choices = [
-        { input: '#custom-line-css-bg', palette: '#custom-line-bg-presets',
+        { input: '#custom-line-css-bg', palette: '#custom-line-bg-presets', picker: '#custom-line-bg-picker',
             property: 'background-color',
             colors: N_line_group_defaults.map(function (group) { return { color: group.name }; }) },
-        { input: '#custom-line-css-text', palette: '#custom-line-text-presets',
+        { input: '#custom-line-css-text', palette: '#custom-line-text-presets', picker: '#custom-line-text-picker',
             property: 'color',
             colors: [{ color: '#000000', label: 'Black' }, { color: '#FFFFFF', label: 'White' }] }
     ];
@@ -100,11 +100,13 @@ function initialize_custom_line_colors() {
             update_custom_line_color(input, palette, choice.property);
         });
         update_custom_line_color(input, palette, choice.property);
+        initialize_custom_line_picker(input, $(choice.picker), palette);
     });
 }
 
 var N_custom_line_shown = false;
 $('#custom-line').click(function(e) {
+    close_custom_line_color_pickers();
     if (N_custom_line_shown) {
         $('#custom-line-options').hide();
         N_custom_line_shown = false;
@@ -393,6 +395,7 @@ $(function() {
             $('#custom-line-error').text('');
             $('#custom-line-category').val('unassigned');
             
+            close_custom_line_color_pickers();
             $("#custom-line-options").hide();
             N_custom_line_shown = false;
         } else {

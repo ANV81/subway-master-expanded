@@ -73,11 +73,40 @@ visible text and background color, even when multiple services share it.
 Different-colored bullets remain separate. To remove a specific served route
 with a shared bullet, select that route first and click its bullet in the
 station popup; the tooltip identifies the single route that will be removed.
-The new-line form offers an optional category choice (default Unassigned).
-Built-in categories are predefined, including SIRR as rapid transit; no
-categories are inferred from custom route names or symbols. Older custom
-lines without a saved category remain Unassigned until edited. Previously
-saved categories are preserved.
+### Route categories and older saved maps
+
+When creating a custom line, choose one of these four categories before
+selecting **Add**:
+
+- Subway / Rapid Transit
+- Commuter Rail
+- Light Rail
+- AirTrain
+
+There is no Unassigned option for new lines or edits. Categories are not
+inferred from route names, bullets or colors, and no category is automatically
+selected for a new line. Built-in categories are predefined, including SIRR
+as rapid transit by default, and already saved valid categories are preserved.
+
+**Older saved maps still load without mandatory conversion.** If a custom
+main line has no valid saved category or was saved as Unassigned, its category
+is displayed as **Needs category** in route selection lists. The route and its
+connectors continue to operate and contribute to total ridership and the
+overall system rating. Until the route is assigned Subway / Rapid Transit,
+it does not count toward the OMNY fare.
+
+To assign a category to an older custom line:
+
+1. Load your saved map and select **Show Additional Lines** if necessary.
+2. Select **Edit Line** and choose the custom main line marked Needs category.
+3. Choose its transit category and select **Update**. Its connectors inherit
+   the category automatically.
+4. Save the updated game to retain the assignment.
+
+You may leave other legacy lines as they are and categorize them later.
+If you update a legacy line in the editor, select a real category before
+saving that edit. Existing route names, IDs, stations and connections are
+not changed by category assignment.
 
 Existing save formats remain supported. Previously saved built-in attributes,
 including explicit appearance edits made in earlier versions, are preserved.
@@ -87,7 +116,7 @@ Travel-speed behavior and the all-mode system rating formula are unchanged.
 
 The single-ride OMNY fare is a simulated **Subway / Rapid Transit** fare,
 normalized to $3.00 for the bundled 2027 map. It excludes commuter rail,
-light rail, AirTrain and unassigned services. Connectors inherit their parent
+light rail, AirTrain and older services that still need a category. Connectors inherit their parent
 route category. A platform in this model is a station-to-route membership,
 not a physical platform; estimated riders at mixed-mode stations are allocated
 in proportion to the subway share of those memberships.

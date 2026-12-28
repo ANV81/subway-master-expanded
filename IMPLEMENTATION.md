@@ -268,6 +268,31 @@ Verification on 2026-12-27: `npm run validate`, `npm test`, and
 verified repository assets. All three historical score baselines were unchanged.
 No additional interactive browser playtest was performed.
 
+### Built-in route retirement
+
+New games no longer define BQX (28), MJ (41), AirTrain JFK-Connectors (45)
+or TriboroRX (46) as built-in services. Their slots are reserved and empty,
+leaving all remaining built-in and user-created route IDs unchanged.
+A-Euclid (42), 5-Nereid (48), AirTrain JFK-Howard (43) and AirTrain
+JFK-Archer (44) remain built-in connectors.
+
+The loader restores actually used retired routes from older saves only, at
+their original IDs as custom routes. A saved connector can also require its
+retired parent to be restored; explicit restoration metadata preserves
+previously restored routes even when temporarily empty. The ordinary edit,
+delete, connector and trip controls work for these restored routes. An
+unused historical default is skipped, and a deleted retired route is not
+recreated. This preserves the existing legacy scoring regressions without
+adding old services to new games.
+
+Verification: data validation, all game regression tests (including all three
+legacy scoring baselines), and launcher readiness passed. A Chromium headless
+smoke test also passed: blank startup with 45 routes, selection of A-Euclid and
+5-Nereid, the four remaining connector buttons, JSON download, load of the 2025
+legacy fixture, restoration of occupied retired routes as custom services, and
+reload of the blank save, with no page errors. Manual desktop playtesting was
+not performed.
+
 ## Verification results
 
 The verification results below refer to the earlier implementation, before

@@ -277,9 +277,6 @@ function line_select_click_handler(td) {
         } else if ($(td).attr('id') == "subway-airtrain-jfk-archer") {
             // Special case for AirTrain.
             N_active_line = find_line_by_name("AirTrain JFK-Archer", 1);
-        } else if ($(td).attr('id') == "subway-airtrain-jfk-connectors") {
-            // Special case for AirTrain.
-            N_active_line = find_line_by_name("AirTrain JFK-Connectors", 1);
         } else if ($(td).attr('id') == "subway-a-euclid") {
             // Special case for A Train.
             N_active_line = find_line_by_name("A-Euclid", 1);

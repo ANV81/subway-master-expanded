@@ -261,10 +261,14 @@
             <div id="custom-line-options-column-inputs">
                 <div class="custom-line-options-label">Line name<br />
                 <input type="text" id="custom-line-name" name="custom-line-name" placeholder="?" /></div>
-                <div class="custom-line-options-label">Background color<br />
-                <input type="text" id="custom-line-css-bg" name="custom-line-css-bg" placeholder="#808183" /></div>
-                <div class="custom-line-options-label">Text color<br />
-                <input type="text" id="custom-line-css-text" name="custom-line-css-text" placeholder="#FFFFFF" /></div>
+                <div class="custom-line-options-label"><label for="custom-line-css-bg">Background color</label>
+                    <div id="custom-line-bg-presets" class="custom-line-color-presets" role="group" aria-label="Default route colors"></div>
+                    <input type="text" id="custom-line-css-bg" name="custom-line-css-bg" value="#808183" placeholder="#RRGGBB" spellcheck="false" autocomplete="off" />
+                </div>
+                <div class="custom-line-options-label"><label for="custom-line-css-text">Text color</label>
+                    <div id="custom-line-text-presets" class="custom-line-color-presets" role="group" aria-label="Text color presets"></div>
+                    <input type="text" id="custom-line-css-text" name="custom-line-css-text" value="#FFFFFF" placeholder="#RRGGBB" spellcheck="false" autocomplete="off" />
+                </div>
                 <div class="custom-line-options-label"><label for="custom-line-category">Route type</label><br />
                 <select id="custom-line-category">
                     <option value="unassigned">Unassigned</option>

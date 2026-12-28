@@ -41,6 +41,10 @@ actually uses a retired route, it is restored at its original ID as a custom
 line or connector; empty historical defaults are omitted. New custom routes
 can still be created independently using the ordinary custom-line controls.
 
+The built-in M and V services use the orange group, and H uses the blue
+group. The M remains in the primary selector; H and V remain available
+under Show Additional Lines. Their route IDs have not changed.
+
 ## Edit a line
 
 Choose **Edit Line** below Add Line Connector and immediately above

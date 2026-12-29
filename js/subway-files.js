@@ -183,7 +183,7 @@ function load_game_json(data) {
     data.transfers.forEach(function(d) {
         // Legacy saves can contain transfers attached to deleted stations.
         var origin = Number(d.s), end = Number(d.e);
-        if (origin === end || !N_stations[origin].active || !N_stations[end].active) return;
+        if (origin === end || !N_stations[origin].active || !N_stations[end].active || transfer_exists(origin, end)) return;
         var transfer = new Transfer(origin, end);
         transfer.draw();
         N_transfers.push(transfer);

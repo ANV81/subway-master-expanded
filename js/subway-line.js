@@ -667,7 +667,7 @@ function generate_route_diagram(line) {
 
         var line_transfers = [];
         var station = N_stations[line_stations[i]];
-        var station_entry = '<div class="route-diagram-entry"><div class="route-diagram-name">'+station.name+'</div><div class="route-diagram-transfers">';
+        var station_entry = '<div class="route-diagram-entry"><div class="route-diagram-name">'+encode_line_text(station.name)+'</div><div class="route-diagram-transfers">';
         for (var j = 0; j < station.lines.length; j++) {
             if (N_lines[station.lines[j]].id != line.id)
                 line_transfers.push(station.lines[j]);

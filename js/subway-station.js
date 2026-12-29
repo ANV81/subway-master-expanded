@@ -93,8 +93,8 @@ class Station {
         // Reuse the bound popup so changes also refresh an already-open popup.
         var station_popup = this.marker.getPopup() || L.popup({'className': 'station-popup'});
 
-        var station_content = '<div class="station-name" id="station-'+this.id.toString()+'">'+this.name+'   <i class="fa fa-pencil" style="margin-left: 5px;" aria-hidden="true"></i></div>';
-        station_content += '<div class="station-content"><div class="station-info">'+this.info+'<br /><i class="fa fa-user" aria-hidden="true"></i> '+Math.round(this.riders).toString()+'</div>';
+        var station_content = '<div class="station-name" id="station-'+this.id.toString()+'">'+encode_line_text(this.name)+'   <i class="fa fa-pencil" style="margin-left: 5px;" aria-hidden="true"></i></div>';
+        station_content += '<div class="station-content"><div class="station-info">'+this.info.split('<br />').map(encode_line_text).join('<br />')+'<br /><i class="fa fa-user" aria-hidden="true"></i> '+Math.round(this.riders).toString()+'</div>';
         station_content += '<div class="station-info subway-lines">';
 
         // Drop line ids from this station if that line no longer actually has this station.

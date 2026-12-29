@@ -53,7 +53,7 @@ function create_station_marker(id, latlng_orig) {
                 "features": [point1, point2]
             };
             var distance = turf.distance(point1, point2, "miles");
-            if (different_stations && stations_exist && distance < 0.5) {
+            if (different_stations && stations_exist && distance < 0.5 && !transfer_exists(N_transfer_origin, N_transfer_end)) {
                 var transfer = new Transfer(N_transfer_origin, N_transfer_end);
                 transfer.draw();
                 N_transfers.push(transfer);

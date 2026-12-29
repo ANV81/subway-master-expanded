@@ -1,7 +1,7 @@
 class Transfer {
     constructor(station_origin, station_end) {
-        this.origin = station_origin;
-        this.end = station_end;
+        this.origin = Number(station_origin);
+        this.end = Number(station_end);
         return this;
     }
     
@@ -33,6 +33,17 @@ class Transfer {
     }
 }
     
+// A walking transfer is bidirectional. Treat the same endpoint pair as
+// one link, regardless of selection order or legacy string IDs.
+function transfer_exists(origin, end) {
+    origin = Number(origin);
+    end = Number(end);
+    return N_transfers.some(function (transfer) {
+        return (Number(transfer.origin) === origin && Number(transfer.end) === end) ||
+            (Number(transfer.origin) === end && Number(transfer.end) === origin);
+    });
+}
+
 var N_transfer_state = 0;
 var N_transfer_origin = -1;
 var N_transfer_end = -1;

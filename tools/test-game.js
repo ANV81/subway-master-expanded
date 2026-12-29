@@ -695,6 +695,29 @@ function assertNoInactiveLinks(run) {
     run('zero.generate_popup(); zero.del();');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
 
+    // Transfer deduplication across both endpoint orders, including existing
+    // saves with legacy string IDs; station labels must display literal text.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var qaA=new Station(40.75,-73.99,'QA <b>Test</b> & Main','Manhattan<br />QA <i>Area</i>');
+      N_stations.push(qaA);N_active_line.insert_station(qaA.id);
+      var qaB=new Station(40.751,-73.99,'QA B','Manhattan<br />Test');
+      N_stations.push(qaB);N_active_line.insert_station(qaB.id);
+      redraw_all_lines();generate_route_diagram(N_active_line);`);
+    assert.equal(run("$('<div>').html(qaA.generate_popup().getContent()).find('.station-name').text().trim()"),'QA <b>Test</b> & Main');
+    assert.equal(run("$('<div>').html(qaA.generate_popup().getContent()).find('.station-name b,.station-info i:not(.fa)').length"),0);
+    assert(run("$('#route-diagram .route-diagram-name').get().some(el=>el.textContent==='QA <b>Test</b> & Main')"));
+    function addQAConnection(from,to){
+      run(`transfer_station_event.call($('<div>').attr('id','transfer-${from}')[0]); N_stations[${to}].marker.fire('click');`);
+    }
+    addQAConnection(0,1);addQAConnection(0,1);addQAConnection(1,0);
+    assert.equal(run('N_transfers.length'),1);
+    assert.deepEqual(snapshot(run).transfers,[{s:0,e:1}]);
+    const duplicateSave=snapshot(run);
+    duplicateSave.transfers.push({s:'1',e:'0'}, {s:0,e:1});
+    load(run,duplicateSave);
+    assert.deepEqual(snapshot(run).transfers,[{s:0,e:1}]);
+    assert.equal(run('trip_trace_graph().get(0).filter(e=>!e.line&&e.to===1).length'),1);
+
     // OMNY fare: count only subway/rapid transit memberships. Keep the
     // current all-route definition of a platform and estimate each shared
     // station's subway ridership in proportion to its serving route entries.

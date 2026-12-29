@@ -267,10 +267,21 @@
             <div id="track-alignment-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="track-alignment-panel">Follow Existing Tracks</div>
             <div id="track-alignment-panel" style="display:none">
                 <div class="alignment-row"><label for="alignment-line">Edit service</label><select id="alignment-line"></select></div>
+                <small id="alignment-target-help" style="display:none">From and To identify the section of your service to replace. Choose its existing stops or pass-through anchors.</small>
                 <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-to">To</label><select id="alignment-to"></select><button type="button" id="alignment-pick-to">Pick on map</button></div>
-                <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="custom">Draw custom path</option></select></div>
+                <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="branch">Follow and branch</option><option value="custom">Draw custom path</option></select></div>
                 <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference"></select></div>
+                <div id="alignment-branch-row" style="display:none">
+                    <small>Choose where to join and leave the reference route. These stations are track junctions only, not new service stops.</small>
+                    <div class="alignment-row"><label for="alignment-reference-from">Join at</label><select id="alignment-reference-from"></select><button type="button" id="alignment-pick-reference-from">Pick on map</button></div>
+                    <div class="alignment-row"><label for="alignment-reference-to">Leave at</label><select id="alignment-reference-to"></select><button type="button" id="alignment-pick-reference-to">Pick on map</button></div>
+                    <div id="alignment-branch-waypoints" style="display:none">
+                        <div class="alignment-row"><label for="alignment-branch-side">Shape</label><select id="alignment-branch-side"><option value="entry">Approach to junction</option><option value="exit" selected>Exit from junction</option></select></div>
+                        <small>Optional: click the map in travel order to shape the selected approach or exit. No clicks draws a direct curve.</small>
+                        <div class="alignment-actions"><span id="alignment-branch-count">Approach: 0 · Exit: 0</span><button type="button" id="alignment-branch-undo">Undo point</button><button type="button" id="alignment-branch-clear">Clear points</button></div>
+                    </div>
+                </div>
                 <div id="alignment-custom-row" style="display:none">
                     <small>Click the map in order to add geometry-only waypoints. No station is created. Zero points draws a direct curve.</small>
                     <div class="alignment-actions"><span id="alignment-count">0 via points</span><button type="button" id="alignment-undo">Undo point</button><button type="button" id="alignment-clear">Clear points</button></div>

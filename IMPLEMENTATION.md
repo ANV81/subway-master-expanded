@@ -585,3 +585,55 @@ matched on Queens Plaza to Jackson Heights, G/R paths were unchanged, and
 station records, scoring and save/reload were preserved. Illustrative
 waypoint positions were used, not a surveyed real-world track alignment.
 Interactive visual testing in the user's Windows installation remains open.
+
+### Follow and branch: independent reference junctions
+
+The track alignment editor now offers a third mode, **Follow and branch**.
+The existing From and To selectors still define the target service's section
+to replace. Select a reference route, then independently choose **Join at**
+and **Leave at** from that route's displayed real stations or pass-through
+station anchors. Neither reference junction has to appear on the target
+service's automatic drawing map. Use the dropdowns or **Pick on map** for
+either junction. A shared target/reference anchor is automatically selected
+when possible. Cyan rings in the dashed preview mark the reference junctions.
+
+The replacement consists of an approach from the target's From anchor to the
+reference join station, the actual shared reference path (in either direction),
+and an exit from the reference leave station to the target's To anchor.
+Where anchors coincide no extra connector is necessary. Otherwise the
+connectors are direct curves by default. Use the Shape selector to add optional
+geometry-only waypoints in travel order on either connector; undo and clear
+operate on the selected connector only. Edit reloads both junctions and both
+waypoint lists; Remove restores automatic geometry.
+
+Example configurations for the previously supplied custom map:
+
+| Service | From | To | Reference | Join at | Leave at |
+| --- | --- | --- | --- | --- | --- |
+| Belmont Branch | Jamaica | Belmont Park | Hempstead Branch | Jamaica | Queens Village |
+| New Haven Line | Fordham Plaza | Mt Vernon East | Harlem Line-NWP | Fordham Plaza | Woodlawn |
+
+The first configuration shares Jamaica, Hollis and Queens Village before
+leaving the reference; the second shares Fordham Plaza, Botanical Garden,
+Williams Bridge and Woodlawn. None of those inherited points are added to
+the target's service stops. An exit waypoint may refine the bend just beyond
+the junction; exact shared-edge bundling ends at the chosen station anchor.
+Arbitrary mid-block snap junctions are still outside this version's scope.
+
+The optional existing follow-lock schema now also accepts paired integer
+`reference_from` and `reference_to` station IDs and `entry_waypoints` /
+`exit_waypoints` arrays. Legacy follow and custom locks remain unchanged and
+load without migration. Reference dependencies, shared-edge curves,
+served-stop validation, warning/fallback, and trip tracing reuse the existing
+alignment machinery. Deleting a junction or losing it from the reference
+path falls back to automatic alignment with a visible warning.
+
+Verification: full npm regression suite passed, including map picking for
+off-target junctions, both independent approach and exit, reversed service
+order, waypoint undo/clear, editing, canonical save/load, no boarding at
+pass-through stations, invalid and circular references, and deleted junction
+fallback. Both example branches were also tested on a local copy of the
+user's earlier 1,316-station saved network: exact shared drawing edges,
+unchanged donor paths, station records, scoring and save/reload. Interactive
+Windows visual testing remains open; no user save data is included in the
+patch.

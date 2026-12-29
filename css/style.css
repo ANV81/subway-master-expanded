@@ -1004,3 +1004,8 @@ div.game-start-greyed {
 .alignment-saved-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px 0; border-bottom:1px solid #555; }
 .alignment-saved-row span { flex:1 1 145px; overflow-wrap:anywhere; }
 .alignment-warning { color:#ffcc79; flex-basis:100%; }
+
+/* Separate the reference junction controls from the service section controls. */
+#alignment-branch-row { border:1px solid #626262; border-radius:4px; padding:7px; margin:8px 0; }
+#alignment-branch-waypoints { border-top:1px solid #626262; padding-top:4px; margin-top:6px; }
+#alignment-target-help { display:block; margin:7px 0 3px; color:#DEDEDE; }

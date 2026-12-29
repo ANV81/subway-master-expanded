@@ -114,94 +114,29 @@ class Line {
     }
 
     generate_draw_map() {
+        // The service list describes stops; the draw map describes the track.
+        // For each pair of consecutive served stops, find an ordered stretch
+        // of another service connecting the same endpoints, however long it is.
+        this.draw_map = [];
+        var served = new Set(this.stations);
+        var used = new Set();
+        for (var i = 0; i < this.stations.length; i++) {
+            var from = this.stations[i];
+            this.draw_map.push(from);
+            used.add(from);
+            if (i + 1 === this.stations.length) break;
 
-        // Reset the drawmap for the impacted line.
-        this.draw_map = this.stations.slice(0);
-
-        var draw_map_index = 0;
-
-        // Iterate through all stations on this line.
-        for (var i = 0; i < this.stations.length - 1; i++) {
-
-            var shared_stretch_found = false;
-
-            if (!is_in_array(this.stations[i], this.draw_map)) {
-                this.draw_map.splice(draw_map_index, 0, this.stations[i]);
-            }
-
-            // Increment draw_map_index.
-            draw_map_index += 1;
-
-            var station_id = this.stations[i];
-            var station = N_stations[station_id];
-
-
-            // Only care if the station is on at least 2 lines.
-            if (station.lines.length > 1) {
-
-                // Traverse down each of the other lines and see if we find another station on the current line.
-                for (var j = 0; j < station.lines.length; j++) {
-                    var relevant_line_id = station.lines[j];
-                    var relevant_line = N_lines[relevant_line_id];
-
-                    // Only look at other lines -- not the current one.
-                    if (relevant_line_id != this.id) {
-                        var start_index = relevant_line.stations.indexOf(station_id);
-
-                        // Check in both directions.
-                        for (var dir = -1; dir < 2; dir += 2) {
-                            if (dir > 0) {
-                                var delta = Math.min(relevant_line.stations.length - 1, start_index + SHARED_STRETCH_THRESHOLD) - start_index;
-                            } else {
-                                var delta = start_index - Math.max(0, start_index - SHARED_STRETCH_THRESHOLD);
-                            }
-
-                            var station_buffer = [];
-
-                            for (var k = start_index; (k >= (start_index - delta) && k <= (start_index + delta)); k += dir) {
-
-                                station_buffer.push(relevant_line.stations[k]);
-
-                                var station_is_shared_between_lines = is_in_array(this.id, N_stations[relevant_line.stations[k]].lines);
-                                var station_is_close_enough_on_impacted_line = Math.abs(i - this.stations.indexOf(relevant_line.stations[k])) <= SHARED_STRETCH_THRESHOLD;
-                                var different_stations = relevant_line.stations[k] != station_id;
-                                var more_stations_on_relevant_line = Math.abs(k - start_index) > (this.stations.indexOf(relevant_line.stations[k]) - i);
-                                var is_next_station_on_line = relevant_line.stations[k] == this.stations[i + 1];
-
-                                if (station_is_shared_between_lines && station_is_close_enough_on_impacted_line && different_stations && more_stations_on_relevant_line && is_next_station_on_line) {
-
-                                    // Shared stretch found!
-                                    // Add all the stations to the drawmap, if not yet present.
-                                    // Only allow this to happen once per station, to avoid Canal St N/Q/R bug...
-                                    var draw_map_added = 0;
-
-                                    if (!shared_stretch_found) {
-                                        for (var m = 0; m < station_buffer.length; m++) {
-                                            if (!is_in_array(station_buffer[m], this.draw_map)) {
-                                                this.draw_map.splice(draw_map_index, 0, station_buffer[m]);
-                                                draw_map_index += 1;
-                                                draw_map_added += 1;
-                                            }
-                                        }
-                                        if (draw_map_added > 0) {
-                                            shared_stretch_found = true;
-                                        }
-                                    }
-
-                                }
-                            }
-                        }
-
-
-                    }
-                }
-
-            }
+            var to = this.stations[i + 1];
+            var stretch = shared_track_stretch(this, from, to, served, used);
+            stretch.forEach((id) => {
+                this.draw_map.push(id);
+                used.add(id);
+            });
         }
-
     }
 
     generate_control_points () {
+        this.control_points = [];
         if (USE_CURVED_TRACKS) {
             if (this.draw_map.length > 1) {
                 var coordinates = []
@@ -259,7 +194,7 @@ class Line {
                     var station_drawmaps = station_prev.drawmaps();
 
                     // Get the number of colors in the tracks between these stations.
-                    var common_tracks = sort_by_group(intersect(station_drawmaps, station_next.drawmaps()));
+                    var common_tracks = sort_by_group(shared_track_lines(station_prev.id, station_next.id));
                     var unique_groups = lines_to_groups(common_tracks).sort();
 
                     var first_line = N_lines[common_tracks[0]];
@@ -398,7 +333,7 @@ class Line {
                 var station_next = N_stations[this.draw_map[i]];
 
                 // Get the number of colors in the tracks between these stations.
-                var common_tracks = sort_by_group(intersect(station_prev.drawmaps(), station_next.drawmaps()));
+                var common_tracks = sort_by_group(shared_track_lines(station_prev.id, station_next.id));
                 var unique_groups = lines_to_groups(common_tracks).sort();
 
                 var first_line = N_lines[common_tracks[0]];
@@ -501,91 +436,80 @@ function lines_to_groups(lines) {
     return groups;
 }
 
-function generate_draw_map(impacted_lines) {
+// A connector and its parent (or siblings) provide the strongest evidence
+// of a shared corridor. Express services created from a parent use its name
+// plus " Express". Legacy independent services can also share tracks.
+function track_route_family(line) {
+    return (line.connector_parent || line.name).replace(/ Express$/, '');
+}
 
-    // Iterate through all impacted lines.
+function shared_track_stretch(line, from, to, served, used) {
+    var station = N_stations[from];
+    var destination = N_stations[to];
+    if (!station || !destination) return [];
 
-    for (var i = 0; i < impacted_lines.length; i++) {
-        var impacted_line_id = impacted_lines[i];
-        var impacted_line = N_lines[impacted_line_id];
+    var best = [];
+    var best_priority = -1;
+    var family = track_route_family(line);
 
-        // Reset the drawmap for the impacted line.
-        // impacted_line.draw_map = impacted_line.stations.slice(0);
+    // Route ID order is stable even if a save reload reorders station membership.
+    var candidate_ids = station.lines.slice().sort(function (a, b) { return a - b; });
+    for (var id of candidate_ids) {
+        if (id === line.id || !destination.lines.includes(id)) continue;
+        var other = N_lines[id];
+        if (!other) continue;
+        var related = track_route_family(other) === family;
+        var same_mode = line.category === other.category ||
+            line.category === 'unassigned' || other.category === 'unassigned';
+        var start = other.stations.indexOf(from);
+        var end = other.stations.indexOf(to);
+        if (start < 0 || end < 0 || Math.abs(end - start) <= 1) continue;
+        // Keep legacy short cross-mode sharing, but do not infer a new long
+        // rail path through an unrelated transit mode just because two
+        // interchange stations are shared. Same-mode stretches are unlimited.
+        if (!related && !same_mode && Math.abs(end - start) > 8) continue;
 
-        var draw_map_index = 0;
-
-        // Iterate through all stations on this line.
-        for (var j = 0; j < impacted_line.stations.length - 1; j++) {
-
-
-            if (!is_in_array(impacted_line.stations[j], impacted_line.draw_map)) {
-                impacted_line.draw_map.splice(draw_map_index, 0, impacted_line.stations[j]);
-            }
-
-
-            // Increment draw_map_index.
-            draw_map_index += 1;
-
-            var station_id = impacted_line.stations[j];
-            var station = N_stations[station_id];
-
-            // Only care if the station is on at least 2 impacted lines.
-            var relevant_lines = intersect(station.lines, impacted_lines);
-            if (relevant_lines.length > 1) {
-
-                // Traverse down each of the other relevant lines and see if we find another station on the current line.
-                for (var k = 0; k < relevant_lines.length; k++) {
-                    var relevant_line_id = relevant_lines[k];
-                    var relevant_line = N_lines[relevant_line_id];
-
-                    // Only look at other lines -- not the current one.
-                    if (relevant_line_id != impacted_line_id) {
-                        var start_index = relevant_line.stations.indexOf(station_id);
-                        var end_index = Math.min(relevant_line.stations.length - 1, start_index + SHARED_STRETCH_THRESHOLD);
-                        var station_buffer = [];
-
-                        for (var l = start_index; l <= end_index; l++) {
-                            station_buffer.push(relevant_line.stations[l]);
-
-                            var station_is_shared_between_lines = is_in_array(impacted_line_id, N_stations[relevant_line.stations[l]].lines);
-                            var station_is_close_enough_on_impacted_line = Math.abs(j - impacted_line.stations.indexOf(relevant_line.stations[l].id)) <= SHARED_STRETCH_THRESHOLD;
-                            var different_stations = relevant_line.stations[l] != station_id;
-                            var more_stations_on_relevant_line = (l - start_index) > (impacted_line.stations.indexOf(relevant_line.stations[l].id) - j);
-                            var is_next_station_on_line = relevant_line.stations[l].id == impacted_line.stations[j+1].id;
-
-                            if (station_is_shared_between_lines && station_is_close_enough_on_impacted_line && different_stations && more_stations_on_relevant_line && is_next_station_on_line) {
-
-                                // Shared stretch found!
-                                // Add all the stations to the drawmap, if not yet present.
-
-                                if (impacted_line_id == 2) {
-                                    var end_of_stretch_station = N_stations[relevant_line.stations[l]];
-                                    var breakpoint = 0;
-                                }
-
-                                for (var m = 0; m < station_buffer.length; m++) {
-                                    if (!is_in_array(station_buffer[m], impacted_line.draw_map)) {
-                                        impacted_line.draw_map.splice(draw_map_index, 0, station_buffer[m]);
-                                        draw_map_index += 1;
-                                    }
-                                }
-
-                            }
-                        }
-
-
-                    }
-                }
-
-            }
-
-
+        var direction = end > start ? 1 : -1;
+        var interior = [];
+        for (var j = start + direction; j !== end; j += direction) {
+            interior.push(other.stations[j]);
         }
+        // Never route through another served stop out of order, a station
+        // already used earlier in this drawing, or a deleted station.
+        if (interior.some(function (id) {
+            return served.has(id) || used.has(id) || !N_stations[id] || !N_stations[id].active;
+        })) continue;
 
-        // Add the last station, which we didn't consider for shared stretches.
-        impacted_line.draw_map.splice(draw_map_index, 0, impacted_line.stations[impacted_line.stations.length - 1]);
+        var priority = related ? 3 : same_mode ?
+            (other.color_bg.toUpperCase() === line.color_bg.toUpperCase() ? 2 : 1) : 0;
+        // Preserve the first equally plausible independent corridor.
+        // Only a related service may refine a chosen path with more stops:
+        // a different line that shares the endpoints might use another branch.
+        var next = 0;
+        for (var id of interior) {
+            if (id === best[next]) next++;
+        }
+        if (priority > best_priority ||
+            (priority === 3 && best_priority === 3 && interior.length > best.length && next === best.length)) {
+            best = interior;
+            best_priority = priority;
+        }
     }
+    return best;
+}
 
+// Use adjacency, not just common endpoint membership, when bundling tracks.
+// Lines that take a different branch between two stops do not share this edge.
+function shared_track_lines(from, to) {
+    return N_stations[from].drawmaps().filter(function (id) {
+        var draw_map = N_lines[id].draw_map;
+        var index = draw_map.indexOf(from);
+        return index !== -1 && (draw_map[index - 1] === to || draw_map[index + 1] === to);
+    });
+}
+
+function generate_draw_map(impacted_lines) {
+    impacted_lines.forEach(function (id) { N_lines[id].generate_draw_map(); });
 }
 
 function generate_route_diagram(line) {

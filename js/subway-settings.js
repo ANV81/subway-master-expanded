@@ -19,9 +19,6 @@ var BEZIER_SHARPNESS = 0.6;
 
 var DEBUG_MODE = false;
 
-// Map rendering parameters
-var SHARED_STRETCH_THRESHOLD = 8; // Max number of "local" stations in a shared stretch.
-
 // Voxel data parameters
     // Each cell is 0.0016 deg lat x 0.002 deg lng (about 180 m x 170 m).
     // Don't change the cell size: the demand values are tuned to it.

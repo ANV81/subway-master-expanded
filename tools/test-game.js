@@ -1272,6 +1272,99 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('6 Express')"), null);
     assert.equal(run("find_line_by_name('6 Express-Branch')"), null);
     assertNoInactiveLinks(run);
+    // Unlimited shared-track geometry, including reverse traversal, actual
+    // station edits and genuine branches. The commuter-rail parent stops at
+    // only the endpoints while its local connector serves every station.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var longParent = add_custom_line('Harlem Test','subway-line-long','#0039A6','#FFFFFF','commuter_rail');
+      make_connector(longParent,'Local'); make_connector(longParent,'Reverse'); make_connector(longParent,'Branch');
+      var longLocal = find_line_by_name('Harlem Test-Local');
+      var longReverse = find_line_by_name('Harlem Test-Reverse');
+      var longBranch = find_line_by_name('Harlem Test-Branch');
+      for(var j=0;j<16;j++) {
+        var station = new Station(40.75+j*0.002,-73.99+Math.sin(j/4)*0.005,'Long local '+j,'Test');
+        N_stations.push(station);
+      }
+      var fork = new Station(40.765,-73.96,'Actual branch','Test'); N_stations.push(fork);
+      // A competing unrelated line is registered first at the endpoints.
+      var alternate = find_line_by_name('Q');
+      [0,16,15].forEach(id=>alternate.insert_station_at_pos(id,alternate.stations.length));
+      for(var j=0;j<16;j++) longLocal.insert_station_at_pos(j,j);
+      [0,15].forEach(id=>longParent.insert_station_at_pos(id,longParent.stations.length));
+      [15,0].forEach(id=>longReverse.insert_station_at_pos(id,longReverse.stations.length));
+      [0,16,15].forEach(id=>longBranch.insert_station_at_pos(id,longBranch.stations.length));
+      redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD);`);
+    const verifyLong = () => {
+      assert(run('JSON.stringify(longParent.draw_map)===JSON.stringify(longLocal.stations)'), 'Long skipped stretch must follow every local station');
+      assert(run('JSON.stringify(longReverse.draw_map)===JSON.stringify(longLocal.stations.slice().reverse())'), 'Reverse branch follows the same corridor');
+      assert(run('JSON.stringify(longBranch.draw_map)===JSON.stringify([0,16,15])'), 'A branch with its own intermediate stop keeps its own alignment');
+      assert(run('longParent.stations.length===2 && longLocal.stations.length===longParent.tracks.length+1'));
+      assert(run('longParent.tracks.every((track,i)=>JSON.stringify(track.getPath())===JSON.stringify(longLocal.tracks[i].getPath()) && track.options.offset===longLocal.tracks[i].options.offset)'), 'Same-group rendered tracks share exactly the same curve and offset');
+      assert(run('trip_trace_service_route(longParent,false).length===1 && trip_trace_service_route(longParent,false)[0].parts.length===longLocal.stations.length-1'));
+      assert(run('trip_trace_service_route(longReverse,false)[0].from===15 && trip_trace_service_route(longReverse,true)[0].from===0'));
+      assert(run('longLocal.stations.slice(1,-1).every(id=>trip_trace_graph().get(id).every(edge=>edge.line!==longParent && edge.line!==longReverse))'), 'Pass-through stations are not boarding stops');
+      assert(run('longLocal.stations.slice(1,-1).every(id=>!N_stations[id].lines.includes(longParent.id))'), 'Drawing-only stops never become service assignments');
+    };
+    verifyLong();
+    // Add a station using the real map editing handler, then delete it.
+    // Its position is more than eight intervals from the start of the long service.
+    run(`geocode_to_station({latlng:{lat:40.773,lng:-73.99+Math.sin(11.5/4)*0.005},name:'New local',info:'Test'},longLocal,'Manhattan','Test');
+      var addedLongId = N_stations[N_stations.length-1].id;`);
+    assert(run('longParent.draw_map.includes(addedLongId) && !longParent.stations.includes(addedLongId)'));
+    verifyLong();
+    run(`delete_station_event.call($('<div id="delete-'+addedLongId+'">')[0]);`);
+    assert(run('!longParent.draw_map.includes(addedLongId)'));
+    verifyLong();
+    // Assigning and removing a stop on the parent must leave the track in
+    // place, but the service graph must reflect the new stopping pattern.
+    run(`build_to_station_event.call($('<div id="build-10" class="line-'+longParent.id+'">')[0]);`);
+    assert(run('longParent.stations.includes(10) && trip_trace_service_route(longParent,false).length===2'));
+    run(`remove_line_from_station_event.call($('<div id="10:'+longParent.id+'">')[0]);`);
+    verifyLong();
+    // Selective redraw must render exactly the same geometry as a full rebuild,
+    // even after an edit several stations from the express stopping points.
+    const beforeFull = run('JSON.stringify(N_lines.map(l=>l.tracks.map(t=>[t.getPath(),t.options.offset])))');
+    run('redraw_all_lines()');
+    assert.equal(run('JSON.stringify(N_lines.map(l=>l.tracks.map(t=>[t.getPath(),t.options.offset])))'), beforeFull);
+    const longSave = snapshot(run);
+    load(run, longSave);
+    run(`longParent=find_line_by_name('Harlem Test'); longLocal=find_line_by_name('Harlem Test-Local');
+      longReverse=find_line_by_name('Harlem Test-Reverse'); longBranch=find_line_by_name('Harlem Test-Branch');`);
+    verifyLong();
+    // Loading canonicalizes station line membership into ID order.
+    const normalizedLongSave = saved => {
+      saved.stations.forEach(station=>station.lines.sort((a,b)=>a-b));
+      return saved;
+    };
+    assert.deepEqual(normalizedLongSave(snapshot(run)), normalizedLongSave(longSave), 'An extended shared path is regenerated on save/reload');
+
+    // N and Q can share a direct corridor even if another same-color service
+    // takes a different, longer route. Do not replace the first independent
+    // corridor just because another route includes more stations.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`for(var j=0;j<13;j++) N_stations.push(new Station(40.75+j*0.002,-73.99,'Alternative '+j,'Test'));
+      var narrowN=find_line_by_name('N'), narrowQ=find_line_by_name('Q'), narrowR=find_line_by_name('R');
+      [0,12].forEach(id=>narrowN.insert_station_at_pos(id,narrowN.stations.length));
+      [0,11,12].forEach(id=>narrowQ.insert_station_at_pos(id,narrowQ.stations.length));
+      for(var j=0;j<13;j++) narrowR.insert_station_at_pos(j,j);
+      redraw_all_lines();`);
+    assert(run('JSON.stringify(narrowN.draw_map)===JSON.stringify([0,11,12])'), 'A longer unrelated detour must not displace the original corridor');
+    assert(run('trip_trace_service_route(narrowN,false).length===1'));
+    assertNoInactiveLinks(run);
+    // Unlimited sharing also applies to independent routes of the same
+    // transit mode. A long unrelated cross-mode route is NOT evidence of a
+    // shared corridor (e.g. local light rail between two commuter stations).
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`for(var j=0;j<20;j++) N_stations.push(new Station(40.75+j*0.001,-73.99,'Mode '+j,'Test'));
+      var modeA=find_line_by_name('A'), modeC=find_line_by_name('C');
+      var modeRail=add_custom_line('Mode Rail','subway-line-long','#0039A6','#FFFFFF','commuter_rail');
+      [0,19].forEach(id=>modeA.insert_station_at_pos(id,modeA.stations.length));
+      [0,19].forEach(id=>modeRail.insert_station_at_pos(id,modeRail.stations.length));
+      for(var j=0;j<20;j++) modeC.insert_station_at_pos(j,j);
+      redraw_all_lines();`);
+    assert(run('JSON.stringify(modeA.draw_map)===JSON.stringify(modeC.stations)'), 'Independent same-mode routes can skip any number of stations');
+    assert(run('JSON.stringify(modeRail.draw_map)===JSON.stringify([0,19])'), 'Unrelated transit modes must not acquire a long detour');
+    assert(run('JSON.stringify(shared_track_lines(0,19))===JSON.stringify([modeRail.id])'), 'Only services using an actual edge contribute to its track offset');
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

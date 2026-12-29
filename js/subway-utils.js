@@ -91,6 +91,40 @@ function redraw_all_lines() {
     station_layer.bringToFront();
 }
 
+// Station edits can affect a shared stretch anywhere along a route. Rebuild
+// all inexpensive draw maps so there is no distance cap on dependency
+// detection, but only regenerate controls and redraw services whose geometry
+// changed or whose shared tracks depend on it.
+function redraw_affected_lines(edited_ids) {
+    var changed = new Set(edited_ids);
+    var old_maps = N_lines.map(function (line) { return line.draw_map.slice(); });
+    N_lines.forEach(function (line) {
+        var old = old_maps[line.id];
+        line.generate_draw_map();
+        if (old.length !== line.draw_map.length ||
+            old.some(function (id, i) { return id !== line.draw_map[i]; })) {
+            changed.add(line.id);
+        }
+    });
+
+    var affected_stations = new Set();
+    changed.forEach(function (id) {
+        var line = N_lines[id];
+        old_maps[id].forEach(function (station) { affected_stations.add(station); });
+        line.draw_map.forEach(function (station) { affected_stations.add(station); });
+        line.generate_control_points();
+    });
+
+    N_lines.forEach(function (line) {
+        if (changed.has(line.id) ||
+            old_maps[line.id].some(function (id) { return affected_stations.has(id); }) ||
+            line.draw_map.some(function (id) { return affected_stations.has(id); })) {
+            line.draw();
+        }
+    });
+    station_layer.bringToFront();
+}
+
 function average_control_points(cpta) {
 
     // Takes in a 3d array of pairs of control points (each control point being an x,y pair)

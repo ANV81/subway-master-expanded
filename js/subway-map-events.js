@@ -88,43 +88,10 @@ function delete_station_event(e) {
 
     var station_id = Number($(this).attr('id').replace('delete-', ''));
     var station = N_stations[station_id];
-
-    var impacted_lines = N_stations[station_id].drawmaps();
-    var station_lines = impacted_lines;
-
-    for (var i = 0; i < station_lines.length; i++) {
-        var line_id = station_lines[i];
-        var line = N_lines[line_id];
-
-        var index = line.stations.indexOf(station_id);
-
-        var start_index = Math.max(0, index - SHARED_STRETCH_THRESHOLD);
-        var end_index = Math.min(index + SHARED_STRETCH_THRESHOLD, line.stations.length);
-
-        // Add drawmaps of nearby stations
-        for (var j = start_index; j < end_index; j++) {
-            var drawmaps = N_stations[line.stations[j]].drawmaps();
-            for (var k = 0; k < drawmaps.length; k++) {
-                if (!is_in_array(drawmaps[k], impacted_lines)) {
-                    impacted_lines.push(drawmaps[k]);
-                }
-            }
-        }
-
-    }
-
-    N_stations[station_id].del();
-
-
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].generate_draw_map();
-        N_lines[impacted_lines[i]].generate_control_points();
-    }
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].draw();
-    }
-
-    station_layer.bringToFront();
+    var impacted_lines = station.drawmaps().concat(station.lines);
+    station.del();
+    // A local edit can change a pass-through corridor far from the station.
+    redraw_affected_lines(impacted_lines);
     regenerate_popups();
     generate_route_diagram(N_active_line);
     calculate_total_ridership();
@@ -137,40 +104,10 @@ function remove_line_from_station_event(e) {
     var station_id_to_remove = parseInt(event_comps[0]);
     var line_id_to_remove = parseInt(event_comps[1]);
 
-    var impacted_lines = N_stations[station_id_to_remove].drawmaps();
-    var station_lines = N_stations[station_id_to_remove].lines;
-
-    for (var i = 0; i < station_lines.length; i++) {
-        var line_id = station_lines[i];
-        var line = N_lines[line_id];
-
-        var new_index = line.stations.indexOf(station_id_to_remove);
-
-        var start_index = Math.max(0, new_index - SHARED_STRETCH_THRESHOLD);
-        var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, line.stations.length);
-
-        // Add drawmaps of nearby stations
-        for (var j = start_index; j < end_index; j++) {
-            var drawmaps = N_stations[line.stations[j]].drawmaps();
-            for (var k = 0; k < drawmaps.length; k++) {
-                if (!is_in_array(drawmaps[k], impacted_lines))
-                    impacted_lines.push(drawmaps[k]);
-            }
-        }
-
-    }
-
+    var station = N_stations[station_id_to_remove];
+    var impacted_lines = station.drawmaps().concat(station.lines, [line_id_to_remove]);
     N_lines[line_id_to_remove].remove_station(station_id_to_remove);
-
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].generate_draw_map();
-        N_lines[impacted_lines[i]].generate_control_points();
-    }
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].draw();
-    }
-
-    station_layer.bringToFront();
+    redraw_affected_lines(impacted_lines);
 
     regenerate_popups();
     generate_route_diagram(N_active_line);
@@ -184,48 +121,18 @@ function build_to_station_event(e) {
 
 
     var station_id = Number($(this).attr('id').replace('build-', ''));
-    var impacted_lines = N_stations[station_id].drawmaps();
-
     var build_classes = $(this).attr('class').split(' ');
     var station_lines = [];
-    for (c in build_classes) {
+    for (var c in build_classes) {
         if (build_classes[c].indexOf('line-') > -1) {
-            var line = build_classes[c].replace('line-', '');
-            station_lines.push(parseInt(line));
-            if (!is_in_array(parseInt(line), impacted_lines))
-                impacted_lines.push(parseInt(line));
+            station_lines.push(parseInt(build_classes[c].replace('line-', '')));
         }
     }
 
-    for (var i = 0; i < station_lines.length; i++) {
-        var line_id = station_lines[i];
-        var line = N_lines[line_id];
-
-        var new_index = line.insert_station(parseInt(station_id));
-
-        var start_index = Math.max(0, new_index - SHARED_STRETCH_THRESHOLD);
-        var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, line.stations.length);
-
-        // Add drawmaps of nearby stations
-        for (var j = start_index; j < end_index; j++) {
-            var drawmaps = N_stations[line.stations[j]].drawmaps();
-            for (var k = 0; k < drawmaps.length; k++) {
-                if (!is_in_array(drawmaps[k], impacted_lines))
-                    impacted_lines.push(drawmaps[k]);
-            }
-        }
-
-    }
-
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].generate_draw_map();
-        N_lines[impacted_lines[i]].generate_control_points();
-    }
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].draw();
-    }
-
-    station_layer.bringToFront();
+    station_lines.forEach(function (id) {
+        N_lines[id].insert_station(station_id);
+    });
+    redraw_affected_lines(station_lines);
 
     calculate_ridership(station_id, RIDERSHIP_NOCHANGE);
     calculate_total_ridership();

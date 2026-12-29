@@ -451,3 +451,43 @@ Regression coverage fills all 48 legacy slots, creates additional connectors
 interleaved with custom main lines, and verifies selector rebuild, parent
 inheritance, station membership, trip tracing, reload, and cascading deletion.
 The complete game regression suite passed.
+
+## Extended shared-track drawing
+
+Shared track geometry no longer has an eight-station-interval search limit
+for related or same-mode services. Each consecutive pair of authored stops
+can borrow intermediate drawing points from another service that serves both
+endpoints, in either direction. The draw map is regenerated from the
+authored station lists, never from saved derived geometry.
+
+A parent and its connectors (including express variants) take precedence
+over independent routes, then same-color same-mode routes. A related service
+may refine a matching ordered path with more intermediate points. Route ID
+order resolves equally plausible independent candidates deterministically.
+The inferred stretch cannot include another served stop out of order, an
+inactive station, or a previously used drawing point. Different-mode,
+unrelated routes retain only the pre-existing short-stretch fallback, so a
+long commuter-rail express does not inadvertently wind through a light-rail
+line that happens to share two interchange stations. A genuine branch with
+its own intermediate stations stays separate. If multiple possible
+alignments have only the same endpoints, the existing data format cannot
+represent an explicit alignment choice; inference remains deterministic.
+
+Parallel track offsets now use actual adjacent drawing points, rather than
+simply checking membership at both endpoints. On a station edit, all
+lightweight draw maps are regenerated to detect changes anywhere along a
+long corridor; only affected services and their shared tracks are rendered
+again. Existing saved files, station assignments, ridership/fare logic and
+trip tracing stop semantics are unchanged.
+
+Verification: the full npm game regression suite passed, including 2027 and
+legacy scoring baselines. Added regression coverage for a 14-stop skip,
+reverse alignment, independent same-mode services, competing branches,
+cross-mode detour avoidance, actual curve/offset equality, selective versus
+full redraw, station creation/deletion and assignment/removal, nonboarding
+pass-through stations, and save/reload. A separate local test on a copy of
+a previously supplied 1,316-active-station map simulated the described
+Harlem Line stopping pattern: Fordham Plaza to White Plains Station
+traversed all 11 intervening local stations on 12 geometrically matching
+track segments without adding stops. This was headless DOM verification,
+not a hands-on Windows/browser playtest.

@@ -202,6 +202,8 @@ class Station {
             this.marker.setRadius(MARKER_RADIUS_HUGE);
         } else if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_LARGE_THRESHOLD || this.lines.length > 8) {
             this.marker.setRadius(MARKER_RADIUS_LARGE);
+        } else {
+            this.marker.setRadius(MARKER_RADIUS_DEFAULT);
         }
         if (this.drawmaps().length > this.lines.length || this.lines.length == 1) {
             this.marker.setStyle({color: "white", fillColor: "black", weight: 2});
@@ -218,7 +220,7 @@ function geocode_to_station(geo, line, borough, neighborhood) {
     var N_station = new Station(geo.latlng.lat, geo.latlng.lng, geo.name, geo.info);
 
     N_stations[N_station.id] = N_station;
-    var new_index = line.insert_station(N_station.id);
+    line.insert_station(N_station.id);
 
     N_station.borough = borough;
     N_station.neighborhood = neighborhood;
@@ -227,28 +229,8 @@ function geocode_to_station(geo, line, borough, neighborhood) {
 
     N_station.marker.openPopup();
 
-    var impacted_lines = [line.id];
-    // Add drawmaps of nearby stations
-    var start_index = Math.max(0, new_index - SHARED_STRETCH_THRESHOLD);
-    var end_index = Math.min(new_index + SHARED_STRETCH_THRESHOLD, line.stations.length);
-    for (var j = start_index; j < end_index; j++) {
-        for (var k = 0; k < N_stations[line.stations[j]].drawmaps().length; k++) {
-            var drawmaps = N_stations[line.stations[j]].drawmaps();
-            if (!is_in_array(drawmaps[k], impacted_lines)) {
-                impacted_lines.push(drawmaps[k]);
-            }
-        }
-    }
-
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].generate_draw_map();
-        N_lines[impacted_lines[i]].generate_control_points();
-    }
-    for (var i = 0; i < impacted_lines.length; i++) {
-        N_lines[impacted_lines[i]].draw();
-    }
-
-    station_layer.bringToFront();
+    // Rebuild shared paths even when an express service's next stop is far away.
+    redraw_affected_lines([line.id]);
     generate_route_diagram(N_active_line);
 
     calculate_total_ridership();

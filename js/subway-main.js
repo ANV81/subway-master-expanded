@@ -111,6 +111,7 @@ $('#custom-line').click(function(e) {
         $('#custom-line-options').hide();
         N_custom_line_shown = false;
     } else {
+        close_express_panel();
         close_edit_line_panel();
         close_connector_panel();
         close_delete_line_panel();
@@ -144,6 +145,7 @@ function initialize_game_state() {
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
     trip_trace_close();
+    close_express_panel();
     close_edit_line_panel();
     station_layer.clearLayers();
     curve_layer.clearLayers();
@@ -290,6 +292,7 @@ $(function() {
 
     initialize_trip_trace();
     initialize_edit_line_controls();
+    initialize_express_controls();
     initialize_custom_line_colors();
     initialize_startup_assets();
     calculate_total_ridership();

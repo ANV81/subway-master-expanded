@@ -46,6 +46,26 @@ The built-in M and V services use the orange group, and H uses the blue
 group. The M remains in the primary selector; H and V remain available
 under Show Additional Lines. Their route IDs have not changed.
 
+## Add an express route
+
+Select a main line and choose **Add Express Route**. Confirm the existing line
+in the dropdown, then select **Create Express**. The game creates a separately
+selectable diamond bullet with the same text, colors and transit category,
+using the name `6 Express` for a source line named `6`, for example. It starts
+with no stops: use Build on the stations you want the express to serve or
+create new stations. The circular local route is unchanged. The express is
+automatically selected and shown under Additional Lines.
+
+Any main line with an assigned category and a one- or two-character bullet
+can be used. Connectors and existing diamonds cannot be sources. An exact
+duplicate diamond is rejected. You can edit the express's colors, category
+and short display text or delete it independently; these settings are copied
+once, not linked to the source line. A connector of an express route inherits
+the diamond. A diamond alone does not make a train skip stops automatically:
+only the stations you build on the express route are stops. Diamond bullets
+also appear in station popups, route diagrams and trip tracing, and save and
+reload normally.
+
 ## Edit a line
 
 Choose **Edit Line** below Add Line Connector and immediately above
@@ -56,20 +76,21 @@ service in the dropdown; there is no name input, and changing the display
 text does not rename the service. Built-in lines and all
 connectors are excluded from the editor. The live preview uses the existing
 bullet-shape rule (short labels are round, longer labels are extended);
-there is no shape setting. Existing nondefault shapes are preserved if
-the display label is unchanged.
+there is no shape setting. Express routes keep their diamond shape, including
+when their short display label is changed.
 
 Connectors inherit their main line's bullet, colors and category. Their names,
 parent relationships, service role, station membership and IDs remain locked.
 Selectors use immutable IDs. Separate main lines may display the same bullet
 text in different background colors (or different text in the same color).
-Add Custom Line and Edit Line reject new duplicates of both visible text and
-background color, even if the text color differs. Create each route with a
+Add Custom Line and Edit Line reject new duplicates of visible text,
+background color and diamond-versus-regular shape, even if the text color differs. Create each route with a
 unique stored name, then use Edit Line to share a display label if desired.
 Existing saved duplicates and built-in services remain unchanged; connectors
 continue to share their parent's bullet. Updates appear in the map, station
 popups, route diagram and trip trace. Station popups show one bullet per
-visible text and background color, even when multiple services share it.
+visible text, background color and diamond-versus-regular shape, even when
+multiple services share it.
 Different-colored bullets remain separate. To remove a specific served route
 with a shared bullet, select that route first and click its bullet in the
 station popup; the tooltip identifies the single route that will be removed.

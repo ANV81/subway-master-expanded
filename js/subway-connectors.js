@@ -207,7 +207,7 @@ function add_connector_button(line) {
   btn.attr('id', id);
   btn.attr('data-connector', line.name);
   btn.attr('data-line-id', line.id);
-  btn.css({ 'background-color': line.color_bg, 'color': line.color_text });
+  btn.css({ 'background-color': line.color_bg, 'color': line.color_text, '--route-bullet-bg': line.color_bg });
   btn.find('.content').html(line.html);
   btn.find('.tooltiptext').text(line.name + ' Connector');
   if (was_selected) btn.addClass('subway-selected');
@@ -303,20 +303,20 @@ function make_connector(parent, suffix) {
 function add_panel_styles() {
   if ($('#connector-panel-style').length) return;
   $('<style id="connector-panel-style">').text(
-    '#connector-panel, #delete-line-panel, #edit-line-panel { margin: 6px 0; padding: 8px; border: none; border-radius: 4px; color: #fff;' +
+    '#connector-panel, #delete-line-panel, #edit-line-panel, #express-panel { margin: 6px 0; padding: 8px; border: none; border-radius: 4px; color: #fff;' +
     '  background: transparent; font-size: 13px; box-sizing: border-box; }' +
-    '#connector-panel .cp-row, #delete-line-panel .cp-row, #edit-line-panel .cp-row { margin-bottom: 4px; }' +
-    '#connector-panel label, #delete-line-panel label, #edit-line-panel label { display: block; font-weight: bold; margin-bottom: 2px; }' +
+    '#connector-panel .cp-row, #delete-line-panel .cp-row, #edit-line-panel .cp-row, #express-panel .cp-row { margin-bottom: 4px; }' +
+    '#connector-panel label, #delete-line-panel label, #edit-line-panel label, #express-panel label { display: block; font-weight: bold; margin-bottom: 2px; }' +
     '#connector-panel select, #connector-panel input, #delete-line-panel select, #edit-line-panel select { width: 50%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
     '#connector-panel input::placeholder { color: #ccc; }' +
-    '#connector-panel option, #delete-line-panel option, #delete-line-panel optgroup, #edit-line-panel option, #edit-line-panel optgroup { background: #333; color: #fff; }' +
-    '#edit-line-panel select, #edit-line-panel input { width: 100%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
+    '#connector-panel option, #delete-line-panel option, #delete-line-panel optgroup, #edit-line-panel option, #edit-line-panel optgroup, #express-panel option { background: #333; color: #fff; }' +
+    '#edit-line-panel select, #edit-line-panel input, #express-panel select { width: 100%; box-sizing: border-box; padding: 3px; background: transparent; color: #fff; border: 1px solid #ddd; }' +
     '#connector-preview, #delete-line-preview { color: #ddd; margin-bottom: 4px; }' +
     '#connector-message, #delete-line-message { margin-bottom: 4px; }' +
     '#connector-preview:empty, #connector-message:empty, #delete-line-preview:empty, #delete-line-message:empty { display: none; }' +
     '#connector-message.cp-error, #delete-line-message.cp-error { color: #c00; }' +
     '#connector-message.cp-ok, #delete-line-message.cp-ok { color: #080; }' +
-    '#connector-panel .cp-buttons button, #delete-line-panel .cp-buttons button, #edit-line-panel .cp-buttons button { margin-right: 4px; cursor: pointer; }' +
+    '#connector-panel .cp-buttons button, #delete-line-panel .cp-buttons button, #edit-line-panel .cp-buttons button, #express-panel .cp-buttons button { margin-right: 4px; cursor: pointer; }' +
     '#connector-group [data-connector][style*="display: block"] { display: inline-block !important; }' +
     '#custom-connector-group [data-connector] { display: inline-block !important; }' +
     // v9 visibility rules: hidden unless "Show Additional Lines" is on, and never shown when empty.
@@ -378,6 +378,7 @@ function update_connector_preview() {
 }
 
 function open_connector_panel() {
+  close_express_panel();
   close_edit_line_panel();
   close_delete_line_panel();
   fill_connector_parent_list();
@@ -639,6 +640,7 @@ function update_delete_line_preview() {
 }
 
 function open_delete_line_panel() {
+  close_express_panel();
   close_edit_line_panel();
   close_connector_panel();
   fill_delete_line_list();

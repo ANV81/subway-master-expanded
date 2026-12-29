@@ -953,3 +953,40 @@ div.game-start-greyed {
     color: #ddd;
     overflow-wrap: anywhere;
 }
+
+/* Express diamond: draw the colored shape behind upright text. The parent
+   stays unclipped so station and connector tooltips still work. */
+.subway-line-diamond {
+    width: 28px;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent !important;
+}
+.subway-line-diamond::before, .subway-line-diamond.subway-selected::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--route-bullet-bg);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    pointer-events: none;
+}
+.subway-line-diamond.subway-selected {
+    border: 0;
+}
+.subway-line-diamond.subway-selected::before { background-color: #000; }
+.subway-line-diamond.subway-selected::after { inset: 3px; }
+.subway-line-diamond .content { z-index: 1; height: auto; }
+.subway-line-diamond .tooltiptext { z-index: 2; }
+.subway-line-mini.subway-line-diamond {
+    width: 14px;
+    font-size: 7px;
+}
+.subway-line-mini.subway-line-diamond .content { margin-top: -3.5px; }
+.trip-trace-bullet-diamond {
+    border: 0;
+    border-radius: 0;
+    line-height: 28px;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+#express-panel .cp-row:has(#express-preview-bullet) { display: flex; align-items: center; gap: 5px; }
+#express-message:not(:empty) { margin: 4px 0; }

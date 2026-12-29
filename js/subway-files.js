@@ -116,7 +116,8 @@ function load_game_json(data) {
         // marker opts built-in lines into restoring edited appearance.
         if (d.id < CONNECTOR_FIRST_ID && d.appearance_customized === true && line.name === d.name) {
             line.html = d.html;
-            line.css = /(?:^|\s)subway-line-long(?:\s|$)/.test(d.css) ? 'subway-line-long' : 'subway-line';
+            line.css = is_diamond_bullet(d.css) ? EXPRESS_BULLET_CLASS :
+                /(?:^|\s)subway-line-long(?:\s|$)/.test(d.css) ? 'subway-line-long' : 'subway-line';
             line.color_bg = d.color_bg;
             line.color_text = d.color_text;
             line.appearance_customized = true;

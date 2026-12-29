@@ -83,7 +83,7 @@ class Station {
             var line_id = this.lines[i];
             var shown = N_lines[line_id];
             shown = route_category_parent(shown) || shown;
-            var key = bullet_identity(bullet_text(shown.html), shown.color_bg);
+            var key = bullet_identity(bullet_text(shown.html), shown.color_bg, shown.css);
             var group = groups.find(function (g) { return g.key == key; });
             if (!group) { group = {key: key, shown: shown, ids: []}; groups.push(group); }
             group.ids.push(line_id);
@@ -96,7 +96,7 @@ class Station {
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             var target = (N_active_line && g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
-            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="background-color: '+g.shown.color_bg+'; color: '+g.shown.color_text+';"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete ' +encode_line_text(N_lines[target].name)+'</span></div>';
+            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="'+route_bullet_color_style(g.shown)+'"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete ' +encode_line_text(N_lines[target].name)+'</span></div>';
         }
         station_content += ' </div>';
 
@@ -104,7 +104,7 @@ class Station {
 
         // Build shows whenever the selected line isn't at this station.
         if (N_active_line && N_active_line.stations.indexOf(this.id) === -1) {
-            station_content += '<div class="station-content-button station-build line-'+N_active_line.id.toString()+'" id="build-'+this.id.toString()+'">Build <div class="subway-line-mini '+N_active_line.css+'" style="background-color: '+N_active_line.color_bg+'; color: '+N_active_line.color_text+';"><div class="height_fix"></div><div class="content">'+N_active_line.html+'</div></div></div>';
+            station_content += '<div class="station-content-button station-build line-'+N_active_line.id.toString()+'" id="build-'+this.id.toString()+'">Build <div class="subway-line-mini '+N_active_line.css+'" style="'+route_bullet_color_style(N_active_line)+'"><div class="height_fix"></div><div class="content">'+N_active_line.html+'</div></div></div>';
         }
 
         station_content += '<div class="station-content-button station-delete ';

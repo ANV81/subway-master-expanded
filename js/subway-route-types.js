@@ -55,9 +55,22 @@ function set_route_category(line, category) {
     return true;
 }
 
+// Diamond is a service's appearance, not a connector or a new transit category.
+function is_diamond_bullet(css) {
+    return /(?:^|\s)subway-line-diamond(?:\s|$)/.test(css || '');
+}
+
+var EXPRESS_BULLET_CLASS = 'subway-line subway-line-diamond';
+
+function route_bullet_color_style(line) {
+    return 'background-color: ' + line.color_bg + '; color: ' + line.color_text +
+        '; --route-bullet-bg: ' + line.color_bg + ';';
+}
+
 // Route appearance is independent of category. Retain the current shape when
 // its label is unchanged; for a new label use the existing length rule.
 function line_bullet_class(line, label) {
+    if (is_diamond_bullet(line.css)) return EXPRESS_BULLET_CLASS;
     if (label === bullet_text(line.html)) return /(?:^|\s)subway-line-long(?:\s|$)/.test(line.css) ? 'subway-line-long' : 'subway-line';
     return Array.from(label).length > 2 ? 'subway-line-long' : 'subway-line';
 }
@@ -66,18 +79,19 @@ function encode_line_text(text) {
     return $('<div>').text(text).html();
 }
 
-// Main services may share a label or a background, but not both. Compare
+// Main services may share a label or background if their bullet identity differs. Compare
 // visible text (not HTML encoding) and the case-insensitive hex background.
-// Text color, category and shape do not make a duplicate bullet distinct.
-function bullet_identity(label, bg) {
-    return JSON.stringify([String(label).trim().replace(/[ \t\r\n\f]+/g, ' ').normalize('NFC'), String(bg).toUpperCase()]);
+// Only a diamond versus a regular bullet distinguishes an express service.
+// Text color, category and the ordinary round/long distinction do not.
+function bullet_identity(label, bg, css) {
+    return JSON.stringify([String(label).trim().replace(/[ \t\r\n\f]+/g, ' ').normalize('NFC'), String(bg).toUpperCase(), is_diamond_bullet(css)]);
 }
 
-function find_bullet_conflict(label, bg, exceptLine) {
-    var key = bullet_identity(label, bg);
+function find_bullet_conflict(label, bg, exceptLine, css) {
+    var key = bullet_identity(label, bg, css);
     return N_lines.find(function (line) {
         return line && line !== exceptLine && line.name !== 'N/A' && !looks_like_connector(line) &&
-            bullet_identity(bullet_text(line.html), line.color_bg) === key;
+            bullet_identity(bullet_text(line.html), line.color_bg, line.css) === key;
     }) || null;
 }
 
@@ -94,8 +108,8 @@ function route_bullet_group_key(line) {
 function update_line_button_appearance(button, line) {
     if (!line || line.name === 'N/A') return;
     var label = bullet_text(line.html);
-    button.removeClass('subway-line subway-line-long').addClass(line_bullet_class(line, label));
-    button.css({'background-color': line.color_bg, 'color': line.color_text});
+    button.removeClass('subway-line subway-line-long subway-line-diamond').addClass(line_bullet_class(line, label));
+    button.css({'background-color': line.color_bg, 'color': line.color_text, '--route-bullet-bg': line.color_bg});
     if (!button.hasClass('subway-shuttle-add')) button.children('.content').text(label);
     button.attr('title', line.name);
 }
@@ -154,12 +168,13 @@ function apply_line_edit(line, values) {
     var bg = String(values.bg || '').toUpperCase(), fg = String(values.fg || '').toUpperCase();
     var category = values.category;
     if (!label || (label !== bullet_text(line.html) && Array.from(label).length > 20)) return 'Enter bullet text of 1–20 characters.';
+    if (is_diamond_bullet(line.css) && Array.from(label).length > 2) return 'Diamond bullets use 1–2 characters.';
     if (!is_css_color(bg) || !is_css_color(fg)) return 'Enter valid six-digit hex colors.';
     if (!selectable_route_category(category)) return 'Choose a transit category.';
     // Existing saved duplicates are not rewritten or prevented from changing
     // unrelated metadata. Only an edit that introduces a collision is blocked.
-    if (bullet_identity(label, bg) !== bullet_identity(bullet_text(line.html), line.color_bg)) {
-        var conflict = find_bullet_conflict(label, bg, line);
+    if (bullet_identity(label, bg, line.css) !== bullet_identity(bullet_text(line.html), line.color_bg, line.css)) {
+        var conflict = find_bullet_conflict(label, bg, line, line.css);
         if (conflict) return bullet_conflict_message(conflict);
     }
 
@@ -206,16 +221,18 @@ function update_edit_line_preview() {
     var label = $('#edit-line-bullet').val().trim();
     var bg = $('#edit-line-bg').val(), fg = $('#edit-line-text').val();
     var bullet = $('#edit-line-preview-bullet');
-    bullet.removeClass('subway-line subway-line-long').addClass(line_bullet_class(line, label));
+    bullet.removeClass('subway-line subway-line-long subway-line-diamond').addClass(line_bullet_class(line, label));
     bullet.css({'background-color': is_css_color(bg) ? bg : line.color_bg,
-        'color': is_css_color(fg) ? fg : line.color_text});
+        'color': is_css_color(fg) ? fg : line.color_text,
+        '--route-bullet-bg': is_css_color(bg) ? bg : line.color_bg});
     bullet.children('.content').text(label || '?');
 }
 
 function update_edit_line_selection() {
     var line = find_line_by_id($('#edit-line-line').val());
     var valid = editable_line(line);
-    $('#edit-line-bullet').val(valid ? bullet_text(line.html) : '').prop('disabled', !valid);
+    $('#edit-line-bullet').val(valid ? bullet_text(line.html) : '').prop('disabled', !valid)
+        .attr('maxlength', valid && is_diamond_bullet(line.css) ? 2 : 20);
     $('#edit-line-bg').val(valid ? line.color_bg : '').prop('disabled', !valid);
     $('#edit-line-text').val(valid ? line.color_text : '').prop('disabled', !valid);
     var category = valid ? get_route_category(line) : null;
@@ -240,6 +257,7 @@ function close_edit_line_panel() {
 
 function open_edit_line_panel() {
     if (!has_editable_lines()) return;
+    close_express_panel();
     close_connector_panel();
     close_delete_line_panel();
     $('#custom-line-options').hide();
@@ -294,5 +312,104 @@ function initialize_edit_line_controls() {
         e.stopPropagation();
         if (e.type === 'keydown' && e.key === 'Enter') { e.preventDefault(); submit_edit_line_panel(); }
         if (e.type === 'keydown' && e.key === 'Escape') close_edit_line_panel();
+    }).on('click', function (e) { e.stopPropagation(); });
+}
+
+// Express routes are independent services. Copy the source line's current
+// appearance and category once, and let the player build only its stops.
+function eligible_express_source(line) {
+    if (!line || line.name === 'N/A' || line.branch || looks_like_connector(line) ||
+        is_diamond_bullet(line.css) || !selectable_route_category(get_route_category(line))) return false;
+    var label = bullet_text(line.html);
+    return label.length > 0 && Array.from(label).length <= 2;
+}
+
+function express_route_error(source) {
+    if (!eligible_express_source(source)) return 'Choose a main line with a 1–2 character bullet and an assigned category.';
+    var conflict = find_bullet_conflict(bullet_text(source.html), source.color_bg, null, EXPRESS_BULLET_CLASS);
+    if (conflict) return 'An express bullet already exists: ' + conflict.name + '.';
+    if (find_line_by_name(source.name + ' Express', 1)) return 'A line named ' + source.name + ' Express already exists.';
+    return null;
+}
+
+function make_express_route(source) {
+    var err = express_route_error(source);
+    if (err) return {error: err};
+    var line = new Line(source.name + ' Express', encode_line_text(bullet_text(source.html)),
+        EXPRESS_BULLET_CLASS, source.color_bg, source.color_text, get_route_category(source));
+    N_lines.push(line);
+    sync_line_color_groups();
+    add_custom_line_selector(line.html, line.css, line.color_bg, line.color_text, line);
+    refresh_line_controls();
+    return {line: line};
+}
+
+function update_express_preview() {
+    var source = find_line_by_id($('#express-source').val());
+    var preview = $('#express-preview-bullet');
+    var valid = eligible_express_source(source);
+    preview.toggle(valid);
+    if (valid) {
+        preview.css({'background-color': source.color_bg, 'color': source.color_text,
+            '--route-bullet-bg': source.color_bg});
+        preview.children('.content').text(bullet_text(source.html));
+    }
+    var err = express_route_error(source);
+    $('#express-message').text(err || '');
+    $('#express-create').prop('disabled', !!err);
+}
+
+function close_express_panel() {
+    $('#express-panel').hide();
+    $('#add-express-btn').attr('aria-expanded', 'false');
+}
+
+function open_express_panel() {
+    close_custom_line_color_pickers();
+    $('#custom-line-options').hide();
+    N_custom_line_shown = false;
+    close_edit_line_panel();
+    close_connector_panel();
+    close_delete_line_panel();
+    var select = $('#express-source').empty();
+    N_lines.filter(eligible_express_source).forEach(function (line) {
+        $('<option>').val(line.id).text(line.name + ' · ' + route_category_label(line)).appendTo(select);
+    });
+    var selected = route_category_parent(N_active_line) || N_active_line;
+    if (eligible_express_source(selected)) select.val(String(selected.id));
+    if (!select.find('option').length) select.append($('<option>').val('').text('No eligible main lines').prop('disabled', true));
+    update_express_preview();
+    $('#express-panel').show();
+    $('#add-express-btn').attr('aria-expanded', 'true');
+    select.focus();
+    var section = $('#option-section-lines');
+    var top = section.scrollTop() + $('#add-express-btn').offset().top - section.offset().top;
+    section.stop(true).scrollTop(Math.max(0, top - 4));
+}
+
+function submit_express_panel() {
+    var result = make_express_route(find_line_by_id($('#express-source').val()));
+    if (result.error) { $('#express-message').text(result.error); return; }
+    close_express_panel();
+    // Reveal and select the new route so its independent stops can be built.
+    if (!extras_shown()) $('#add-lines').trigger('click');
+    $('#custom-lines [data-line-id="' + result.line.id + '"]').trigger('click');
+}
+
+function initialize_express_controls() {
+    copy_game_button_look($('#express-create'));
+    copy_game_button_look($('#express-cancel'));
+    $('#add-express-btn').on('click', function () {
+        if ($('#express-panel').css('display') === 'none') open_express_panel();
+        else close_express_panel();
+    }).on('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $(this).trigger('click'); }
+    });
+    $('#express-source').on('change', update_express_preview);
+    $('#express-create').on('click', submit_express_panel);
+    $('#express-cancel').on('click', close_express_panel);
+    $('#express-panel').on('keydown keyup keypress', function (e) {
+        e.stopPropagation();
+        if (e.type === 'keydown' && e.key === 'Escape') close_express_panel();
     }).on('click', function (e) { e.stopPropagation(); });
 }

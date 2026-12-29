@@ -380,6 +380,33 @@ categories, and save/reload. All four map score baselines are unchanged.
 The tests run the browser scripts in jsdom; no separate live desktop browser
 playtest was performed.
 
+## Diamond express routes
+
+Add Express Route creates a custom main service with a new line ID, the source
+line's current label, colors and category, and diamond bullet CSS. The source
+must be a non-connector main line with an assigned category and a one- or
+two-character display label. A new express has no stops, an independent stable
+name (`<source name> Express`), and normal custom line editing/deletion. The
+source service is not mutated, and subsequent editing of either service is
+independent. Existing connector inheritance also works for diamond parents.
+
+The stored CSS class preserves the diamond in the existing save format, with
+no migration of line IDs or saved routes. Visible bullet equality distinguishes
+diamond from regular shapes but still deduplicates matching ordinary bullets
+and inherited connectors. Selectors, station popups (including Build), route
+diagrams, edit previews and the animated trace use the diamond class. Express
+routes use the existing geometry and routing logic, so only assigned stations
+are served stops; there is no implicit stop-skipping or speed adjustment.
+
+Verification: the complete jsdom regression suite passed, including new
+express creation, duplicate rejection, independent stops, popup and diagram
+rendering, trip trace, connector inheritance, editing, save/reload and deletion
+tests. All four map score baselines remained identical. Data validation and
+launcher readiness passed locally; JSON demand was reconstructed from the
+byte-verified packed demand asset for this checkout. A headless Chromium
+playtest confirmed creation, selection and both shapes inside the same station
+popup with no page errors. No GitHub changes were uploaded in this review.
+
 ## Verification results
 
 The verification results below refer to the earlier implementation, before

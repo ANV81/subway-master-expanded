@@ -397,7 +397,9 @@ function trip_trace_bullet_icon(line) {
     } else {
         bullet.classList.add('trip-trace-bullet-walk');
     }
-    if (Array.from(label).length > 2 || (line && /(?:^|\s)subway-line-long(?:\s|$)/.test(line.css || ''))) {
+    if (line && is_diamond_bullet(line.css)) {
+        bullet.classList.add('trip-trace-bullet-diamond');
+    } else if (Array.from(label).length > 2 || (line && /(?:^|\s)subway-line-long(?:\s|$)/.test(line.css || ''))) {
         bullet.classList.add('trip-trace-bullet-long');
     }
     bullet.textContent = label;

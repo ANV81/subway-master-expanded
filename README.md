@@ -27,7 +27,8 @@ landmark labels and the basemap may be blank. No Google API key is required.
 
 Select **Start from scratch** to build an empty transit network in NYC, or choose
 a regional hub to start building there. Select **2027 Map** to begin with the
-provided network of 464 active stations, 30 populated routes and 14 transfers.
+provided network of 463 active stations, 30 populated routes and 14 transfers,
+including forward-only itineraries for the three JFK AirTrain services.
 Use **Load a saved game** on the welcome screen, or **Load** in the game panel,
 to open an existing JSON save. The new welcome artwork is bundled locally. The former 1972, 2016 and 2025 example
 maps remain retired from the startup menu.

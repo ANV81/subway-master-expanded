@@ -51,6 +51,7 @@
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
     <script src="js/subway-track-alignment.js"></script>
+    <script src="js/subway-loop.js"></script>
 
 
     <input type="file" id="fileElem" style="display:none" onchange="handle_files(this.files)">
@@ -81,6 +82,12 @@
                 <select id="trip-trace-service"><option value="">Choose a service</option></select>
                 <label for="trip-trace-direction">Direction</label>
                 <select id="trip-trace-direction" disabled></select>
+                <div id="trip-trace-loop-fields" hidden>
+                    <label for="trip-trace-loop-start">Starting station</label>
+                    <select id="trip-trace-loop-start"></select>
+                    <label for="trip-trace-loop-repeat">Playback</label>
+                    <select id="trip-trace-loop-repeat"><option value="once">One circuit</option><option value="repeat">Continuous circuits</option></select>
+                </div>
             </div>
             <div class="trip-trace-actions">
                 <button id="trip-trace-run" type="button">Trace route</button>
@@ -264,6 +271,31 @@
                     <button type="button" id="edit-line-cancel">Close</button>
                 </div>
             </div>
+            <div id="loop-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="loop-panel">Loop / Travel Path</div>
+            <section id="loop-panel" style="display:none" aria-label="Loop and travel path editor">
+                <div class="alignment-row"><label for="loop-line">Service</label><select id="loop-line"></select></div>
+                <div class="alignment-row"><label for="loop-direction">Service direction</label><select id="loop-direction"><option value="both">Both directions</option><option value="forward">Forward only</option><option value="reverse">Reverse only</option></select></div>
+                <small>Build the stations first. Select a travel point and click a station or empty map space to insert a stop/pass-through or geometry-only point after it.</small>
+                <label for="loop-points">Travel sequence</label>
+                <select id="loop-points" size="7" aria-label="Ordered travel points"></select>
+                <small id="loop-count"></small>
+                <label><input type="checkbox" id="loop-terminal"> Designate selected station as a terminus</label>
+                <div class="alignment-actions"><button type="button" id="loop-up">Move up</button><button type="button" id="loop-down">Move down</button><button type="button" id="loop-remove">Remove visit</button></div>
+                <div class="alignment-actions"><button type="button" id="loop-split">Split next segment</button><button type="button" id="loop-move">Move track point</button></div>
+                <div class="alignment-row"><label for="loop-map-mode">Map click</label><select id="loop-map-mode"><option value="insert">Insert point</option><option value="move">Move selected track point</option></select></div>
+                <div class="alignment-actions"><button type="button" id="loop-close-circle">Close to start</button><button type="button" id="loop-return">Close via selected point &amp; return</button></div>
+                <div class="alignment-row"><label for="loop-reuse">Existing point</label><select id="loop-reuse"></select><button type="button" id="loop-revisit">Insert visit</button></div>
+                <details id="loop-reference-details"><summary>Copy existing track section</summary>
+                    <div class="alignment-row"><label for="loop-reference">Reference</label><select id="loop-reference"></select></div>
+                    <div class="alignment-row"><label for="loop-reference-from">From visit</label><select id="loop-reference-from"></select></div>
+                    <div class="alignment-row"><label for="loop-reference-to">To visit</label><select id="loop-reference-to"></select></div>
+                    <label><input type="checkbox" id="loop-reference-wrap"> Use other arc across loop seam</label>
+                    <button type="button" id="loop-copy-reference">Insert section</button>
+                    <small>Copies the current geometry in travel order. Select visits across more than one section to follow a complex loop. Other services keep their own stops and itineraries.</small>
+                </details>
+                <div id="loop-status" role="status"></div>
+                <div class="alignment-actions"><button type="button" id="loop-apply">Apply path</button><button type="button" id="loop-reload">Discard draft</button><button type="button" id="loop-clear">Restore automatic route</button><button type="button" id="loop-close">Close</button></div>
+            </section>
             <div id="track-alignment-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="track-alignment-panel">Follow Existing Tracks</div>
             <div id="track-alignment-panel" style="display:none">
                 <div class="alignment-row"><label for="alignment-line">Edit service</label><select id="alignment-line"></select></div>

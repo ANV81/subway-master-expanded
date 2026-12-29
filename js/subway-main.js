@@ -17,6 +17,7 @@ function set_game_controls_enabled(enabled) {
     $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
     if (!enabled && trip_trace_is_open()) trip_trace_close();
     if (!enabled && track_alignment_is_open()) close_track_alignment_panel();
+    if (!enabled && loop_is_open()) loop_close();
 }
 
 function can_start_game() {
@@ -107,6 +108,7 @@ function initialize_custom_line_colors() {
 
 var N_custom_line_shown = false;
 $('#custom-line').click(function(e) {
+    loop_close();
     close_custom_line_color_pickers();
     if (N_custom_line_shown) {
         $('#custom-line-options').hide();
@@ -147,6 +149,7 @@ function initialize_game_state() {
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
     trip_trace_close();
+    loop_close();
     reset_track_alignment_state();
     close_express_panel();
     close_edit_line_panel();

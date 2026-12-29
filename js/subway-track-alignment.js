@@ -154,6 +154,7 @@ function alignment_dependency_reaches(start, target) {
         if (line.id === target.id) return true;
         if (visited.has(line.id)) continue;
         visited.add(line.id);
+        if(line.loop_path)continue; // Explicit paths do not resolve dormant alignment locks.
         (line.track_alignments || []).forEach(function (lock) {
             alignment_reference_entries(lock).forEach(function(section){
                 var reference=alignment_reference(line,section);
@@ -222,6 +223,8 @@ function apply_manual_track_alignments() {
     var results = new Map();
     function resolve(line) {
         if (results.has(line.id)) return results.get(line.id);
+        var explicit=loop_resolve_path(line);
+        if(explicit){line.track_alignment_status=[];results.set(line.id,explicit);return explicit;}
         var path = track_alignment_base_maps[line.id].slice(), occupied = [];
         line.track_alignment_status = [];
         (line.track_alignments || []).forEach(function (lock) {
@@ -274,6 +277,7 @@ function invalidate_track_alignment_reference(reference) {
 
 function set_track_alignment(line, lock) {
     if (!line || line.name === 'N/A' || !valid_track_alignment(lock)) return 'Choose a valid alignment.';
+    if(line.loop_path)return 'Edit this custom itinerary in Loop / Travel Path, or restore its automatic route first.';
     var base = track_alignment_base_maps[line.id] || line.draw_map;
     var interval = alignment_span(base,lock.from,lock.to);
     if (!interval) return 'Choose two different anchors on the automatic route.';
@@ -681,7 +685,7 @@ function track_alignment_list() {
 
 function open_track_alignment_panel() {
     if (!can_start_game() || !N_game_started) return;
-    trip_trace_close(); close_express_panel(); close_edit_line_panel(); close_connector_panel(); close_delete_line_panel();
+    loop_close(); trip_trace_close(); close_express_panel(); close_edit_line_panel(); close_connector_panel(); close_delete_line_panel();
     $('#custom-line-options').hide(); N_custom_line_shown=false;
     N_transfer_state=0; N_transfer_origin=N_transfer_end=-1; map.closePopup();
     track_alignment_editor.open=true; track_alignment_editor.picking=null; track_alignment_reset_points();

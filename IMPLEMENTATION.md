@@ -703,3 +703,72 @@ the user's earlier 1,316-station saved network using an illustrative gap
 waypoint. It preserved the exact shared drawing edges, donor paths, station
 records, scores and save/reload. Interactive Windows visual testing remains
 open; no user save data is included in the patch.
+
+## Universal loop and explicit travel paths
+
+The route model now separates a unique passenger-stop set/order
+(`line.stations`) from an optional ordered travel itinerary
+(`line.loop_path = {direction, points}`). Points are station IDs or validated
+geometry-only coordinates, resolved through the existing virtual track
+point registry during redraw. A travel path begins and ends at a served
+station, includes all assigned stops, and allows repeated stations, virtual
+junctions, and physical edges. A circle is simply an itinerary whose first
+and last points coincide. A balloon adds a repeated junction and reversed
+stem; multiple circuits, double-ended balloons, distinct entry/exit points,
+and figure-eights require no special schema. The saved `draw_map` remains
+derived and is rebuilt, not trusted on load. Older saves have no loop field.
+
+### Rendering and routing
+
+- Explicit paths supersede automatic and manual geometry on their own line;
+  previous alignment locks are preserved and reactivated when the explicit
+  path is cleared. Ordinary manual followers may resolve explicit reference
+  paths; automatic inference avoids using the unique stop list of an
+  explicit itinerary as though it were a linear corridor.
+- Edge lookup is occurrence-aware. Physical edges are drawn once per
+  service, with the same track object reused for repeated traversals and a
+  per-occurrence reversal flag for trace interpolation. Control-point
+  averaging recognizes the actual adjacent edge even when its endpoints
+  recur. Circular spline seams use the neighbor on each side of the seam.
+- Stop occurrences are derived from the travel path and the unique
+  membership. Terminal bullets depend on actual visits/turnaround topology,
+  not the first and last unique station. A pure circle has no terminal.
+  A balloon's sole terminal still displays the terminal shape. Optional
+  `loop_path.terminals` designates additional operational turnarounds on
+  a directional split (such as Newark Broad Street), without changing
+  the actual travel edges or unique station membership.
+- Both trip routing and entire-service playback use occurrence-ordered
+  served-stop edges, including closing legs, pass-through geometry, and
+  repeated approach stops. Forward-only/reverse-only paths enforce that
+  direction in the journey graph and service picker. Closed routes can
+  start at any served station, do one lap, or repeat with a normal dwell at
+  the wrap. Open routes retain the original end-to-end playback.
+- New station insertion subdivides all occurrences of the nearest explicit
+  physical edge and any matching edge of other explicit itineraries, not
+  their stop memberships. Removing a stop preserves pass-through geometry;
+  deleting the physical station converts its itinerary occurrences to
+  geometry-only coordinates. When necessary, the itinerary is trimmed or
+  rotated to start/end at remaining served stops, or cleared if invalid.
+
+### Editor and limitations
+
+The loop panel intercepts map clicks while open. Map clicks and reference
+section copies insert visits after the selected occurrence; the reference
+picker distinguishes repeat occurrences and permits the alternate arc
+across a closed itinerary's storage seam. Splitting/moving a point updates
+all repeated instances of the selected edge/junction in the active draft.
+The loop editor validates before applying, and does not modify passenger
+station membership. A copied section is a snapshot of reference point IDs
+and coordinates, not a persistent dependency; moving a track point edits
+the selected itinerary, not every other service's geometry. Shared-edge
+bundling follows exact adjacent point identities. Different geometric
+crossings are not transfer nodes. Direction describes the complete
+itinerary and its reverse, not individual switch signaling or a timetable.
+
+Regression tests cover the actual editor and map-click flow, circles,
+station and track-only balloons, repeated physical stem segments,
+double-ended and figure-eight routes, shared/express corridors, alternate
+arcs, independent entry/exit, one-way graph restrictions, continuous
+playback and start rotation, station insertion/removal, invalid path saves,
+restore automatic routing, and save/reload. Existing starter-score and
+manual-alignment tests are retained.

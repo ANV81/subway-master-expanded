@@ -100,8 +100,8 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#omny .game-icon-description').text()"),'Single-ride OMNY fare');
     assert.equal(run("$('#omny-cost').length"),1);
     const data = json('game-starters/game-start-2027.json');
-    assert.equal(data.stations.length,464);
-    assert.equal(data.stations.filter(s=>s.active).length,464);
+    assert.equal(data.stations.length,463);
+    assert.equal(data.stations.filter(s=>s.active).length,463);
     assert.equal(data.lines.filter(l=>l.stations.length>0).length,30);
     assert.equal(data.transfers.length,14);
     assert.equal(run("$('#game-start-2027').text()"),'2027 Map');
@@ -133,8 +133,8 @@ function assertNoInactiveLinks(run) {
     const verifyNetwork = saved => {
       // Drawing maps and riders are derived on load; the authored data must
       // survive without changes to stations, route identity/order or transfers.
-      assert.deepEqual(saved.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg})),
-        data.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg})));
+      assert.deepEqual(saved.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null})),
+        data.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null})));
       const stationFields = ({id,name,lat,lng,info,active,lines})=>({id,name,lat,lng,info,active,lines});
       assert.deepEqual(saved.stations.map(stationFields),data.stations.map(stationFields));
       assert.deepEqual(saved.transfers,data.transfers);
@@ -142,14 +142,29 @@ function assertNoInactiveLinks(run) {
     const saved = snapshot(run);
     verifyNetwork(saved);
     assertNoInactiveLinks(run);
-    assert.equal(run('N_stations.length'),464);
+    assert.equal(run('N_stations.length'),463);
     assert.equal(run('N_transfers.length'),14);
     assert.equal(run("find_line_by_name('SIRR').category"),'light_rail');
-    assert(run(`N_lines.filter(line=>line.stations.length>=2).every(line=>{
-      const route = trip_trace_service_route(line,false);
-      return route && route.length===line.stations.length-1 && route.every((edge,i)=>
-        edge.line===line && edge.from===line.stations[i] && edge.to===line.stations[i+1]);
-    })`), 'Every 2027 service follows its authored station sequence');
+    for (const line of data.lines.filter(l=>l.stations.length>=2)) {
+      // Loops may revisit served stations, and geometry-only points are not
+      // passenger stops. Compare actual trace edges against the authored path.
+      const visits = line.loop_path
+        ? line.loop_path.points.filter(p=>Number.isInteger(p)&&line.stations.includes(p))
+        : line.stations;
+      const pairs = visits.slice(1).map((to,i)=>[visits[i],to]);
+      const actual = JSON.parse(run(`JSON.stringify(trip_trace_service_route(N_lines[${line.id}],false).map(e=>[e.from,e.to]))`));
+      assert.deepEqual(actual,pairs,line.name+' follows its authored station visits');
+      if (line.loop_path) {
+        assert.equal(line.loop_path.direction,'forward');
+        assert(run(`loop_is_closed(N_lines[${line.id}])`));
+        assert.equal(run(`trip_trace_service_route(N_lines[${line.id}],true)`),null);
+        for (const sid of line.loop_path.terminals||[]) {
+          assert(run(`loop_station_is_terminal(N_lines[${line.id}],${sid})`));
+        }
+      }
+    }
+    assert.deepEqual(data.lines.filter(l=>l.loop_path).map(l=>l.name),
+      ['AirTrain JFK','AirTrain JFK-Howard','AirTrain JFK-Archer']);
     // Preserve the original progressive shuttle selector even when the save
     // already contains several active shuttle services.
     const assertInitialShuttles = () => {
@@ -172,8 +187,8 @@ function assertNoInactiveLinks(run) {
     verifyNetwork(snapshot(run));
     const baseline=score(run);
     assert.equal(baseline.fare, '$3.00');
-    assert(Math.abs(baseline.riders - 6350385.922468421) < 1e-6);
-    assert(Math.abs(baseline.rating - 89.85405284152644) < 1e-9);
+    assert(Math.abs(baseline.riders - 6347298.420553753) < 1e-6);
+    assert(Math.abs(baseline.rating - 89.94239971801) < 1e-9);
     assert.equal(baseline.grade, 'B+');
     assert.equal(run('subway_fare_inputs().platforms'), 772);
     assert(Math.abs(run('subway_fare_inputs().riders') - 6234695.716228558) < 1e-6);

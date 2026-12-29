@@ -10,6 +10,8 @@ class Line {
 
         this.stations = [];
         this.draw_map = [];
+        this.track_alignments = [];
+        this.track_alignment_status = [];
         this.tracks = [];
         this.control_points = [];
 
@@ -30,6 +32,7 @@ class Line {
             "connector_parent": this.connector_parent || null,
             "category": get_route_category(this)
         };
+        if (this.track_alignments.length) json.track_alignments = this.track_alignments;
         if (this.appearance_customized === true) json.appearance_customized = true;
         if (is_retired_builtin_slot(this.id) && this.name !== 'N/A') json.restored_retired_builtin = true;
         return json;
@@ -147,7 +150,7 @@ class Line {
             if (this.draw_map.length > 1) {
                 var coordinates = []
                 for (var i = 0; i < this.draw_map.length; i++) {
-                    coordinates.push({"x": N_stations[this.draw_map[i]].marker.getLatLng().lng, "y": N_stations[this.draw_map[i]].marker.getLatLng().lat});
+                    coordinates.push({"x": get_track_point(this.draw_map[i]).marker.getLatLng().lng, "y": get_track_point(this.draw_map[i]).marker.getLatLng().lat});
                 }
 
                 var turf_line = {
@@ -164,7 +167,7 @@ class Line {
                 var spline = new BezierSpline({points: coordinates, sharpness: BEZIER_SHARPNESS});
 
                 for (i = 1; i < this.draw_map.length; i++) {
-                    var bezier_options = ['M', [N_stations[this.draw_map[i-1]].marker.getLatLng().lat, N_stations[this.draw_map[i-1]].marker.getLatLng().lng]];
+                    var bezier_options = ['M', [get_track_point(this.draw_map[i-1]).marker.getLatLng().lat, get_track_point(this.draw_map[i-1]).marker.getLatLng().lng]];
                     this.control_points[i-1] = [[spline.controls[i-1][1].y, spline.controls[i-1][1].x], [spline.controls[i][0].y, spline.controls[i][0].x]];
                 }
             }
@@ -191,12 +194,12 @@ class Line {
 
                 for (i = 1; i < this.draw_map.length; i++) {
 
-                    var bezier_options = ['M', [N_stations[this.draw_map[i-1]].marker.getLatLng().lat, N_stations[this.draw_map[i-1]].marker.getLatLng().lng]];
+                    var bezier_options = ['M', [get_track_point(this.draw_map[i-1]).marker.getLatLng().lat, get_track_point(this.draw_map[i-1]).marker.getLatLng().lng]];
 
                     //this.control_points[i-1] = [[spline.controls[i-1][1].y, spline.controls[i-1][1].x], [spline.controls[i][0].y, spline.controls[i][0].x]];
 
-                    var station_prev = N_stations[this.draw_map[i-1]];
-                    var station_next = N_stations[this.draw_map[i]];
+                    var station_prev = get_track_point(this.draw_map[i-1]);
+                    var station_next = get_track_point(this.draw_map[i]);
                     var station_drawmaps = station_prev.drawmaps();
 
                     // Get the number of colors in the tracks between these stations.
@@ -244,7 +247,7 @@ class Line {
                         // Iterate through this other station's drawmaps.
                         var control_points_to_average = [[this.control_points[i-1][0], this.control_points[i-1][1]]];
 
-                        var station_ids_to_check = [N_stations[this.draw_map[i]].id];
+                        var station_ids_to_check = [get_track_point(this.draw_map[i]).id];
 
 
                         if (station_next.id == 282 || station_prev.id == 282) {
@@ -304,7 +307,7 @@ class Line {
 
                     bezier_options.push(control_point_1);
                     bezier_options.push(control_point_2);
-                    bezier_options.push([N_stations[this.draw_map[i]].marker.getLatLng().lat, N_stations[this.draw_map[i]].marker.getLatLng().lng]);
+                    bezier_options.push([get_track_point(this.draw_map[i]).marker.getLatLng().lat, get_track_point(this.draw_map[i]).marker.getLatLng().lng]);
 
                     // For testing control points
                     if (DEBUG_MODE) {
@@ -327,7 +330,7 @@ class Line {
 
 
                 // Adjust marker style for the station outside the loop.
-                N_stations[this.draw_map[this.draw_map.length-1]].set_marker_style();
+                get_track_point(this.draw_map[this.draw_map.length-1]).set_marker_style();
 
             }
 
@@ -335,8 +338,8 @@ class Line {
 
             for (i = 1; i < this.draw_map.length; i++) {
 
-                var station_prev = N_stations[this.draw_map[i-1]];
-                var station_next = N_stations[this.draw_map[i]];
+                var station_prev = get_track_point(this.draw_map[i-1]);
+                var station_next = get_track_point(this.draw_map[i]);
 
                 // Get the number of colors in the tracks between these stations.
                 var common_tracks = sort_by_group(shared_track_lines(station_prev.id, station_next.id));
@@ -600,12 +603,13 @@ function generate_all_draw_maps() {
         maps = next_maps;
     } while (changed);
     N_lines.forEach(function (line) { line.draw_map = maps[line.id]; });
+    apply_manual_track_alignments();
 }
 
 // Use adjacency, not just common endpoint membership, when bundling tracks.
 // Lines that take a different branch between two stops do not share this edge.
 function shared_track_lines(from, to) {
-    return N_stations[from].drawmaps().filter(function (id) {
+    return get_track_point(from).drawmaps().filter(function (id) {
         var draw_map = N_lines[id].draw_map;
         var index = draw_map.indexOf(from);
         return index !== -1 && (draw_map[index - 1] === to || draw_map[index + 1] === to);

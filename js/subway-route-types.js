@@ -256,6 +256,7 @@ function close_edit_line_panel() {
 }
 
 function open_edit_line_panel() {
+    close_track_alignment_panel();
     if (!has_editable_lines()) return;
     close_express_panel();
     close_connector_panel();
@@ -365,6 +366,7 @@ function close_express_panel() {
 }
 
 function open_express_panel() {
+    close_track_alignment_panel();
     close_custom_line_color_pickers();
     $('#custom-line-options').hide();
     N_custom_line_shown = false;

@@ -514,8 +514,8 @@ reference selection is unchanged. A conspicuous detour is not propagated
 and previously supported short cross-mode drawing is not extended through a
 new reference chain. Authored stops, station IDs and categories, explicit
 transfers, rider/fare calculations and save format remain unchanged. Manual
-alignment overrides remain a separate proposed feature for genuinely
-ambiguous corridors.
+alignment overrides are an optional separate layer for genuinely ambiguous
+corridors, described below.
 
 Every redraw regenerates the network's lightweight derived maps before
 updating affected track controls, so donor edits propagate through
@@ -530,3 +530,58 @@ headless renderer: all nine affected LIRR services/variants share the
 same centerline through their common section (11 segments for Jamaica
 to Hicksville and 8 for Jamaica to Mineola), and their authored station
 lists were unchanged. This was not a hands-on Windows playtest.
+
+
+### Manual track alignment: Follow Existing Tracks
+
+The additional-options menu now includes **Follow Existing Tracks**. Choose
+any active service with at least two stations (including built-in routes,
+custom lines, express variants and connectors), then choose two anchors from
+its automatic drawing path. Select the anchors by name or use **Pick on map**.
+An anchor may be a served stop or an inherited pass-through station.
+
+* **Follow existing route**: choose another service whose displayed path
+  contains both anchors. The selected section uses that route's resolved
+  drawing points, including its own manual waypoints, in the correct travel
+  direction. Explicit followers update whenever their reference is changed.
+* **Draw custom path**: click empty map space in order from the first anchor
+  to the last to add invisible geometry-only waypoints. Undo or clear draft
+  points as needed, review the dashed preview (a guide, not the exact final
+  averaged spline), and apply. A zero-waypoint custom path bypasses all
+  inherited intermediate points between the anchors.
+* **Saved sections**: Edit reloads an override for changes using the same
+  anchors; Remove restores automatic inheritance for that section. Adjacent
+  sections can share an anchor but cannot overlap. Service stops cannot be
+  removed or reordered by an override. Circular references are rejected.
+* In the user's Queens Boulevard layout, select E from Queens Plaza to
+  Jackson Hts - Roosevelt Av, draw the desired express alignment, then
+  select F between the same anchors and follow E. G/R retain their local
+  geometry. The separate drawing follows the custom waypoints without
+  adding stations, transfers, passenger demand, or boarding events.
+
+Only explicit followers inherit a manual override; other routes continue to
+use the automatic engine. Waypoints are keyed by coordinates and resolved
+after automatic inheritance, with ordinary shared-edge bundling and curve
+control averaging. Animated trip tracing includes the geometry-only segments
+but its passenger graph still includes only served stations and transfers.
+The optional per-line `track_alignments` field persists anchors, waypoints
+or the selected reference in the saved game. Legacy saves need no migration.
+If an anchor or reference disappears, the affected section falls back to
+automatic alignment with a visible warning; deleted reference IDs are
+invalidated so a recycled slot cannot silently change the intended route.
+
+First-version scope: anchors must already be stations on the automatic
+drawing path (served or pass-through). Arbitrary mid-block waypoints shape
+the curve, but are not selectable shared junctions or automatic snap points.
+This feature does not load real-world track geometry or modify timetable
+or service-stop data. Use a copy of an existing save when evaluating it.
+
+Verification: the full npm regression suite passed, including manual waypoint
+entry and undo, reverse reference alignment, shared curve control points,
+served-only routing, failed/circular overrides, editing and removing saved
+sections, reference invalidation, and canonical save/reload. A local test on
+a copy of the user's earlier 1,316-station save confirmed E/F geometry
+matched on Queens Plaza to Jackson Heights, G/R paths were unchanged, and
+station records, scoring and save/reload were preserved. Illustrative
+waypoint positions were used, not a surveyed real-world track alignment.
+Interactive visual testing in the user's Windows installation remains open.

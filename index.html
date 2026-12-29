@@ -50,6 +50,7 @@
     <script src='js/subway-data.js'></script>
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
+    <script src="js/subway-track-alignment.js"></script>
 
 
     <input type="file" id="fileElem" style="display:none" onchange="handle_files(this.files)">
@@ -262,6 +263,21 @@
                     <button type="button" id="edit-line-save">Update</button>
                     <button type="button" id="edit-line-cancel">Close</button>
                 </div>
+            </div>
+            <div id="track-alignment-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="track-alignment-panel">Follow Existing Tracks</div>
+            <div id="track-alignment-panel" style="display:none">
+                <div class="alignment-row"><label for="alignment-line">Edit service</label><select id="alignment-line"></select></div>
+                <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>
+                <div class="alignment-row"><label for="alignment-to">To</label><select id="alignment-to"></select><button type="button" id="alignment-pick-to">Pick on map</button></div>
+                <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="custom">Draw custom path</option></select></div>
+                <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference"></select></div>
+                <div id="alignment-custom-row" style="display:none">
+                    <small>Click the map in order to add geometry-only waypoints. No station is created. Zero points draws a direct curve.</small>
+                    <div class="alignment-actions"><span id="alignment-count">0 via points</span><button type="button" id="alignment-undo">Undo point</button><button type="button" id="alignment-clear">Clear points</button></div>
+                </div>
+                <div id="alignment-message" role="status"></div>
+                <div class="alignment-actions"><button type="button" id="alignment-apply">Apply alignment</button><button type="button" id="alignment-close">Close</button></div>
+                <div class="alignment-saved-heading">Saved sections</div><div id="alignment-list"></div>
             </div>
         </div>
         <div id="custom-line-options">

@@ -19,8 +19,8 @@ function trip_trace_station(id) {
 }
 
 function trip_trace_distance(from, to) {
-    return trip_trace_station(from).marker.getLatLng().distanceTo(
-        trip_trace_station(to).marker.getLatLng());
+    return get_track_point(from).marker.getLatLng().distanceTo(
+        get_track_point(to).marker.getLatLng());
 }
 
 function trip_trace_reverse_parts(parts) {
@@ -43,7 +43,7 @@ function trip_trace_line_edges(line) {
             var parts = [];
             for (var i = previous; i < index; i++) {
                 var from = line.draw_map[i], to = line.draw_map[i + 1], track = line.tracks[i];
-                if (!track || !trip_trace_station(from) || !trip_trace_station(to)) { parts = []; break; }
+                if (!track || !get_track_point(from) || !get_track_point(to) || !get_track_point(from).active || !get_track_point(to).active) { parts = []; break; }
                 parts.push({track: track, from: from, to: to, reverse: false, length: trip_trace_distance(from, to)});
             }
             if (parts.length && line.draw_map[previous] !== id) {
@@ -139,8 +139,8 @@ function trip_trace_position(part, fraction) {
         return map.layerPointToLatLng(point);
     }
     // Straight tracks and explicitly drawn pedestrian transfers.
-    var from = trip_trace_station(part.from).marker.getLatLng();
-    var to = trip_trace_station(part.to).marker.getLatLng();
+    var from = get_track_point(part.from).marker.getLatLng();
+    var to = get_track_point(part.to).marker.getLatLng();
     var start = map.latLngToLayerPoint(from), end = map.latLngToLayerPoint(to);
     return map.layerPointToLatLng(L.point(
         start.x + (end.x - start.x) * fraction,
@@ -303,6 +303,7 @@ function trip_trace_clear() {
 
 function trip_trace_open() {
     if (!can_start_game() || !N_game_started) return;
+    close_track_alignment_panel();
     trip_trace.open = true;
     N_transfer_state = 0;
     N_transfer_origin = N_transfer_end = -1;
@@ -661,8 +662,8 @@ function trip_trace_run(preserveZoom) {
     // Store projected segment lengths at a fixed reference zoom, so there is
     // no need to reproject every track on every animation frame.
     trip_trace.projectedLength = trip_trace.parts.reduce(function (sum, part) {
-        var start = map.project(trip_trace_station(part.from).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
-        var end = map.project(trip_trace_station(part.to).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
+        var start = map.project(get_track_point(part.from).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
+        var end = map.project(get_track_point(part.to).marker.getLatLng(), TRIP_TRACE_REFERENCE_ZOOM);
         return sum + start.distanceTo(end);
     }, 0);
     // Fit only a new trip requested in overview mode. Restarts and returns

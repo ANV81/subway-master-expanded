@@ -28,7 +28,7 @@ class Line {
             "color_bg": this.color_bg,
             "color_text": this.color_text,
             "stations": this.stations,
-            "draw_map": this.draw_map,
+            "draw_map": loop_reference_draw_map(this),
             "id": this.id,
             "is_connector": this.is_connector || false,
             "connector_parent": this.connector_parent || null,
@@ -152,6 +152,8 @@ class Line {
 
     generate_control_points () {
         this.control_points = [];
+        this.simple_loop_geometry = false;
+        this.loop_terminal_handles = new Map();
         if (USE_CURVED_TRACKS) {
             if (this.draw_map.length > 1) {
                 var coordinates = []
@@ -186,6 +188,17 @@ class Line {
                         this.control_points[0][0]=[seam.controls[1][1].y,seam.controls[1][1].x];
                         this.control_points[n-2][1]=[seam.controls[1][0].y,seam.controls[1][0].x];
                     }
+                    // A simple circuit supplies the uninterrupted tangent at
+                    // shared junctions; balloon branches should not pull it
+                    // sideways when their physical edges are bundled with it.
+                    this.simple_loop_geometry = loop_simple_circuit(this);
+                    this.loop_terminal_handles = loop_terminal_curve_handles(this);
+                    for (var e=0; e<n-1; e++) {
+                        var from_handle = this.loop_terminal_handles.get(this.draw_map[e]);
+                        var to_handle = this.loop_terminal_handles.get(this.draw_map[e+1]);
+                        if (from_handle) this.control_points[e][0] = from_handle;
+                        if (to_handle) this.control_points[e][1] = to_handle;
+                    }
                     var first_edges=new Map();
                     for(var e=0;e<n-1;e++){
                         var key=track_edge_key(this.draw_map[e],this.draw_map[e+1]),first=first_edges.get(key);
@@ -193,6 +206,14 @@ class Line {
                             this.control_points[first]:this.control_points[first].slice().reverse();
                         else first_edges.set(key,e);
                     }
+                }
+                for (var e=0; e<this.draw_map.length-1; e++) {
+                    var from_wye = loop_wye_curve_handle(this.draw_map[e],this.draw_map[e+1]);
+                    var to_wye = loop_wye_curve_handle(this.draw_map[e+1],this.draw_map[e]);
+                    if (from_wye) this.control_points[e][0] = from_wye;
+                    else this.control_points[e][0] = loop_wye_limit_outer_handle(this.draw_map[e],this.draw_map[e+1],this.control_points[e][0]);
+                    if (to_wye) this.control_points[e][1] = to_wye;
+                    else this.control_points[e][1] = loop_wye_limit_outer_handle(this.draw_map[e+1],this.draw_map[e],this.control_points[e][1]);
                 }
             }
         }
@@ -261,59 +282,20 @@ class Line {
                     }
 
 
-                    var control_point_1 = 0.0;
-                    var control_point_2 = 0.0;
-
-
-                    if (station_drawmaps.length == 1) {
-                        // No other lines impact this station.
-
-                        control_point_1 = this.control_points[i-1][0];
-                        control_point_2 = this.control_points[i-1][1]
-
-                    } else {
-                        // Iterate through this other station's drawmaps.
-                        var control_points_to_average = [[this.control_points[i-1][0], this.control_points[i-1][1]]];
-
-                        var station_ids_to_check = [get_track_point(this.draw_map[i]).id];
-
-
-                        if (station_next.id == 282 || station_prev.id == 282) {
-                            var debugme = true;
-                        }
-
-                        for (var j = 0; j < station_drawmaps.length; j++) {
-                            // Only consider different lines.
-                            if (station_drawmaps[j] != this.id) {
-                                var other_line=N_lines[station_drawmaps[j]];
-                                var occurrence=track_edge_occurrence(other_line.draw_map,station_prev.id,station_next.id);
-                                if(occurrence) {
-                                    var cp_to_push=other_line.control_points[occurrence.index];
-                                    if(cp_to_push) control_points_to_average.push(occurrence.forward?cp_to_push:cp_to_push.slice().reverse());
-                                }
-
-                            }
-                        }
-                        // Average the control points and push them
-                        if (control_points_to_average.length > 1) {
-                            var cpa = average_control_points(control_points_to_average);
-                            control_point_1 = cpa[0];
-                            control_point_2 = cpa[1];
-
-                            /*if (swap_control_points) {
-                                var control_point_save = control_point_2;
-                                control_point_2 = control_point_1;
-                                control_point_1 = control_point_save;
-                            }*/
-
-                        } else {
-                            control_point_1 = this.control_points[i-1][0];
-                            control_point_2 = this.control_points[i-1][1];
-                        }
-
-
-
+                    // Orient all shared-edge controls in this traversal's
+                    // direction, then select the same physical curve for
+                    // every service using that edge (including reverse visits).
+                    var candidates = [{line:this, pair:this.control_points[i-1]}];
+                    for (var j = 0; j < station_drawmaps.length; j++) {
+                        if (station_drawmaps[j] === this.id) continue;
+                        var other_line = N_lines[station_drawmaps[j]];
+                        var occurrence = track_edge_occurrence(other_line.draw_map,station_prev.id,station_next.id);
+                        if (!occurrence) continue;
+                        var cp = other_line.control_points[occurrence.index];
+                        if (cp) candidates.push({line:other_line, pair:occurrence.forward ? cp : cp.slice().reverse()});
                     }
+                    var control_point_1 = shared_curve_handle(candidates,station_prev.id,0);
+                    var control_point_2 = shared_curve_handle(candidates,station_next.id,1);
 
                     bezier_options.push('C');
 
@@ -402,6 +384,60 @@ class Line {
 
     }
 
+}
+
+// At a designated turnaround with two distinct approaches, both cubic
+// handles point along their common outward bisector. This makes the lines
+// approach/leave on the same side of the station instead of flowing through
+// as a normal curve. Work in locally scaled coordinates to account for
+// longitude compression; restrict the handle to the shorter approach.
+function loop_terminal_curve_handles(line) {
+    var result = new Map(), path = line.draw_map;
+    for (var terminal of line.loop_path.terminals || []) {
+        var neighbors = new Set();
+        for (var i=0; i<path.length-1; i++) {
+            if (path[i] === terminal) neighbors.add(path[i+1]);
+            if (path[i+1] === terminal) neighbors.add(path[i]);
+        }
+        // A single retraced stem already looks like a terminal. More than
+        // two approaches have no unambiguous single turnaround direction.
+        if (neighbors.size !== 2) continue;
+        var origin = get_track_point(terminal).marker.getLatLng();
+        var lon_scale = Math.max(1e-6,Math.cos(origin.lat*Math.PI/180));
+        var vectors = Array.from(neighbors,function(id) {
+            var p = get_track_point(id).marker.getLatLng();
+            return [p.lat-origin.lat,(p.lng-origin.lng)*lon_scale];
+        });
+        var lengths = vectors.map(function(v) {return Math.hypot(v[0],v[1]);});
+        if (lengths.some(function(length) {return length < 1e-9;})) continue;
+        var y = vectors[0][0]/lengths[0]+vectors[1][0]/lengths[1];
+        var x = vectors[0][1]/lengths[0]+vectors[1][1]/lengths[1];
+        var magnitude = Math.hypot(y,x);
+        // Opposite approaches have no common bisector: do not invent a
+        // hairpin that could run backwards along one of the segments.
+        if (magnitude < 1e-3) continue;
+        var reach = Math.min(lengths[0],lengths[1])*0.4/magnitude;
+        result.set(terminal,[origin.lat+y*reach,origin.lng+x*reach/lon_scale]);
+    }
+    return result;
+}
+
+function shared_curve_handle(candidates, point, index) {
+    // A marked turnaround is intentional. Otherwise a non-branching
+    // circuit owns the tangent along its own edges; branches still meet at
+    // the same junction. Conflicting equally ranked routes share an average.
+    var preferred = candidates.filter(function(c) {
+        return c.line.loop_terminal_handles && c.line.loop_terminal_handles.has(point);
+    });
+    if (!preferred.length) preferred = candidates.filter(function(c) {return c.line.simple_loop_geometry;});
+    if (!preferred.length) preferred = candidates;
+    if (preferred.length === 1) return preferred[0].pair[index];
+    // Stable order makes forward/reverse curves agree even with several
+    // services contributing controls to the same physical track.
+    preferred.sort(function(a,b) {return a.line.id-b.line.id;});
+    return preferred.reduce(function(sum,c) {
+        return [sum[0]+c.pair[index][0]/preferred.length,sum[1]+c.pair[index][1]/preferred.length];
+    },[0,0]);
 }
 
 class LineGroup {
@@ -624,6 +660,7 @@ function generate_all_draw_maps() {
     } while (changed);
     N_lines.forEach(function (line) { line.draw_map = maps[line.id]; });
     apply_manual_track_alignments();
+    loop_expand_wyes();
 }
 
 // Find a physical edge even when the itinerary visits its point more than

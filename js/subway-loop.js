@@ -51,6 +51,155 @@ function loop_resolve_path(line) {
     if (loop_validate(line,line.loop_path,N_stations)) return null;
     return line.loop_path.points.map(function(p) {return Number.isInteger(p) ? p : virtual_track_point(p);});
 }
+// A virtual junction shared by a pure circle and a balloon can represent
+// all three sides of a railway wye. Keep the authored itinerary intact;
+// expand traversals into three separate geometry-only ports at redraw time.
+function loop_reference_draw_map(line) {
+    return line.unexpanded_draw_map || line.draw_map;
+}
+function loop_simple_circuit(line) {
+    var path = line.draw_map;
+    return !!line.loop_path && path.length > 3 && path[0] === path[path.length-1] &&
+        new Set(path.slice(0,-1)).size === path.length-1;
+}
+
+function loop_expand_wyes() {
+    var candidates = new Map();
+    N_lines.forEach(function(line) {
+        line.unexpanded_draw_map = null;
+        if (!loop_simple_circuit(line)) return;
+        line.draw_map.slice(1,-1).forEach(function(id,i) {
+            if (Number.isInteger(id) || !N_track_points.has(id)) return;
+            if (!candidates.has(id)) candidates.set(id,{rings:[],visits:[],invalid:false});
+            candidates.get(id).rings.push([line.draw_map[i],line.draw_map[i+2]]);
+        });
+    });
+    if (!candidates.size) return;
+    N_lines.forEach(function(line) {
+        var path = line.draw_map;
+        path.forEach(function(id,i) {
+            var candidate = candidates.get(id);
+            if (!candidate) return;
+            if (!i || i === path.length-1 || path[i-1] === path[i+1]) {
+                candidate.invalid = true; return;
+            }
+            candidate.visits.push({line:line,from:path[i-1],to:path[i+1]});
+        });
+    });
+    var expansions = new Map();
+    candidates.forEach(function(candidate,id) {
+        if (candidate.invalid) return;
+        var arms = new Set();
+        candidate.visits.forEach(function(v) {arms.add(v.from);arms.add(v.to);});
+        if (arms.size !== 3) return;
+        // Require both sides of the branch on ONE closed itinerary, not
+        // just a coincidental crossing with an ordinary through service.
+        var qualifies = candidate.rings.some(function(ring) {
+            var stem = Array.from(arms).find(function(a) {return !ring.includes(a);});
+            if (stem === undefined) return false;
+            var first = track_edge_key(stem,ring[0]), second = track_edge_key(stem,ring[1]);
+            var branches = new Map();
+            candidate.visits.forEach(function(v) {
+                if (!v.line.loop_path || !loop_is_closed(v.line)) return;
+                var key = track_edge_key(v.from,v.to);
+                if (!branches.has(v.line.id)) branches.set(v.line.id,new Set());
+                branches.get(v.line.id).add(key);
+            });
+            return Array.from(branches.values()).some(function(pairs) {
+                return pairs.has(first) && pairs.has(second);
+            });
+        });
+        if (!qualifies) return;
+        var center = get_track_point(id).marker.getLatLng();
+        var scale = Math.max(1e-6,Math.cos(center.lat*Math.PI/180));
+        var vectors = Array.from(arms,function(arm) {
+            var p = get_track_point(arm).marker.getLatLng();
+            var y = p.lat-center.lat, x = (p.lng-center.lng)*scale;
+            var length = Math.hypot(y,x);
+            return {arm:arm, y:y/length, x:x/length, length:length};
+        });
+        if (vectors.some(function(v) {return v.length < 1e-6;})) return;
+        // Do not force a triangle at nearly overlapping arms or extremely
+        // short edges. Size the wye by its nearest real/virtual anchor.
+        for (var i=0;i<vectors.length;i++) for (var j=i+1;j<vectors.length;j++) {
+            if (vectors[i].y*vectors[j].y+vectors[i].x*vectors[j].x > Math.cos(Math.PI/12)) return;
+        }
+        // 45% of the shortest approach, capped at roughly 120 metres.
+        var radius = Math.min(0.00108,0.45*Math.min(...vectors.map(function(v) {return v.length;})));
+        if (radius < 0.00001) return;
+        var specs = vectors.map(function(v) {
+            return {arm:v.arm, coord:{lat:center.lat+v.y*radius,lng:center.lng+v.x*radius/scale},
+                y:v.y,x:v.x/scale,radius:radius,outerLength:v.length-radius};
+        });
+        if (specs.some(function(p) {return !valid_alignment_coordinate(p.coord) || N_track_points.has(loop_point_key(p.coord));}) ||
+            new Set(specs.map(function(p) {return loop_point_key(p.coord);})).size !== 3) return;
+        expansions.set(id,{arms:arms,specs:specs});
+    });
+    // Adjacent auto-wyes are ambiguous; retain the authored junctions.
+    var adjacent = new Set();
+    expansions.forEach(function(wye,id) {
+        wye.arms.forEach(function(arm) {
+            if (expansions.has(arm)) {adjacent.add(id);adjacent.add(arm);}
+        });
+    });
+    adjacent.forEach(function(id) {expansions.delete(id);});
+    var ports = new Map();
+    expansions.forEach(function(wye,id) {
+        // Another generated junction might round to the same coordinates.
+        if (wye.specs.some(function(p) {return N_track_points.has(loop_point_key(p.coord));})) return;
+        var byArm = new Map();
+        wye.specs.forEach(function(spec) {
+            var port = virtual_track_point(spec.coord);
+            get_track_point(port).wye_port = {junction:id,arm:spec.arm,y:spec.y,x:spec.x,
+                radius:spec.radius,outerLength:spec.outerLength};
+            byArm.set(spec.arm,port);
+        });
+        ports.set(id,byArm);
+    });
+    N_lines.forEach(function(line) {
+        var path = line.draw_map;
+        if (!path.some(function(id) {return ports.has(id);})) return;
+        line.unexpanded_draw_map = path;
+        line.draw_map = path.flatMap(function(id,i) {
+            var byArm = ports.get(id);
+            return byArm ? [byArm.get(path[i-1]),byArm.get(path[i+1])] : [id];
+        });
+    });
+}
+
+// Each of the three ports joins its outer arm tangentially to BOTH of its
+// short connecting sides. The shared handles make the wye visible without
+// a sharp kink or the overshoot of a long approach controlling a short edge.
+function loop_wye_curve_handle(id,neighbor) {
+    var point = get_track_point(id), meta = point.wye_port;
+    if (!meta) return null;
+    var other = get_track_point(neighbor), p = point.marker.getLatLng();
+    var sign, reach;
+    if (neighbor === meta.arm) {
+        sign = 1;reach = Math.min(meta.radius*0.45,meta.outerLength*0.35);
+    } else if (other.wye_port && other.wye_port.junction === meta.junction) {
+        var q = other.marker.getLatLng(), scale = Math.cos(p.lat*Math.PI/180);
+        var chord = Math.hypot(q.lat-p.lat,(q.lng-p.lng)*scale);
+        sign = -1;reach = Math.min(meta.radius*0.45,chord*0.35);
+    } else return null;
+    return [p.lat+sign*meta.y*reach,p.lng+sign*meta.x*reach];
+}
+
+// Prevent the default spline's long handle at the next ordinary point
+// from overwhelming the now-shorter arm leading to the new wye port.
+// Keep its existing tangent direction, so the adjoining track stays smooth.
+function loop_wye_limit_outer_handle(id,neighbor,handle) {
+    var point = get_track_point(id), other = get_track_point(neighbor);
+    if (point.wye_port || !other.wye_port || other.wye_port.arm !== id) return handle;
+    var p = point.marker.getLatLng(), q = other.marker.getLatLng();
+    var scale = Math.max(1e-6,Math.cos(p.lat*Math.PI/180));
+    var y = handle[0]-p.lat, x = handle[1]-p.lng;
+    var length = Math.hypot(y,x*scale);
+    var limit = Math.hypot(q.lat-p.lat,(q.lng-p.lng)*scale)*0.45;
+    if (length <= limit) return handle;
+    return [p.lat+y*limit/length,p.lng+x*limit/length];
+}
+
 function set_loop_path(line, value) {
     var error = !line || line.name === 'N/A' ? 'Choose a service.' : loop_validate(line,value,N_stations);
     if (error) return error;
@@ -191,7 +340,7 @@ function loop_refresh() {
 }
 function loop_load_draft() {
     var line=loop_selected_line();
-    loop_editor.points=line?(line.loop_path?loop_copy(line.loop_path.points):line.draw_map.map(loop_point_from_id)):[];
+    loop_editor.points=line?(line.loop_path?loop_copy(line.loop_path.points):loop_reference_draw_map(line).map(loop_point_from_id)):[];
     loop_editor.selected=loop_editor.points.length-1;
     loop_editor.terminals=line&&line.loop_path?loop_copy(line.loop_path.terminals||[]):[];
     $('#loop-direction').val(line&&line.loop_path?line.loop_path.direction:'both');
@@ -257,25 +406,27 @@ function loop_fill_reference_points() {
     var id=$('#loop-reference').val(),from=$('#loop-reference-from').empty(),to=$('#loop-reference-to').empty();
     var ref=id===null?null:N_lines[Number(id)],line=loop_selected_line();
     if(!ref||!line)return;
-    ref.draw_map.forEach(function(p,i){
+    var ref_path=loop_reference_draw_map(ref);
+    ref_path.forEach(function(p,i){
         var label=(i+1)+'. '+loop_point_label(loop_point_from_id(p),line);
         from.append($('<option>').val(i).text(label));to.append($('<option>').val(i).text(label));
     });
-    to.val(String(ref.draw_map.length-1));
+    to.val(String(ref_path.length-1));
     $('#loop-reference-wrap').prop('disabled',!loop_is_closed(ref)).prop('checked',false);
 }
 function loop_copy_reference() {
     var value=$('#loop-reference').val(), ref=value===null?null:N_lines[Number(value)];
     if(!ref)return;
-    var a=Number($('#loop-reference-from').val()),b=Number($('#loop-reference-to').val()), n=ref.draw_map.length;
+    var ref_path=loop_reference_draw_map(ref);
+    var a=Number($('#loop-reference-from').val()),b=Number($('#loop-reference-to').val()), n=ref_path.length;
     if(a===b||a<0||b<0||a>=n||b>=n){loop_status('Choose two different reference occurrences.');return;}
     var path;
     if($('#loop-reference-wrap').prop('checked')&&loop_is_closed(ref)){
         // Follow the alternative arc through the saved sequence seam.
-        if(a<b) path=ref.draw_map.slice(0,a+1).reverse().concat(ref.draw_map.slice(b,n-1).reverse());
-        else path=ref.draw_map.slice(a,n).concat(ref.draw_map.slice(1,b+1));
+        if(a<b) path=ref_path.slice(0,a+1).reverse().concat(ref_path.slice(b,n-1).reverse());
+        else path=ref_path.slice(a,n).concat(ref_path.slice(1,b+1));
     }else{
-        path=ref.draw_map.slice(Math.min(a,b),Math.max(a,b)+1);
+        path=ref_path.slice(Math.min(a,b),Math.max(a,b)+1);
         if(a>b)path.reverse();
     }
     // The seam's first and final entries are the same physical point.

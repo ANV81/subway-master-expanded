@@ -27,6 +27,28 @@ function compare_line_bullets(a, b) {
     return na < nb ? -1 : (na > nb ? 1 : 0);
 }
 
+// Derive terminals from each line or connector's own served stops, never
+// draw_map (which can contain pass-through stops or geometry-only waypoints).
+// Preserve one bullet per visible identity: if any member of a deduplicated
+// group ends here, show the terminal shape for that group.
+function station_bullet_is_terminal(sid, ids) {
+    return ids.some(function(id) {
+        var line = N_lines[id];
+        if (!line || !line.stations.length) return false;
+        return line.stations[0] === sid || line.stations[line.stations.length - 1] === sid;
+    });
+}
+
+function station_bullet_class(line, terminal) {
+    if (!terminal) return line.css;
+    // Use the visible text length, not a historical saved size class.
+    var shape = Array.from(bullet_text(line.html)).length > 2 ? 'subway-line-long' : 'subway-line';
+    // An express terminal is square but retains a diamond inside the square
+    // so the local and express services remain visually distinguishable.
+    if (is_diamond_bullet(line.css)) shape += ' subway-line-diamond';
+    return shape + ' subway-line-terminal';
+}
+
 class Station {
     constructor(lat, lng, name, info) {
         this.name = name;
@@ -96,7 +118,7 @@ class Station {
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             var target = (N_active_line && g.ids.indexOf(N_active_line.id) !== -1) ? N_active_line.id : g.ids[0];
-            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+g.shown.css+'" style="'+route_bullet_color_style(g.shown)+'"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete ' +encode_line_text(N_lines[target].name)+'</span></div>';
+            station_content += '<div id="'+this.id.toString()+":"+target.toString()+'" class="tooltip subway-deletable '+station_bullet_class(g.shown, station_bullet_is_terminal(sid, g.ids))+'" style="'+route_bullet_color_style(g.shown)+'"><div class="height_fix"></div><div class="content">'+g.shown.html+'</div><span class="tooltiptext">Click to delete ' +encode_line_text(N_lines[target].name)+'</span></div>';
         }
         station_content += ' </div>';
 
@@ -231,6 +253,9 @@ function geocode_to_station(geo, line, borough, neighborhood) {
 
     // Rebuild shared paths even when an express service's next stop is far away.
     redraw_affected_lines([line.id]);
+    // Adding a distant station can turn the previous terminal into a through
+    // stop even when it is outside the ridership recalculation neighborhood.
+    regenerate_popups();
     generate_route_diagram(N_active_line);
 
     calculate_total_ridership();

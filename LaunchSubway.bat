@@ -1,4 +1,5 @@
 @echo off
+title NYC Metro Train Builder
 setlocal
 where py >nul 2>nul
 if not errorlevel 1 (
@@ -13,7 +14,7 @@ if not errorlevel 1 (
     python "%~dp0tools\launch_subway.py"
 )
 if errorlevel 1 (
-    echo Subway could not start. See the error above.
+    echo NYC Metro Train Builder could not start. See the error above.
     pause
     exit /b 1
 )

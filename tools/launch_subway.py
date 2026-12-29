@@ -31,7 +31,7 @@ def launch(port=8001, open_browser=True):
                     raise RuntimeError(f"Server returned HTTP {response.status}")
             if not worker.is_alive():
                 raise RuntimeError("HTTP server stopped during startup")
-            print(f"Subway is ready at {url}", flush=True)
+            print(f"NYC Metro Train Builder is ready at {url}", flush=True)
             if open_browser:
                 webbrowser.open(url)
             while worker.is_alive():

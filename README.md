@@ -1,6 +1,6 @@
-# Brand New Subway: Expanded Metro Fork
+# NYC Metro Train Builder
 
-An expanded regional fork of [Brand New Subway](https://jpwright.github.io/subway/).
+NYC Metro Train Builder is an expanded regional fork of [Brand New Subway](https://jpwright.github.io/subway/).
 Build and extend a transit network across the New York metropolitan region, including
 parts of NY, NJ, CT and PA. The 1,625 × 1,700 demand grid retains the original NYC
 cell spacing and calibration while adding outlying population, county employment
@@ -28,7 +28,8 @@ landmark labels and the basemap may be blank. No Google API key is required.
 Select **Start from scratch** to build an empty transit network in NYC, or choose
 a regional hub to start building there. Select **2027 Map** to begin with the
 provided network of 464 active stations, 30 populated routes and 14 transfers.
-Use **Load** to open an existing JSON save. The former 1972, 2016 and 2025 example
+Use **Load a saved game** on the welcome screen, or **Load** in the game panel,
+to open an existing JSON save. The new welcome artwork is bundled locally. The former 1972, 2016 and 2025 example
 maps remain retired from the startup menu.
 
 Use **Show Additional Lines** to access created lines and connectors.

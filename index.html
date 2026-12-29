@@ -2,7 +2,10 @@
 <html>
 <head>
     <meta charset="utf-8" />
-    <title>Brand New Subway</title>
+    <title>NYC Metro Train Builder</title>
+    <meta name="description" content="Build and explore your own rail network across the New York metropolitan region.">
+    <meta name="theme-color" content="#0b1726">
+    <link rel="icon" type="image/png" href="assets/nyc-metro-mark.png">
     <meta name='viewport' content='initial-scale=1,maximum-scale=1,user-scalable=no' />
 
     <link rel="stylesheet" href="css/style.css" />
@@ -57,7 +60,7 @@
     <input type="file" id="fileElem" style="display:none" onchange="handle_files(this.files)">
 
 
-    <div id="map">
+    <div id="map" inert>
     <div id="trip-trace-control">
         <button type="button" id="trip-trace-toggle" aria-expanded="false" aria-controls="trip-trace-panel" disabled>
             <i class="fa fa-map-marker" aria-hidden="true"></i> Trace trip
@@ -113,39 +116,35 @@
         </section>
     </div>
     </div>
-    <div id="starter">
+    <main id="starter" aria-labelledby="game-header">
+        <div class="starter-art" aria-hidden="true"></div>
+        <section class="starter-content">
+            <img class="starter-mark" src="assets/nyc-metro-mark.png" width="64" height="64" alt="">
+            <h1 id="game-header"><span>NYC Metro</span> <span>Train Builder</span></h1>
+            <p class="starter-intro">Design, connect and explore your own rail network across the New York metropolitan region.</p>
 
-        <div id="game-header">Brand New Subway</div>
-        <div id="game-start">
-            <p id="startup-status" role="status" aria-live="polite">Loading local game data…</p>
-
-            <div class="game-start-section">
-                <div class="game-start-interior">
-                    <button type="button" class="game-start-choice-large" id="game-start-scratch" aria-disabled="true" disabled>Start from scratch</button>
-                    <div id="game-start-city-picker">
-                        <label for="metro-preset">Or start in a regional hub:</label>
-                        <select id="metro-preset" disabled>
-                            <option value="">Choose a location</option>
-                            <option value="40.713,-74.006">New York City</option>
-                            <option value="40.7357,-74.1724">New Jersey (Newark)</option>
-                            <option value="40.7062,-73.6187">Long Island (Hempstead)</option>
-                            <option value="41.034,-73.7629">Westchester (White Plains)</option>
-                            <option value="41.0534,-73.5387">Connecticut (Stamford)</option>
-                        </select>
-                    </div>
+            <div id="game-start">
+                <button type="button" class="game-start-choice-large starter-primary" id="game-start-scratch" aria-disabled="true" disabled><i class="fa fa-plus" aria-hidden="true"></i><span>Start from scratch</span></button>
+                <button type="button" class="game-start-choice-large starter-secondary" id="game-start-2027" data-starter-file="game-starters/game-start-2027.json" aria-disabled="true" disabled><i class="fa fa-map-o" aria-hidden="true"></i><span>2027 Map</span></button>
+                <div id="game-start-city-picker">
+                    <label for="metro-preset">Or start in a regional hub</label>
+                    <select id="metro-preset" disabled>
+                        <option value="">Choose a location</option>
+                        <option value="40.713,-74.006">New York City</option>
+                        <option value="40.7357,-74.1724">New Jersey (Newark)</option>
+                        <option value="40.7062,-73.6187">Long Island (Hempstead)</option>
+                        <option value="41.034,-73.7629">Westchester (White Plains)</option>
+                        <option value="41.0534,-73.5387">Connecticut (Stamford)</option>
+                    </select>
                 </div>
+                <button type="button" id="game-start-load" aria-disabled="true" disabled><i class="fa fa-folder-open-o" aria-hidden="true"></i><span>Load a saved game</span></button>
+                <p id="startup-status" role="status" aria-live="polite">Loading local game data…</p>
             </div>
-
-            <div class="game-start-section">
-                <div class="game-start-interior">
-                    <button type="button" class="game-start-choice-large" id="game-start-2027" data-starter-file="game-starters/game-start-2027.json" aria-disabled="true" disabled>2027 Map</button>
-                </div>
-            </div>
-
-        </div>
-
-    </div>
-    <div id="options">
+            <footer class="starter-credit">Based on <a href="https://jpw.nyc/transit" target="_blank" rel="noopener">Brand New Subway</a>.</footer>
+        </section>
+    </main>
+    <div id="options" inert>
+    <div class="game-sidebar-brand"><img src="assets/nyc-metro-mark.png" width="26" height="26" alt=""><span>NYC Metro Train Builder</span></div>
     <div id="option-section-lines">
         <div class="subway-line-group">
             <div class="subway-line subway-clickable subway-blue subway-selected" data-line-id="0"><div class="height_fix"></div><div class="content">A</div></div>
@@ -409,7 +408,7 @@
         </div>
         <div id="game-load" class="game-button" aria-disabled="true">Load</div>
         <div id="game-save" class="game-button">Save</div>
-        <a id="game-about" class="game-button" href="https://jpw.nyc/transit">About this game</a>
+        <a id="game-about" class="game-button" href="https://jpw.nyc/transit">About the original game</a>
         <div class="attribution"><a href="http://leafletjs.com/">Leaflet</a> | Tiles &copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> &mdash; <a href="https://carto.com/attributions">CARTO</a></div>
     </div>
     </div>

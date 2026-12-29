@@ -8,8 +8,7 @@ function report_load_error(message) {
 function finish_game_load(data) {
     try {
         load_game_json(data);
-        N_game_started = true;
-        $("#starter").hide();
+        enter_game();
         game_loading = false;
         set_game_controls_enabled(true);
     } catch (err) {

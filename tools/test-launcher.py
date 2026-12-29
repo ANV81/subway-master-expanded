@@ -10,7 +10,7 @@ with make_server(8001) as occupied, make_server(occupied.server_port) as server:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=10) as response:
             assert response.status == 200
-            assert b"Brand New Subway" in response.read()
+            assert b"NYC Metro Train Builder" in response.read()
         print(f"Occupied-port fallback and HTTP readiness passed ({server.server_port}).")
     finally:
         server.shutdown()

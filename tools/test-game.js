@@ -38,6 +38,7 @@ async function makeGame(fail = false) {
   // Wait until document-ready startup has executed, but leave asset fetches pending.
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.equal(run('startup_ready'), false);
+  assert.equal(run("$('#game-start-load').prop('disabled')"),true);
   run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
   assert.equal(run('N_game_started'), false, 'Starter must not begin before data resolves');
   assert.equal(run('game_loading'), false);
@@ -90,6 +91,12 @@ function assertNoInactiveLinks(run) {
         ['Westchester (White Plains)', '41.034,-73.7629'],
         ['Connecticut (Stamford)', '41.0534,-73.5387']
       ]);
+    assert.equal(starter.dom.window.document.title,'NYC Metro Train Builder');
+    assert.equal(run("$('#game-header').text()"),'NYC Metro Train Builder');
+    assert.equal(run("$('#game-start-load').prop('disabled')"),false);
+    assert(run("$('#map').is('[inert]') && $('#options').is('[inert]')"));
+    run("var filePickerOpens = 0; $('#fileElem')[0].click = function(){ filePickerOpens++; }; $('#game-start-load').trigger('click')");
+    assert.equal(run('filePickerOpens'),1);
     assert.equal(run("$('#omny .game-icon-description').text()"),'Single-ride OMNY fare');
     assert.equal(run("$('#omny-cost').length"),1);
     const data = json('game-starters/game-start-2027.json');
@@ -119,6 +126,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('game_loading'),false);
     assert.equal(run('N_game_started'),true);
     assert.equal(run("$('#starter').css('display')"),'none');
+    assert(run("!$('#map').is('[inert]') && !$('#options').is('[inert]')"));
     assert.equal(run("$('#trip-trace-toggle').prop('disabled')"),false);
     assert.equal(run("$('#game-start-2027').prop('disabled')"),false);
 

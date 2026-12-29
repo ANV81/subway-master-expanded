@@ -1181,6 +1181,55 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
     assertNoInactiveLinks(run);
+    // A full legacy connector range must not block additional branches.
+    // Mix custom main lines and connectors after ID 96 and exercise both
+    // button rebuild paths, inherited metadata, route tracing and deletion.
+    load(run, {lines: [], stations: [], transfers: []});
+    run("var capacityParent = add_custom_line('Capacity','subway-line-long','#445566','#FFFFFF','light_rail')");
+    assert.equal(run('capacityParent.id'), 97);
+    for (let i = 0; i < 48; i++) {
+      assert.equal(run("make_connector(capacityParent,'Legacy "+i+"')"), null);
+      assert.equal(run("find_line_by_name('Capacity-Legacy "+i+"').id"), 49+i);
+    }
+    assert.equal(run("make_connector(capacityParent,'Overflow')"), null);
+    assert.equal(run("find_line_by_name('Capacity-Overflow').id"), 98);
+    run("var independent = add_custom_line('Capacity-Independent','subway-line-long','#446677','#FFFFFF','commuter_rail'); add_custom_line_selector(independent.html,independent.css,independent.color_bg,independent.color_text,independent)");
+    assert.equal(run('independent.id'), 99);
+    assert.equal(run('is_created_connector(independent)'), false);
+    assert.equal(run("make_connector(independent,'Overflow')"), null);
+    assert.equal(run("find_line_by_name('Capacity-Independent-Overflow').id"), 100);
+    assert.equal(run("make_connector(capacityParent,'Overflow')"), '"Capacity-Overflow" already exists.');
+    assert.match(run("make_connector(find_line_by_name('Capacity-Overflow'),'Invalid')"), /is a connector/);
+    run("var capacityBranch = N_lines[98]; var capStationA = new Station(40.75,-73.99,'Overflow A','Manhattan<br />Test'); capStationA.borough='Manhattan'; capStationA.neighborhood='Test'; N_stations.push(capStationA); capacityBranch.insert_station(capStationA.id); var capStationB = new Station(40.752,-73.99,'Overflow B','Manhattan<br />Test'); capStationB.borough='Manhattan'; capStationB.neighborhood='Test'; N_stations.push(capStationB); capacityBranch.insert_station(capStationB.id); redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD)");
+    assert(run("N_lines.every((line,id)=>line.id===id) && line_id_generator.currentId===N_lines.length"));
+    assert.equal(run("get_route_category(capacityBranch)"), 'light_rail');
+    assert.equal(run("trip_trace_service_route(capacityBranch,false).length"), 1);
+    run("sync_connector_buttons(); rebuild_connector_buttons(); fill_connector_parent_list()");
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 50);
+    assert.equal(run("$('#connector-parent option[value=98]').length"), 0);
+    assert.equal(run("$('#connector-parent option[value=99]').length"), 1);
+    assert.equal(run("$('#custom-lines [data-line-id=99]').length"), 1);
+    assert.equal(run("apply_line_edit(capacityParent,{label:'Capacity',bg:'#334455',fg:'#FFFFFF',category:'subway'})"), null);
+    assert(run("N_lines[98].color_bg==='#334455' && get_route_category(N_lines[98])==='subway'"));
+    const capacitySave = snapshot(run);
+    load(run, capacitySave);
+    assert.deepEqual(snapshot(run), capacitySave, 'Overflow connectors retain identity, stations and metadata after reload');
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 50);
+    assert.equal(run("$('#custom-lines [data-line-id=98], #custom-lines [data-line-id=100]').length"), 0);
+    assert.equal(run("$('#custom-connector-group [data-line-id=98]').length"), 1);
+    assert.equal(run("$('#custom-connector-group [data-line-id=100]').length"), 1);
+    run("$('#custom-connector-group [data-line-id=98]').trigger('click')");
+    assert.equal(run('N_active_line.id'), 98);
+    assert.equal(run("make_connector(N_lines[97],'After reload')"), null);
+    assert.equal(run("find_line_by_name('Capacity-After reload').id"), 101);
+    run("delete_line(N_lines[98]); delete_line(N_lines[97])");
+    assert.equal(run("$('#custom-connector-group [data-connector]').length"), 1);
+    assert.equal(run('N_lines[98].name'), 'N/A');
+    assert.equal(run('N_lines[101].name'), 'N/A');
+    assert.equal(run('N_lines[100].name'), 'Capacity-Independent-Overflow');
+    assert(run("N_lines.every((line,id)=>line.id===id)"));
+    assertNoInactiveLinks(run);
+
     // Express services share the source label and color but have their own
     // diamond identity, stops, selectors and full-route trace.
     load(run, json('game-starters/game-start-2027.json'));

@@ -215,7 +215,7 @@ function initialize_game_state() {
     N_lines.push(new Line('AirTrain EWR', '&#9992;', 'subway-line', '#FFF200', '#000000', 'airtrain'));
     N_lines.push(new Line('5-Nereid', '5', 'subway-line', '#00933C', '#FFFFFF', 'subway'));
 
-    //Saving space here in case we want to add more defaults later
+    // Preserve the 48 legacy connector slots so old custom line IDs remain stable.
     for(var i = 0; i < 48; i++) {
         N_lines.push(new Line('N/A', 'N/A', 'subway-line-long', '#808183', '#FFFFFF', 'unassigned'));
     }

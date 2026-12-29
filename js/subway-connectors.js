@@ -1,5 +1,6 @@
 // subway-connectors.js  (v9)
-// Connectors created with "Add Line Connector" use the unused "N/A" slots 49-96.
+// Connectors reuse the original reserved slots 49-96, then append new lines.
+// IDs 49-96 also identify legacy connectors without explicit metadata.
 // - Label lookups skip connectors (delete-bullet fix); connector buttons are inline-block.
 // - Connectors YOU create go in #custom-connector-group, right after #custom-lines.
 //   Remaining built-in connectors (A Euclid, 5 Nereid, two AirTrains) stay in #connector-group.
@@ -58,7 +59,7 @@ function find_connector_parent(line) {
 function looks_like_connector(line) { return is_connector(line) || !!(line && line.id <= CONNECTOR_LAST_ID && find_connector_parent(line)); }
 
 function is_created_connector(line) {
-  return !!(line && is_custom_route_slot(line.id) && line.id <= CONNECTOR_LAST_ID &&
+  return !!(line && is_custom_route_slot(line.id) &&
     line.name != 'N/A' && looks_like_connector(line));
 }
 
@@ -236,7 +237,7 @@ function sync_connector_buttons() {
       update_line_button_appearance($(this), l);
     }
   });
-  for (var i = 0; i <= CONNECTOR_LAST_ID && i < N_lines.length; i++) {
+  for (var i = 0; i < N_lines.length; i++) {
     var l = N_lines[i];
     if (!is_created_connector(l)) continue;
     if (!is_connector(l)) {
@@ -255,7 +256,7 @@ function rebuild_connector_buttons() {
     var id = button_line_id(this);
     return isNaN(id) || is_custom_route_slot(id);
   }).remove();
-  for (var i = 0; i <= CONNECTOR_LAST_ID; i++) {
+  for (var i = 0; i < N_lines.length; i++) {
     var l = N_lines[i];
     if (!is_created_connector(l)) continue;
     var parent = find_connector_parent(l);
@@ -281,7 +282,12 @@ function make_connector(parent, suffix) {
     var l = N_lines[i];
     if (l && l.name == 'N/A' && (!l.stations || l.stations.length == 0)) { slot = l; break; }
   }
-  if (!slot) return 'No free line slots left.';
+  // Keep every existing ID stable. Once legacy slots are exhausted, a
+  // connector is a normal appended Line with explicit connector metadata.
+  if (!slot) {
+    slot = new Line(name, parent.html, parent.css, parent.color_bg, parent.color_text, get_route_category(parent));
+    N_lines.push(slot);
+  }
   slot.name = name;
   slot.html = parent.html;
   slot.css = parent.css;

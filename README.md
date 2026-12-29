@@ -31,8 +31,14 @@ provided network of 464 active stations, 30 populated routes and 14 transfers.
 Use **Load** to open an existing JSON save. The former 1972, 2016 and 2025 example
 maps remain retired from the startup menu.
 
-Use **Show Additional Lines** to access created lines and connectors. Use **Save**
-to keep a JSON copy before deleting a line or changing maps. Existing saved
+Use **Show Additional Lines** to access created lines and connectors.
+**Add Line Connector** has no fixed connector count limit. It reuses the original
+48 reserved connector slots, then appends new route IDs as needed. Existing
+saves load unchanged; newly added connectors retain their own IDs and inherit
+their parent's appearance and transit category. Very large networks may still
+be limited by browser memory and rendering performance.
+
+Use **Save** to keep a JSON copy before deleting a line or changing maps. Existing saved
 station and line IDs are kept stable.
 
 The built-in lineup excludes BQX, MJ, TriboroRX and the JFK AirTrain

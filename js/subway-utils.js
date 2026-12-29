@@ -85,7 +85,7 @@ function debug_control_points(c) {
 }
 
 function redraw_all_lines() {
-    N_lines.forEach(function (line) { line.generate_draw_map(); });
+    generate_all_draw_maps();
     N_lines.forEach(function (line) { line.generate_control_points(); });
     N_lines.forEach(function (line) { line.draw(); });
     station_layer.bringToFront();
@@ -98,9 +98,9 @@ function redraw_all_lines() {
 function redraw_affected_lines(edited_ids) {
     var changed = new Set(edited_ids);
     var old_maps = N_lines.map(function (line) { return line.draw_map.slice(); });
+    generate_all_draw_maps();
     N_lines.forEach(function (line) {
         var old = old_maps[line.id];
-        line.generate_draw_map();
         if (old.length !== line.draw_map.length ||
             old.some(function (id, i) { return id !== line.draw_map[i]; })) {
             changed.add(line.id);

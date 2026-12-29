@@ -491,3 +491,42 @@ Harlem Line stopping pattern: Fordham Plaza to White Plains Station
 traversed all 11 intervening local stations on 12 geometrically matching
 track segments without adding stops. This was headless DOM verification,
 not a hands-on Windows/browser playtest.
+
+## Inherited shared-track geometry
+
+The long-stretch fix selected a reference from its authored stop list, but
+that reference could itself have skipped stations. The resulting partial
+geometry separated the express parent from its connector or independent
+same-mode services. The first drawing pass now records the chosen reference
+for each served-station pair. A second, synchronous refinement phase borrows
+the reference's resolved drawing path, including points it inherited from
+other services. Each refinement preserves ordered existing anchors, avoids
+inactive or repeated stations, and adds only new points; dependencies can
+therefore converge without recursion or route processing order dependence.
+
+Related services can inherit their chosen reference's full drawing path.
+Unrelated same-mode refinements also must fit the original anchor sections
+geographically: a perpendicular distance tolerance of 100 meters or 15% of
+the anchor distance, whichever is greater, and a path-length limit of 125%
+of that distance plus 100 meters. These are conservative heuristics for
+newly inherited detail, not limits on the number of stops; the original
+reference selection is unchanged. A conspicuous detour is not propagated
+and previously supported short cross-mode drawing is not extended through a
+new reference chain. Authored stops, station IDs and categories, explicit
+transfers, rider/fare calculations and save format remain unchanged. Manual
+alignment overrides remain a separate proposed feature for genuinely
+ambiguous corridors.
+
+Every redraw regenerates the network's lightweight derived maps before
+updating affected track controls, so donor edits propagate through
+multiple reference levels, including when reversed. Existing saved maps
+do not need conversion. Verification: full npm regression suite passed
+including the 2027/legacy scoring baselines, long shared stretches,
+multi-level independent and related inheritance, reverse service geometry,
+branch/detour and cross-mode protection, station insertion and removal,
+parallel offsets, served-only routing and canonical save/reload. The
+previously supplied custom map was also tested locally using the game's
+headless renderer: all nine affected LIRR services/variants share the
+same centerline through their common section (11 segments for Jamaica
+to Hicksville and 8 for Jamaica to Mineola), and their authored station
+lists were unchanged. This was not a hands-on Windows playtest.

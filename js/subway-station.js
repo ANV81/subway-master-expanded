@@ -27,16 +27,25 @@ function compare_line_bullets(a, b) {
     return na < nb ? -1 : (na > nb ? 1 : 0);
 }
 
-// Derive terminals from each line or connector's own served stops, never
-// draw_map (which can contain pass-through stops or geometry-only waypoints).
-// Preserve one bullet per visible identity: if any member of a deduplicated
-// group ends here, show the terminal shape for that group.
+// Derive terminals from served stops, not draw_map (pass-through stations
+// and geometry-only waypoints). Related main/connector segments that share
+// this station keep one normal-shaped bullet even if a segment ends here.
+// For independent services sharing a visible bullet, retain deduplication
+// and the existing terminal rule.
 function station_bullet_is_terminal(sid, ids) {
-    return ids.some(function(id) {
-        var line = N_lines[id];
-        if (!line || !line.stations.length) return false;
-        return line.stations[0] === sid || line.stations[line.stations.length - 1] === sid;
-    });
+    var terminal = false;
+    var service_ids = new Set();
+    var seen_lines = new Set();
+    for (var i = 0; i < ids.length; i++) {
+        var line = N_lines[ids[i]];
+        if (!line || !line.stations.length || seen_lines.has(line.id)) continue;
+        seen_lines.add(line.id);
+        var main = route_category_parent(line) || line;
+        if (service_ids.has(main.id)) return false;
+        service_ids.add(main.id);
+        if (line.stations[0] === sid || line.stations[line.stations.length - 1] === sid) terminal = true;
+    }
+    return terminal;
 }
 
 function station_bullet_class(line, terminal) {

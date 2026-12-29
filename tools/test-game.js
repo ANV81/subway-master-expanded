@@ -1705,7 +1705,8 @@ function assertNoInactiveLinks(run) {
     run('remove_track_alignment(chainY,0)');
     assert.equal(run('chainY.track_alignments.length'),0);
     // Terminal bullets depend on the actual served stops, not geometry or
-    // the selected line. Each connector has its own first and last stops.
+    // the selected line. A shared main/connector or branch junction keeps
+    // the normal bullet shape, even when an individual segment ends there.
     load(run, {lines: [], stations: [], transfers: []});
     run(`var terminusLocal = find_line_by_name('6');
       for (var i=0; i<5; i++) {
@@ -1736,7 +1737,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(terminalBullets(1).find(regularSix).terminal,false);
     assert.equal(terminalBullets(1).filter(expressSix).length,0,'Pass-through geometry is not service');
     assert.equal(terminalBullets(2).filter(regularSix).length,1,'Connector and main line keep one bullet');
-    assert(terminalBullets(2).find(regularSix).terminal,'Shared junction is a terminal when an individual line or connector ends there');
+    assert.equal(terminalBullets(2).find(regularSix).terminal,false,'Two related segments at a shared endpoint use the normal bullet');
     assert(terminalBullets(2).find(expressSix).terminal);
     assert(terminalBullets(3).find(regularSix).terminal,'Connector outer end is a terminal');
     assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
@@ -1746,16 +1747,39 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('.subway-clickable.subway-line-terminal, #route-diagram .subway-line-terminal').length"),0);
     assert.equal(run("$(trip_trace_bullet_icon(terminusExpress).createIcon()).find('.subway-line-terminal').length"),0);
 
-    // A connector can terminate at an intermediate main-line station. The
-    // single visible group is square while the connector serves that stop.
+    // A connector terminating at an intermediate main-line station must
+    // not turn the single visible group into a square.
     run(`make_connector(terminusLocal,'Inner junction');
       var innerBranch = find_line_by_name('6-Inner junction');
       [1,4].forEach(id=>innerBranch.insert_station_at_pos(id,innerBranch.stations.length));
       redraw_all_lines(); regenerate_popups()`);
     assert.equal(terminalBullets(1).filter(regularSix).length,1);
-    assert(terminalBullets(1).find(regularSix).terminal);
+    assert.equal(terminalBullets(1).find(regularSix).terminal,false);
+    // Two connectors can overlap away from their main line, too.
+    run(`innerBranch.insert_station_at_pos(3,1); redraw_all_lines(); regenerate_popups()`);
+    assert.equal(terminalBullets(3).filter(regularSix).length,1);
+    assert.equal(terminalBullets(3).find(regularSix).terminal,false);
+    assert(terminalBullets(4).find(regularSix).terminal,'An unshared branch end is still a terminal');
     run('delete_line(innerBranch)');
     assert.equal(terminalBullets(1).find(regularSix).terminal,false);
+    assert(terminalBullets(3).find(regularSix).terminal,'Removing the overlap restores the endpoint square');
+
+    // Longer shared bullets remain ovals (or extended pills) and an express
+    // junction retains the normal diamond rather than a square with outline.
+    run(`make_connector(terminusLong,'Shared');
+      var longBranch = find_line_by_name('Hudson Line-Shared');
+      [1,0].forEach(id=>longBranch.insert_station_at_pos(id,longBranch.stations.length));
+      make_connector(terminusExpress,'Shared');
+      var expressBranch = find_line_by_name('6 Express-Shared');
+      [2,3].forEach(id=>expressBranch.insert_station_at_pos(id,expressBranch.stations.length));
+      redraw_all_lines(); regenerate_popups()`);
+    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long));
+    assert(terminalBullets(0).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assert.equal(terminalBullets(2).filter(expressSix).length,1);
+    assert.equal(terminalBullets(2).find(expressSix).terminal,false);
+    assert(terminalBullets(3).find(expressSix).terminal);
+    run('delete_line(expressBranch)');
+    assert(terminalBullets(2).find(expressSix).terminal);
 
     // A new distant endpoint must refresh the already-generated old popup
     // even if that former endpoint is outside the new station's demand area.
@@ -1775,6 +1799,7 @@ function assertNoInactiveLinks(run) {
     assert(terminalBullets(2).find(regularSix).terminal);
     assert(terminalBullets(2).find(expressSix).terminal);
     assert(terminalBullets(4).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long),'Shared oval survives reload');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');

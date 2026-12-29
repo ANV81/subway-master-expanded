@@ -1705,8 +1705,8 @@ function assertNoInactiveLinks(run) {
     run('remove_track_alignment(chainY,0)');
     assert.equal(run('chainY.track_alignments.length'),0);
     // Terminal bullets depend on the actual served stops, not geometry or
-    // the selected line. A shared main/connector or branch junction keeps
-    // the normal bullet shape, even when an individual segment ends there.
+    // the selected line. A shared bullet is a terminal when all represented
+    // services end there; any through service keeps the normal shape.
     load(run, {lines: [], stations: [], transfers: []});
     run(`var terminusLocal = find_line_by_name('6');
       for (var i=0; i<5; i++) {
@@ -1737,7 +1737,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(terminalBullets(1).find(regularSix).terminal,false);
     assert.equal(terminalBullets(1).filter(expressSix).length,0,'Pass-through geometry is not service');
     assert.equal(terminalBullets(2).filter(regularSix).length,1,'Connector and main line keep one bullet');
-    assert.equal(terminalBullets(2).find(regularSix).terminal,false,'Two related segments at a shared endpoint use the normal bullet');
+    assert(terminalBullets(2).find(regularSix).terminal,'Two related segments ending at the same station use the terminal bullet');
     assert(terminalBullets(2).find(expressSix).terminal);
     assert(terminalBullets(3).find(regularSix).terminal,'Connector outer end is a terminal');
     assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
@@ -1764,19 +1764,23 @@ function assertNoInactiveLinks(run) {
     assert.equal(terminalBullets(1).find(regularSix).terminal,false);
     assert(terminalBullets(3).find(regularSix).terminal,'Removing the overlap restores the endpoint square');
 
-    // Longer shared bullets remain ovals (or extended pills) and an express
-    // junction retains the normal diamond rather than a square with outline.
+    // Longer shared endpoints are rectangles, while mixed through/terminal
+    // stops stay oval. Express shared endpoints retain the outline square;
+    // an express through service restores the normal diamond.
     run(`make_connector(terminusLong,'Shared');
       var longBranch = find_line_by_name('Hudson Line-Shared');
-      [1,0].forEach(id=>longBranch.insert_station_at_pos(id,longBranch.stations.length));
+      [1,0,3].forEach(id=>longBranch.insert_station_at_pos(id,longBranch.stations.length));
       make_connector(terminusExpress,'Shared');
       var expressBranch = find_line_by_name('6 Express-Shared');
       [2,3].forEach(id=>expressBranch.insert_station_at_pos(id,expressBranch.stations.length));
       redraw_all_lines(); regenerate_popups()`);
-    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long));
-    assert(terminalBullets(0).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long),'Shared long-label terminal is rectangular');
+    assert(terminalBullets(0).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long),'A through connector stays oval');
+    assert(terminalBullets(3).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long),'A terminating connector plus a through main line stays oval');
     assert.equal(terminalBullets(2).filter(expressSix).length,1);
-    assert.equal(terminalBullets(2).find(expressSix).terminal,false);
+    assert(terminalBullets(2).find(expressSix).terminal,'All-ending express group keeps the terminal diamond outline');
+    run('expressBranch.insert_station_at_pos(1,0); redraw_all_lines(); regenerate_popups()');
+    assert.equal(terminalBullets(2).find(expressSix).terminal,false,'Any through express service keeps a normal diamond');
     assert(terminalBullets(3).find(expressSix).terminal);
     run('delete_line(expressBranch)');
     assert(terminalBullets(2).find(expressSix).terminal);
@@ -1799,7 +1803,43 @@ function assertNoInactiveLinks(run) {
     assert(terminalBullets(2).find(regularSix).terminal);
     assert(terminalBullets(2).find(expressSix).terminal);
     assert(terminalBullets(4).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
-    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long),'Shared oval survives reload');
+    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long),'Shared terminal survives reload');
+    assert(terminalBullets(3).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long),'Mixed-service oval survives reload');
+
+    // Hoboken-style shared endpoints and Terminal 8-style mixed airport
+    // services. Unrelated through services never affect another bullet.
+    run(`var sharedPath = add_custom_line('PATH','subway-line-long','#008FCC','#FFFFFF','subway');
+      var sharedHblr = add_custom_line('HBLR','subway-line-long','#6BAF45','#FFFFFF','light_rail');
+      [sharedPath,sharedHblr].forEach(route=>{
+        add_custom_line_selector(route.html,route.css,route.color_bg,route.color_text,route);
+        [0,4].forEach(id=>route.insert_station_at_pos(id,route.stations.length));
+        ['Branch 1','Branch 2'].forEach((name,i)=>{
+          make_connector(route,name);
+          var branch=find_line_by_name(route.name+'-'+name);
+          [i+1,4].forEach(id=>branch.insert_station_at_pos(id,branch.stations.length));
+        });
+      });
+      var sharedJfk=find_line_by_name('AirTrain JFK');
+      var sharedHoward=find_line_by_name('AirTrain JFK-Howard');
+      var sharedArcher=find_line_by_name('AirTrain JFK-Archer');
+      var sharedLga=find_line_by_name('AirTrain LGA');
+      [0,4,2].forEach(id=>sharedJfk.insert_station_at_pos(id,sharedJfk.stations.length));
+      [1,4].forEach(id=>sharedHoward.insert_station_at_pos(id,sharedHoward.stations.length));
+      [4,3].forEach(id=>sharedArcher.insert_station_at_pos(id,sharedArcher.stations.length));
+      [1,4].forEach(id=>sharedLga.insert_station_at_pos(id,sharedLga.stations.length));
+      redraw_all_lines(); regenerate_popups()`);
+    for (const label of ['PATH','HBLR']) {
+      const bullets=terminalBullets(4).filter(b=>b.label===label);
+      assert.equal(bullets.length,1);
+      assert(bullets[0].terminal&&bullets[0].long,'All services ending at the shared terminal render one rectangle');
+    }
+    const plane = b=>b.label==='✈';
+    assert.equal(terminalBullets(4).filter(plane).length,1);
+    assert.equal(terminalBullets(4).find(plane).terminal,false,'Any through airport service keeps the displayed plane round');
+    run('sharedJfk.remove_station(2); redraw_all_lines(); regenerate_popups()');
+    assert(terminalBullets(4).find(plane).terminal,'The airport bullet becomes terminal when all services now end there');
+    run('sharedLga.insert_station_at_pos(3,sharedLga.stations.length); redraw_all_lines(); regenerate_popups()');
+    assert.equal(terminalBullets(4).find(plane).terminal,false,'An independent service sharing the same bullet can keep it round');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');

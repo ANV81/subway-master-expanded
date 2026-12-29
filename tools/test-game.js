@@ -1470,9 +1470,22 @@ function assertNoInactiveLinks(run) {
     load(run,snapshot(run));
     run("manualE=find_line_by_name('E');manualF=find_line_by_name('F');manualG=find_line_by_name('G');");
     const beforeManualStations = JSON.stringify(snapshot(run).stations);
+    // Leaflet 1.x uses interactive (not the older clickable option). Inspect
+    // the actual SVG paths and target registry, and dispatch clicks through
+    // the bundle's DOM event handler rather than just marker.fire().
+    run(`function alignmentPreviewPassesClicks(){
+      return !!track_alignment_editor.preview && track_alignment_editor.preview.getLayers().every(layer=>
+        layer.options.interactive===false && !layer._path.classList.contains('leaflet-interactive') &&
+        !map._targets[L.stamp(layer._path)]);
+    }
+    function alignmentPickDom(id){
+      var marker=N_stations[id].marker;
+      if(!marker._path || !map._targets[L.stamp(marker._path)])throw Error('Station is not an interactive SVG target');
+      marker._path.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:400}));
+    }`);
     run(`$('#track-alignment-btn').trigger('click');
       $('#alignment-line').val(String(manualE.id)).trigger('change');
-      $('#alignment-pick-from').trigger('click'); N_stations[0].marker.fire('click');
+      $('#alignment-pick-from').trigger('click'); alignmentPickDom(0);
       $('#alignment-to').val('4').trigger('change');
       $('#alignment-mode').val('custom').trigger('change');
       handle_map_click({latlng:L.latLng(40.737,-73.925)});
@@ -1481,6 +1494,7 @@ function assertNoInactiveLinks(run) {
       $('#alignment-undo').trigger('click');`);
     assert.equal(run("$('#alignment-count').text()"), '2 via points');
     assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
+    assert(run('alignmentPreviewPassesClicks()'),'Custom preview must not register clickable SVG targets');
     run("$('#alignment-apply').trigger('click')");
     assert.equal(run("$('#alignment-message').text()"), 'Alignment saved. Service stops unchanged.');
     assert.equal(run('N_track_points.size'),2);
@@ -1488,10 +1502,18 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('JSON.stringify(manualG.draw_map)'), '[0,1,2,3,4]');
     assert.equal(run('JSON.stringify(manualF.draw_map)'), '[4,3,2,1,0]');
     assert.equal(JSON.stringify(snapshot(run).stations),beforeManualStations);
+    assert.equal(run('track_alignment_editor.points.length'),2,'Applied custom draft retains both points');
+    run(`handle_map_click({latlng:L.latLng(40.738,-73.917)});
+      $('#alignment-undo').trigger('click');$('#alignment-apply').trigger('click');`);
+    assert.equal(run('manualE.track_alignments[0].waypoints.length'),2,'Continuing a saved edit preserves earlier via points');
     run(`$('#alignment-line').val(String(manualF.id)).trigger('change');
-      $('#alignment-from').val('0').trigger('change'); $('#alignment-to').val('4').trigger('change');
-      $('#alignment-mode').val('follow').trigger('change');
-      $('#alignment-reference').val(String(manualE.id)).trigger('change'); $('#alignment-apply').trigger('click');`);
+      $('#alignment-mode').val('follow').trigger('change');`);
+    assert(run("$('#alignment-reference option[value='+manualE.id+']').length===1"),'Reference is available before anchors');
+    run(`$('#alignment-reference').val(String(manualE.id)).trigger('change');
+      $('#alignment-from').val('0').trigger('change'); $('#alignment-to').val('4').trigger('change');`);
+    assert(run("$('#alignment-reference').val()===String(manualE.id)"),'Choosing anchors preserves selected compatible reference');
+    assert(run('alignmentPreviewPassesClicks()'),'Follow preview must pass map clicks');
+    run("$('#alignment-apply').trigger('click')");
     assert.equal(run("$('#alignment-message').text()"), 'Alignment saved. Service stops unchanged.');
     assert(run('JSON.stringify(manualF.draw_map)===JSON.stringify(manualE.draw_map.slice().reverse())'));
     assert(run('manualE.draw_map.slice(1).every((id,i)=>shared_track_lines(manualE.draw_map[i],id).includes(manualF.id))'));
@@ -1554,14 +1576,30 @@ function assertNoInactiveLinks(run) {
     const branchStations=JSON.stringify(snapshot(run).stations);
     const branchScore=score(run);
     run(`$('#track-alignment-btn').trigger('click');$('#alignment-line').val(String(branchE.id)).trigger('change');
-      $('#alignment-from').val('0').trigger('change');$('#alignment-to').val('5').trigger('change');
-      $('#alignment-mode').val('branch').trigger('change');
-      $('#alignment-reference').val(String(branchG.id)).trigger('change');`);
+      $('#alignment-mode').val('follow').trigger('change');
+      $('#alignment-reference').val(String(branchG.id)).trigger('change');
+      $('#alignment-from').val('0').trigger('change');$('#alignment-to').val('5').trigger('change');`);
+    assert(run("$('#alignment-reference').val()===String(branchG.id)"),'Incompatible reference stays selected with warning');
+    assert.match(run("$('#alignment-reference-help').text()"),/does not pass both anchors/);
+    assert(run("$('#alignment-apply').prop('disabled')"),'Do not apply incompatible follow reference');
+    run("$('#alignment-mode').val('branch').trigger('change')");
+    assert(run("$('#alignment-reference').val()===String(branchG.id)"),'Switching to branch preserves reference');
     assert.equal(run("$('#alignment-reference-from').val()"),'0','Shared target anchor defaults to join station');
     assert.equal(run("$('#alignment-reference-to option[value=2]').length"),1,'Off-target reference station is selectable');
     assert.equal(run("$('#alignment-to option[value=2]').length"),0,'A target-only anchor is not required at the junction');
-    run(`$('#alignment-pick-reference-to').trigger('click');N_stations[2].marker.fire('click');`);
+    run(`$('#alignment-pick-reference-to').trigger('click');`);
+    assert.equal(run("$('#alignment-pick-reference-to').attr('aria-pressed')"),'true');
+    run(`$('#alignment-pick-reference-to').trigger('click')`);
+    assert.equal(run('track_alignment_editor.picking'),null,'Same picker button cancels selection');
+    run(`$('#alignment-pick-reference-to').trigger('click');alignmentPickDom(5)`);
+    assert.equal(run('track_alignment_editor.picking'),'reference-to','Non-reference station does not complete pick');
+    run(`alignmentPickDom(2)`);
     assert.equal(run("$('#alignment-reference-to').val()"),'2');
+    assert(run('alignmentPreviewPassesClicks()'),'Branch line and junction preview must pass clicks to stations');
+    // The preview now covers junction 2. Pick it again through the SVG
+    // marker; this reproduces the reported active-preview picker case.
+    run(`$('#alignment-pick-reference-to').trigger('click');alignmentPickDom(2)`);
+    assert.equal(run('track_alignment_editor.picking'),null,'Picking a covered junction completes');
     assert.equal(run("$('#alignment-branch-side').val()"),'exit');
     assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
     run(`handle_map_click({latlng:L.latLng(40.739,-73.918)});
@@ -1576,13 +1614,23 @@ function assertNoInactiveLinks(run) {
     assert(run('shared_track_lines(1,2).includes(branchE.id) && !shared_track_lines(2,3).includes(branchE.id)'));
     assert(run('!N_stations[2].lines.includes(branchE.id)'));
     assert.equal(run('trip_trace_service_route(branchE,false)[0].parts.length'),4);
+    assert.equal(run('track_alignment_editor.exit.length'),1);
+    run(`handle_map_click({latlng:L.latLng(40.735,-73.916)});
+      $('#alignment-branch-undo').trigger('click');$('#alignment-apply').trigger('click');`);
+    assert.equal(run('branchE.track_alignments[0].exit_waypoints.length'),1,'Branch draft retains saved exit points');
     // Both ends off-route, reverse target drawing order, independent via
     // controls and a shared donor which remains unmodified.
     run(`$('#alignment-line').val(String(branchF.id)).trigger('change');
-      $('#alignment-from').val('6').trigger('change');$('#alignment-to').val('5').trigger('change');
-      $('#alignment-mode').val('branch').trigger('change');$('#alignment-reference').val(String(branchG.id)).trigger('change');
-      $('#alignment-pick-reference-from').trigger('click');N_stations[1].marker.fire('click');
-      $('#alignment-reference-to').val('3').trigger('change');
+      $('#alignment-mode').val('branch').trigger('change');`);
+    assert(run("$('#alignment-pick-reference-from').prop('disabled')"),'Picker waits for reference route');
+    run(`$('#alignment-reference').val(String(branchG.id)).trigger('change');
+      $('#alignment-pick-reference-from').trigger('click');alignmentPickDom(1);
+      $('#alignment-pick-reference-to').trigger('click');alignmentPickDom(3);
+      $('#alignment-from').val('6').trigger('change');$('#alignment-to').val('5').trigger('change');`);
+    assert.equal(run("$('#alignment-reference-from').val()"),'1');
+    assert.equal(run("$('#alignment-reference-to').val()"),'3');
+    assert(run('alignmentPreviewPassesClicks()'));
+    run(`
       $('#alignment-branch-side').val('entry').trigger('change');handle_map_click({latlng:L.latLng(40.745,-73.933)});
       $('#alignment-branch-side').val('exit').trigger('change');handle_map_click({latlng:L.latLng(40.735,-73.911)});
       $('#alignment-branch-clear').trigger('click');handle_map_click({latlng:L.latLng(40.734,-73.912)});
@@ -1651,12 +1699,15 @@ function assertNoInactiveLinks(run) {
       $('#alignment-chain-before').trigger('click');
       $('#alignment-chain-reference').val(String(chainX.id)).trigger('change');`);
     assert.equal(run("$('#alignment-chain-from').val()"),'0');
-    run(`$('#alignment-pick-chain-to').trigger('click');N_stations[2].marker.fire('click');`);
+    run(`$('#alignment-pick-chain-to').trigger('click');alignmentPickDom(2);`);
     assert.equal(run("$('#alignment-chain-to').val()"),'2');
     assert.equal(run("$('#alignment-chain-list button').length"),2);
     assert.equal(run("$('#alignment-chain-gap option').length"),1);
     assert.equal(run("$('#alignment-chain-gap').val()"),'1');
     assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
+    assert(run('alignmentPreviewPassesClicks()'),'Chained preview must not cover station hit targets');
+    run(`$('#alignment-pick-chain-to').trigger('click');alignmentPickDom(2)`);
+    assert.equal(run('track_alignment_editor.picking'),null);
     run(`handle_map_click({latlng:L.latLng(40.815,-73.921)});
       handle_map_click({latlng:L.latLng(40.816,-73.920)});
       $('#alignment-chain-undo').trigger('click');`);
@@ -2003,6 +2054,19 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('loopA.loop_path'),null);
     assert.equal(run('JSON.stringify(loopA.draw_map)'),'[0,1,2,3]');
     assert(run('loopB.loop_path&&loopC.loop_path'));
+    // A fixed loop/travel path intentionally takes priority over track locks;
+    // the editor must explain that instead of appearing broken. The editors
+    // are mutually exclusive when opening the map picker.
+    run(`N_active_line=loopB;$('#track-alignment-btn').trigger('click');
+      $('#alignment-line').val(String(loopB.id)).trigger('change');`);
+    assert(run('track_alignment_is_open() && !loop_is_open()'));
+    assert.match(run("$('#alignment-target-help').text()"),/saved Loop \/ Travel Path/);
+    assert(run("$('#alignment-pick-from').prop('disabled')&&$('#alignment-apply').prop('disabled')"));
+    run("$('#loop-btn').trigger('click')");
+    assert(run('loop_is_open() && !track_alignment_is_open()'));
+    run("$('#track-alignment-btn').trigger('click')");
+    assert(run('track_alignment_is_open() && !loop_is_open()'));
+    run("$('#alignment-close').trigger('click')");
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits and save/reload passed.');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');

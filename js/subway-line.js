@@ -625,7 +625,7 @@ function generate_route_diagram(line) {
         for (var q = 0; q < line_transfers.length; q++) {
             var html_css_combo = route_bullet_group_key(N_lines[line_transfers[q]]);
             if (!is_in_array(html_css_combo, html_css_combos)) {
-                station_entry += '<div class="subway-line-mini '+N_lines[line_transfers[q]].css+'" style="background-color: '+N_lines[line_transfers[q]].color_bg+'; color: '+N_lines[line_transfers[q]].color_text+';"><div class="height_fix"></div><div class="content">'+N_lines[line_transfers[q]].html+'</div></div>';
+                station_entry += '<div class="subway-line-mini '+N_lines[line_transfers[q]].css+'" style="'+route_bullet_color_style(N_lines[line_transfers[q]])+'"><div class="height_fix"></div><div class="content">'+N_lines[line_transfers[q]].html+'</div></div>';
                 html_css_combos.push(html_css_combo);
             }
         }

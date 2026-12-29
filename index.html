@@ -222,6 +222,19 @@
 <div id="additional-options">
             <div id="add-lines" class="game-button">Show Additional Lines</div>
             <div id="custom-line" class="game-button">Add Custom Line</div>
+            <div id="add-express-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="express-panel">Add Express Route</div>
+            <div id="express-panel" style="display:none">
+                <div class="cp-row"><label for="express-source">Existing line</label>
+                    <select id="express-source"></select></div>
+                <div class="cp-row"><div id="express-preview-bullet" class="subway-line subway-line-diamond">
+                    <div class="height_fix"></div><div class="content"></div></div>
+                    New service with its own stops</div>
+                <div id="express-message" role="status"></div>
+                <div class="cp-buttons">
+                    <button type="button" id="express-create">Create Express</button>
+                    <button type="button" id="express-cancel">Close</button>
+                </div>
+            </div>
             <div id="add-connector-btn" class="game-button">Add Line Connector</div>
             <div id="edit-line-btn" class="game-button" style="display:none" role="button" tabindex="0" aria-expanded="false" aria-controls="edit-line-panel">Edit Line</div>
             <div id="edit-line-panel" style="display:none">

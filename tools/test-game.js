@@ -133,8 +133,8 @@ function assertNoInactiveLinks(run) {
     const verifyNetwork = saved => {
       // Drawing maps and riders are derived on load; the authored data must
       // survive without changes to stations, route identity/order or transfers.
-      assert.deepEqual(saved.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null})),
-        data.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null})));
+      assert.deepEqual(saved.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null,track_alignments:l.track_alignments||[]})),
+        data.lines.map(l=>({id:l.id,name:l.name,stations:l.stations,category:l.category,color_bg:l.color_bg,loop_path:l.loop_path||null,track_alignments:l.track_alignments||[]})));
       const stationFields = ({id,name,lat,lng,info,active,lines})=>({id,name,lat,lng,info,active,lines});
       assert.deepEqual(saved.stations.map(stationFields),data.stations.map(stationFields));
       assert.deepEqual(saved.transfers,data.transfers);
@@ -165,6 +165,19 @@ function assertNoInactiveLinks(run) {
     }
     assert.deepEqual(data.lines.filter(l=>l.loop_path).map(l=>l.name),
       ['AirTrain JFK','AirTrain JFK-Howard','AirTrain JFK-Archer']);
+    // The refreshed starter explicitly straightens the E express section
+    // between 36 St and 65 St, with the F following the E's geometry.
+    assert.deepEqual(data.lines.filter(l=>l.track_alignments?.length).map(l=>l.name),['E','F']);
+    const assertExpressAlignment = () => {
+      for (const name of ['E','F']) {
+        const line = data.lines.find(l=>l.name===name), lock=line.track_alignments[0];
+        assert.equal(run(`N_lines[${line.id}].track_alignment_status[0]`),null);
+        const points=JSON.parse(run(`JSON.stringify(alignment_span(N_lines[${line.id}].draw_map,${lock.from},${lock.to}).points)`));
+        assert.deepEqual(points.slice().sort((a,b)=>a-b),[lock.from,lock.to].sort((a,b)=>a-b));
+      }
+      assert(run("shared_track_lines(274,270).includes(4) && shared_track_lines(274,270).includes(5)"));
+    };
+    assertExpressAlignment();
     // Preserve the original progressive shuttle selector even when the save
     // already contains several active shuttle services.
     const assertInitialShuttles = () => {
@@ -197,6 +210,7 @@ function assertNoInactiveLinks(run) {
     load(run,saved);
     assert.deepEqual(score(run),baseline);
     assert.deepEqual(snapshot(run),saved);
+    assertExpressAlignment();
     assertInitialShuttles();
     run("$('#S-2').trigger('click')");
     assert.equal(run("$('#S-3 .content').text()"),'+');

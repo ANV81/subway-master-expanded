@@ -772,3 +772,27 @@ arcs, independent entry/exit, one-way graph restrictions, continuous
 playback and start rotation, station insertion/removal, invalid path saves,
 restore automatic routing, and save/reload. Existing starter-score and
 manual-alignment tests are retained.
+
+### Track alignment picker and reference selection
+
+The alignment editor lists reference routes with at least two distinct active
+stations before target anchors are selected. Follow mode groups routes by
+whether their drawing path contains both anchors, keeps the selected reference
+when possible, and explains incompatible references rather than hiding them.
+Follow and branch and Chain multiple routes can choose reference junctions
+independently of passenger stops. Map picker buttons reflect their available
+anchors and active state, and the active button can cancel picking.
+
+Preview geometry is noninteractive in the bundled Leaflet 1.0 release
+candidate, including explicit SVG hit-target removal. Station picks stop
+Leaflet's own event propagation as well as native DOM bubbling; the same
+click must never insert a connector waypoint. Applying a draft retains its
+waypoints for further edits. A saved Loop / Travel Path takes precedence over
+track alignments and is identified in the editor; its automatic route must be
+restored in the travel path editor before applying a track lock.
+
+Regression tests dispatch DOM clicks through actual Leaflet SVG station
+markers and assert that preview overlays are not registered as interactive
+targets. They test reference-first selection, incompatible references,
+cancellation, off-service junctions, repeated picks under a preview, continued
+editing, all four alignment modes, editor isolation, and save/reload.

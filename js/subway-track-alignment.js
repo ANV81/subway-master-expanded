@@ -344,7 +344,7 @@ function track_alignment_fill_routes() {
     var select = $('#alignment-line'), old = select.val();
     select.empty();
     N_lines.filter(function (l) { return l.name !== 'N/A' && l.stations.length >= 2; })
-        .forEach(function (l) { select.append($('<option>').val(l.id).text(l.name)); });
+        .forEach(function (l) { select.append($('<option>').val(l.id).text(l.name+(l.loop_path?' (travel path)':''))); });
     if (N_active_line && select.find('option[value="'+N_active_line.id+'"]').length) select.val(String(N_active_line.id));
     else if (old !== null && select.find('option[value="'+old+'"]').length) select.val(old);
 }
@@ -390,9 +390,10 @@ function track_alignment_reset_points() {
 }
 
 function track_alignment_station_ids(path) {
-    return path.filter(function(id){
+    // Explicit travel paths can revisit a station; list each station once.
+    return Array.from(new Set(path.filter(function(id){
         return Number.isInteger(id) && N_stations[id] && N_stations[id].active;
-    });
+    })));
 }
 
 function track_alignment_selected_reference() {
@@ -415,19 +416,73 @@ function track_alignment_fill_branch_anchors(preserve) {
     });
 }
 
+function track_alignment_reference_candidates() {
+    var line=track_alignment_line();
+    return line?N_lines.filter(function(l){
+        return l!==line && l.name!=='N/A' && track_alignment_station_ids(l.draw_map).length>=2;
+    }):[];
+}
+
+function track_alignment_target_pair() {
+    var a=track_alignment_number($('#alignment-from').val()),b=track_alignment_number($('#alignment-to').val());
+    return a!==null && b!==null && a!==b?[a,b]:null;
+}
+
 function track_alignment_fill_references() {
-    var line=track_alignment_line(), a=$('#alignment-from').val(), b=$('#alignment-to').val(), branch=track_alignment_ui_branch();
-    var select=$('#alignment-reference'), old=select.val();
+    var pair=track_alignment_target_pair(), follow=$('#alignment-mode').val()==='follow';
+    var select=$('#alignment-reference'),old=select.val();
     select.empty().append($('<option>').val('').text('Choose reference route'));
-    if (line && a!==null && b!==null && a!=='' && b!=='' && a!==b) {
-        N_lines.filter(function (l) {
-            return l!==line && l.name!=='N/A' && (branch ?
-                track_alignment_station_ids(l.draw_map).length>=2 :
-                alignment_span(l.draw_map,Number(a),Number(b)));
-        }).forEach(function (l) { select.append($('<option>').val(l.id).text(l.name)); });
-    }
-    if (old!==null && select.find('option[value="'+old+'"]').length) select.val(old);
+    var candidates=track_alignment_reference_candidates();
+    // Reference selection is possible before choosing the target endpoints.
+    // Once both are selected, prioritize compatible donors without silently
+    // discarding a chosen route. Branch mode can reuse the same selection.
+    if(follow && pair) {
+        var matching=$('<optgroup>').attr('label','Pass both selected anchors');
+        var other=$('<optgroup>').attr('label','Other routes (use Follow and branch)');
+        candidates.forEach(function(l){
+            var group=alignment_span(l.draw_map,pair[0],pair[1])?matching:other;
+            group.append($('<option>').val(l.id).text(l.name));
+        });
+        if(matching.children().length) select.append(matching);
+        if(other.children().length) select.append(other);
+    } else candidates.forEach(function(l){select.append($('<option>').val(l.id).text(l.name));});
+    if(old!==null && select.find('option[value="'+old+'"]').length) select.val(old);
     track_alignment_fill_branch_anchors(true);
+}
+
+function track_alignment_reference_feedback() {
+    var help=$('#alignment-reference-help'),mode=$('#alignment-mode').val(),pair=track_alignment_target_pair();
+    var ref=track_alignment_selected_reference(), candidates=track_alignment_reference_candidates();
+    var message='',warning=false;
+    if(!candidates.length){message='No other built route has two distinct active stations.';warning=true;}
+    else if(mode==='follow') {
+        if(!pair) message='Choose a reference now, then choose two different From and To anchors.';
+        else if(ref && !alignment_span(ref.draw_map,pair[0],pair[1])) {
+            message=ref.name+' does not pass both anchors. Choose a matching reference or switch to Follow and branch.';
+            warning=true;
+        } else if(!candidates.some(function(l){return alignment_span(l.draw_map,pair[0],pair[1]);})) {
+            message='No reference passes both anchors. Use Follow and branch or Chain multiple routes.';
+            warning=true;
+        } else if(!ref) message='Choose a route in Pass both selected anchors.';
+        else message='Reference passes both anchors.';
+    } else if(mode==='branch') {
+        if(!ref) message='Choose a reference route to enable Join at and Leave at map picking.';
+        else if(!pair) message='Choose the target From and To anchors; you can also pick the reference junctions now.';
+        else message='Pick two different junction stations on '+ref.name+'.';
+    }
+    help.text(message).toggleClass('alignment-warning',warning).toggle(!!message);
+}
+
+function track_alignment_picker_state(key) {
+    track_alignment_editor.picking=key || null;
+    $('#track-alignment-panel button[id^="alignment-pick-"]').each(function(){
+        var field=this.id.replace('alignment-pick-',''),select=$('#alignment-'+field);
+        var line=track_alignment_line();
+        var enabled=!!line && !line.loop_path && select.find('option').filter(function(){
+            return this.value!=='' && !this.disabled;
+        }).length>0;
+        $(this).prop('disabled',!enabled).attr('aria-pressed',String(enabled && track_alignment_editor.picking===field));
+    });
 }
 
 // The chain editor holds an ordered set of independently editable reference
@@ -473,9 +528,9 @@ function track_alignment_chain_refresh() {
     $('#alignment-chain-remove').prop('disabled',chain.sections.length===1);
     var current=track_alignment_chain_active_section(),select=$('#alignment-chain-reference');
     select.empty().append($('<option>').val('').text('Choose reference route'));
-    N_lines.filter(function(other){
-        return other!==line && other.name!=='N/A' && track_alignment_station_ids(other.draw_map).length>=2;
-    }).forEach(function(other){select.append($('<option>').val(other.id).text(other.name));});
+    track_alignment_reference_candidates().forEach(function(other){
+        select.append($('<option>').val(other.id).text(other.name));
+    });
     var reference=line && alignment_reference(line,current);
     select.val(reference?String(reference.id):'');
     ['from','to'].forEach(function(side){
@@ -515,6 +570,7 @@ function track_alignment_chain_remove() {
 }
 
 function track_alignment_chain_reference_change() {
+    track_alignment_editor.picking=null;
     var chain=track_alignment_chain(),section=track_alignment_chain_active_section();
     var id=track_alignment_number($('#alignment-chain-reference').val()),reference=id===null?null:N_lines[id];
     section.reference_id=reference?reference.id:null;section.reference_name=reference?reference.name:'';
@@ -547,10 +603,11 @@ function track_alignment_draft() {
     }
     var reference=track_alignment_selected_reference();
     if (!reference) return null;
+    if(mode==='follow' && !alignment_span(reference.draw_map,Number(from),Number(to))) return null;
     var lock={from:Number(from),to:Number(to),mode:'follow',reference_id:reference.id,reference_name:reference.name};
     if(mode==='branch') {
         var a=$('#alignment-reference-from').val(),b=$('#alignment-reference-to').val();
-        if(a===null || b===null || a==='' || b==='' || a===b) return null;
+        if(a===null || b===null || a==='' || b==='' || a===b || !alignment_span(reference.draw_map,Number(a),Number(b))) return null;
         lock.reference_from=Number(a);lock.reference_to=Number(b);
         lock.entry_waypoints=track_alignment_editor.entry.slice();
         lock.exit_waypoints=track_alignment_editor.exit.slice();
@@ -584,8 +641,12 @@ function track_alignment_preview() {
     $('#alignment-reference-row').toggle(!custom&&!chain);
     $('#alignment-custom-row').toggle(custom);
     $('#alignment-branch-row').toggle(branch);
-    $('#alignment-target-help').toggle(branch||chain);
+    var explicit=!!(line && line.loop_path);
+    $('#alignment-target-help').text(explicit?'This service has a saved Loop / Travel Path. Restore its automatic route in that editor before applying track alignments.':
+        'From and To identify the section of your service to replace. Choose its existing stops or pass-through anchors.').toggle(explicit||branch||chain);
     $('#alignment-chain-row').toggle(chain);
+    track_alignment_reference_feedback();
+    track_alignment_picker_state(track_alignment_editor.picking);
     if(branch) track_alignment_branch_connector_state();
     if(chain) track_alignment_chain_gap_options();
     var active=track_alignment_active_points();
@@ -593,8 +654,8 @@ function track_alignment_preview() {
     if(chain) $('#alignment-chain-count').text(active.length+' via point'+(active.length===1?'':'s'));
     $('#alignment-count').text(track_alignment_editor.points.length+' via point'+(track_alignment_editor.points.length===1?'':'s'));
     $('#alignment-branch-count').text('Approach: '+track_alignment_editor.entry.length+' · Exit: '+track_alignment_editor.exit.length);
-    $('#alignment-apply').prop('disabled',!line || !lock);
-    if (!line || !lock) return;
+    $('#alignment-apply').prop('disabled',!line || !lock || explicit);
+    if (!line || !lock || explicit) return;
     var base=track_alignment_base_maps[line.id] || line.draw_map, span=alignment_span(base,lock.from,lock.to);
     if (!span) return;
     var points,waypoints=[],junctions=[];
@@ -620,15 +681,25 @@ function track_alignment_preview() {
     }
     if(!points || points.some(function(p){return !p;})) return;
     var layer=L.layerGroup();
-    layer.addLayer(L.polyline(points,{color:'#FFFFFF',weight:8,opacity:.9,clickable:false}));
-    layer.addLayer(L.polyline(points,{color:line.color_bg,weight:5,dashArray:'7,5',clickable:false}));
+    layer.addLayer(L.polyline(points,{color:'#FFFFFF',weight:8,opacity:.9,interactive:false,clickable:false}));
+    layer.addLayer(L.polyline(points,{color:line.color_bg,weight:5,dashArray:'7,5',interactive:false,clickable:false}));
     waypoints.forEach(function (p) {
-        layer.addLayer(L.circleMarker([p.lat,p.lng],{radius:4,color:'#FFFFFF',weight:2,fillColor:line.color_bg,fillOpacity:1,clickable:false}));
+        layer.addLayer(L.circleMarker([p.lat,p.lng],{radius:4,color:'#FFFFFF',weight:2,fillColor:line.color_bg,fillOpacity:1,interactive:false,clickable:false}));
     });
     junctions.filter(Boolean).forEach(function(p){
-        layer.addLayer(L.circleMarker(p,{radius:9,color:'#00D4FF',weight:3,fill:false,clickable:false}));
+        layer.addLayer(L.circleMarker(p,{radius:9,color:'#00D4FF',weight:3,fill:false,interactive:false,clickable:false}));
     });
     layer.addTo(map);
+    // Leaflet 1.0 RC still registers SVG targets even for noninteractive
+    // paths. Explicitly remove those targets and make their paint click
+    // through so the station markers beneath remain selectable.
+    layer.eachLayer(function(path){
+        var element=typeof path.getElement==='function' && path.getElement();
+        if(element) {
+            element.style.pointerEvents='none';
+            path.removeInteractiveTarget(element);
+        }
+    });
     track_alignment_editor.preview=layer;
 }
 
@@ -690,6 +761,9 @@ function open_track_alignment_panel() {
     N_transfer_state=0; N_transfer_origin=N_transfer_end=-1; map.closePopup();
     track_alignment_editor.open=true; track_alignment_editor.picking=null; track_alignment_reset_points();
     $('#track-alignment-panel').show(); $('#track-alignment-btn').attr('aria-expanded','true');
+    // A normal station popup temporarily unregisters this handler. Editing
+    // should accept waypoints immediately, even just after closing a popup.
+    map.on('click',handle_map_click);
     track_alignment_fill_routes(); track_alignment_fill_anchors(); track_alignment_fill_references();
     track_alignment_chain_refresh();track_alignment_list(); track_alignment_preview(); track_alignment_message('Select two anchors, then choose a reference or draw a custom path.');
 }
@@ -703,17 +777,23 @@ function close_track_alignment_panel() {
 function track_alignment_pick_station(id) {
     if (!track_alignment_is_open()) return false;
     if (track_alignment_editor.picking) {
-        var select=$('#alignment-'+track_alignment_editor.picking);
-        if (select.find('option[value="'+id+'"]').length) {
+        var key=track_alignment_editor.picking,select=$('#alignment-'+key);
+        if (select.find('option[value="'+id+'"]:enabled').length) {
+            track_alignment_picker_state(null);
             select.val(String(id)).trigger('change');
-            track_alignment_message('Anchor selected.'); track_alignment_editor.picking=null;
-        } else track_alignment_message((track_alignment_editor.picking.indexOf('reference-')===0||track_alignment_editor.picking.indexOf('chain-')===0)?'Choose a station on the selected reference route.':'Choose a station on the selected service.');
+            track_alignment_message('Anchor selected: '+alignment_anchor_name(id)+'.');
+        } else track_alignment_message((key.indexOf('reference-')===0||key.indexOf('chain-')===0)?'Choose a station on the selected reference route.':'Choose a station on the selected service.');
     } else track_alignment_message('Use Pick on map to select an anchor, or click empty map space to add a via point.');
     return true;
 }
 
 function track_alignment_map_click(e) {
     if (!track_alignment_is_open()) return false;
+    var line=track_alignment_line();
+    if(!line || line.loop_path) {
+        track_alignment_message('Choose a service with an automatic route before adding waypoints.');
+        return true;
+    }
     if (track_alignment_editor.picking) {
         track_alignment_message('Click an existing station marker to select the anchor.');
     } else if ($('#alignment-mode').val()==='custom' && track_alignment_draft()) {
@@ -745,9 +825,11 @@ $(function () {
     $('#track-alignment-panel').on('keydown',function(e) {if(e.key==='Escape'){e.stopPropagation();close_track_alignment_panel();}});
     $('#alignment-line').on('change',function () {
         track_alignment_reset_points(); track_alignment_editor.picking=null;
+        $('#alignment-reference').val('');
         track_alignment_fill_anchors(); track_alignment_fill_references(); track_alignment_chain_refresh();track_alignment_list(); track_alignment_preview();
     });
     $('#alignment-from,#alignment-to').on('change',function () {
+        track_alignment_editor.picking=null;
         if(track_alignment_ui_chain()) {
             var chain=track_alignment_chain();
             chain.connectors[this.id.endsWith('from')?0:chain.connectors.length-1]=[];
@@ -763,10 +845,12 @@ $(function () {
             'Choose a reference route that passes both anchors.');
     });
     $('#alignment-reference').on('change',function(){
+        track_alignment_editor.picking=null;
         track_alignment_reset_points();track_alignment_fill_branch_anchors(false);track_alignment_preview();
     });
     $('#alignment-reference-from,#alignment-reference-to').on('change',function(){
         // Points drawn for the other connector remain intact.
+        track_alignment_editor.picking=null;
         if(this.id.endsWith('from')) track_alignment_editor.entry=[];
         else track_alignment_editor.exit=[];
         track_alignment_preview();
@@ -777,6 +861,7 @@ $(function () {
     $('#alignment-chain-remove').on('click',track_alignment_chain_remove);
     $('#alignment-chain-reference').on('change',track_alignment_chain_reference_change);
     $('#alignment-chain-from,#alignment-chain-to').on('change',function(){
+        track_alignment_editor.picking=null;
         var chain=track_alignment_chain(),section=track_alignment_chain_active_section(),from=this.id.endsWith('from');
         section[from?'reference_from':'reference_to']=track_alignment_number($(this).val());
         chain.connectors[chain.active+(from?0:1)]=[];
@@ -784,8 +869,14 @@ $(function () {
     });
     $('#alignment-chain-gap').on('change',track_alignment_preview);
     $('#alignment-pick-from,#alignment-pick-to,#alignment-pick-reference-from,#alignment-pick-reference-to,#alignment-pick-chain-from,#alignment-pick-chain-to').on('click',function () {
-        track_alignment_editor.picking=this.id.replace('alignment-pick-','');
-        track_alignment_message('Click the desired station on the map.');
+        if(this.disabled) return;
+        var key=this.id.replace('alignment-pick-','');
+        if(track_alignment_editor.picking===key) {
+            track_alignment_picker_state(null);track_alignment_message('Map picking cancelled.');return;
+        }
+        track_alignment_picker_state(key);
+        station_layer.bringToFront();
+        track_alignment_message('Click the desired station on the map (or click Pick on map again to cancel).');
     });
     $('#alignment-undo,#alignment-branch-undo,#alignment-chain-undo').on('click',function () {track_alignment_active_points().pop();track_alignment_preview();});
     $('#alignment-clear,#alignment-branch-clear,#alignment-chain-clear').on('click',function () {track_alignment_active_points().length=0;track_alignment_preview();});
@@ -794,11 +885,12 @@ $(function () {
         if(!lock)return;
         var error=set_track_alignment(line,lock);
         if(error){track_alignment_message(error);return;}
-        track_alignment_clear_preview();track_alignment_reset_points();track_alignment_editor.picking=null;
-        if(lock.mode==='chain') track_alignment_editor.chain=track_alignment_chain_from_lock(lock);
-        track_alignment_fill_references();track_alignment_chain_refresh();track_alignment_list();track_alignment_message('Alignment saved. Service stops unchanged.');
-        $('#alignment-apply, #alignment-undo, #alignment-clear, #alignment-branch-undo, #alignment-branch-clear, #alignment-chain-undo, #alignment-chain-clear').prop('disabled',true);
-        $('#alignment-count').text('0 via points');
-        $('#alignment-branch-count').text('Approach: 0 · Exit: 0');
+        // Keep the saved draft/waypoint lists available for further edits.
+        // Applying and then adding one more point must not erase the others.
+        track_alignment_clear_preview();track_alignment_picker_state(null);
+        track_alignment_fill_references();track_alignment_chain_refresh();track_alignment_list();
+        track_alignment_reference_feedback();
+        track_alignment_message('Alignment saved. Service stops unchanged.');
+        $('#alignment-apply').prop('disabled',true);
     });
 });

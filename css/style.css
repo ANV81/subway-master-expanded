@@ -1056,3 +1056,7 @@ textarea.station-name-edit {
 #loop-panel small, #loop-status { display:block; color:#ddd; line-height:1.35; margin:5px 0; }
 #loop-panel details { border-top:1px solid #666; padding:6px 0; }
 #loop-panel summary { cursor:pointer; }
+
+#alignment-reference-help { flex-basis:100%; color:#d5e8f8; line-height:1.35; }
+#alignment-reference-help.alignment-warning { color:#ffcc79; }
+#track-alignment-panel button[aria-pressed="true"] { background:#175b83; border-color:#6ac2ed; }

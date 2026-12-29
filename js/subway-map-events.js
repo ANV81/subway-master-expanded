@@ -10,7 +10,12 @@ function create_station_marker(id, latlng_orig) {
 
     station.on('click', function(s_e) {
         if (loop_pick_station(id) || track_alignment_pick_station(id) || trip_trace_pick_station(id)) {
-            if (s_e.originalEvent) L.DomEvent.stopPropagation(s_e.originalEvent);
+            // Leaflet already collected the map as a bubbling target. Stop both
+            // its internal event dispatch and the underlying DOM propagation.
+            if (s_e.originalEvent) {
+                L.DomEvent.stopPropagation(s_e);
+                L.DomEvent.stopPropagation(s_e.originalEvent);
+            }
             return;
         }
 

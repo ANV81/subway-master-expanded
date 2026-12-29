@@ -637,3 +637,69 @@ user's earlier 1,316-station saved network: exact shared drawing edges,
 unchanged donor paths, station records, scoring and save/reload. Interactive
 Windows visual testing remains open; no user save data is included in the
 patch.
+
+### Chain multiple routes: multiple reference corridors in one service section
+
+Previously each alignment lock replaced one interval of the target's automatic
+drawing map. Two Follow and branch locks on the same interval replaced each
+other, even if the user wanted to follow both reference routes sequentially.
+The editor now offers **Chain multiple routes** as a fourth alignment mode.
+
+Choose the target service's From and To anchors, then build a reference
+sequence in travel order. Select each reference route and independently pick
+its **Join at** and **Leave at** stations. Use **Add after** or **Insert before**
+to add another reference, click a reference row to edit it, or Remove reference
+to delete it. The **Shape gap** dropdown lists the connectors between the
+reference sections and their target anchors. Any selected gap can be shaped
+with map-click waypoints, Undo and Clear. A gap with no waypoints is a direct
+curve. Identical adjacent anchors do not require a connector and are emitted
+once. Inserting or removing a reference resets the split or merged gap;
+unrelated gaps retain their waypoints.
+
+An existing saved Follow existing route or Follow and branch section has an
+**Extend as chain** button. This converts it to a draft containing its same
+reference and junctions (and any existing approach/exit waypoints). Add a
+reference before or after it, shape the resulting gap, then Apply alignment.
+The completed chain replaces the old section atomically; references inside it
+do not compete or overwrite each other. Edit and Remove remain available for
+the completed chain. Only the target service's authored stop list controls
+passenger stops.
+
+Example in the user's earlier custom network (Y, X, V-LightBlue):
+
+| Field | Value |
+| --- | --- |
+| Edit service | Y |
+| From | Astoria - Ditmars Blvd |
+| To | 3 Av - 149 St |
+| Reference 1 | X, join Astoria - Ditmars Blvd, leave Randall's Island |
+| Reference 2 | V-LightBlue, join 3 Av - 138 St, leave 3 Av - 149 St |
+| Shape gap | Randall's Island to 3 Av - 138 St |
+
+The resulting Y path shares X through 21 St - Astoria Park and Randall's
+Island, uses the new connector curve, and then shares V-LightBlue through
+3 Av - 138 St to 3 Av - 149 St. Only Astoria - Ditmars Blvd and 3 Av - 149 St
+are the target's served endpoints for that section.
+
+The new optional per-line lock shape uses `mode: "chain"`, ordered
+`sections` containing reference ID/name and both reference junctions, and
+`connectors`, a list of geometry-only waypoint arrays (one more than the
+number of sections). Existing follow, branch and custom locks are unchanged.
+All references participate in dependency resolution, cycle checks and
+reference invalidation. An invalid reference, missing junction or invalid
+combined path rejects the new chain or falls back atomically for a saved
+chain, with the existing warning. Shared-edge bundling, station records,
+served-only routing and trip tracing continue to use the resolved drawing map.
+Use the updated game to reopen saves containing chain locks. Precise mid-block
+shared-track junction snapping remains outside this feature's scope.
+
+Verification: full npm regression suite passed, including converting an
+existing single-reference lock, prepending/appending/removing references,
+two- and three-stage chains, shared adjacent anchors, reversed donor and
+follower direction, gap waypoint undo/clear/edit, canonical save/reload,
+served-only routing, duplicate/circular-path rejection, reference invalidation
+and atomic fallback. The Y/X/V-LightBlue example was tested on a local copy of
+the user's earlier 1,316-station saved network using an illustrative gap
+waypoint. It preserved the exact shared drawing edges, donor paths, station
+records, scores and save/reload. Interactive Windows visual testing remains
+open; no user save data is included in the patch.

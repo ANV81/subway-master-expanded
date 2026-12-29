@@ -34,11 +34,12 @@ function trip_trace_reverse_parts(parts) {
 function trip_trace_line_edges(line) {
     var edges = [];
     if (!line || line.name === 'N/A') return edges;
-    var previous = -1;
+    var previous = -1, authored_previous = -1, authored_path = line.unexpanded_draw_map;
     loop_visit_stops(line).forEach(function (id) {
-        if (!trip_trace_station(id)) { previous = -1; return; }
+        if (!trip_trace_station(id)) { previous = -1; authored_previous = -1; return; }
         var index = line.draw_map.indexOf(id, previous + 1);
-        if (index === -1) { previous = -1; return; }
+        var authored_index = authored_path ? authored_path.indexOf(id,authored_previous+1) : -1;
+        if (index === -1) { previous = -1; authored_previous = -1; return; }
         if (previous !== -1) {
             var parts = [];
             for (var i = previous; i < index; i++) {
@@ -47,11 +48,21 @@ function trip_trace_line_edges(line) {
                 parts.push({track: track, from: from, to: to, reverse: !!line.track_reversed[i], length: trip_trace_distance(from, to)});
             }
             if (parts.length && (line.loop_path || line.draw_map[previous] !== id)) {
-                edges.push({from: line.draw_map[previous], to: id, line: line, parts: parts,
-                    distance: parts.reduce(function (sum, part) { return sum + part.length; }, 0)});
+                var distance = parts.reduce(function (sum, part) { return sum + part.length; }, 0);
+                // A generated wye is visual only: keep the original
+                // station-to-station distance for Dijkstra. Animation
+                // still follows each new geometric part and its length.
+                if (authored_path && authored_previous !== -1 && authored_index > authored_previous) {
+                    distance = 0;
+                    for (var j=authored_previous;j<authored_index;j++) {
+                        distance += trip_trace_distance(authored_path[j],authored_path[j+1]);
+                    }
+                }
+                edges.push({from: line.draw_map[previous], to: id, line: line, parts: parts,distance:distance});
             }
         }
         previous = index;
+        authored_previous = authored_index;
     });
     return edges;
 }

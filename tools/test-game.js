@@ -1974,9 +1974,19 @@ function assertNoInactiveLinks(run) {
     run(`$('#loop-points').val('2').trigger('change');$('#loop-terminal').prop('checked',true).trigger('change');$('#loop-apply').trigger('click');`);
     assert(run('station_bullet_is_terminal(2,[loopA.id])'));
     assert(run('loopA.loop_path.terminals.includes(2)'));
+    // A real turnaround has one common outward handle on both rendered
+    // edges, not the opposite handles of a through station.
+    assert(run('loopA.loop_terminal_handles.has(2)'));
+    assert.equal(run('JSON.stringify(loopA.tracks[1].getPath()[4])'),
+      run('JSON.stringify(loopA.tracks[2].getPath()[3])'));
+    assert(run('loopA.tracks[1].getPath()[4][0]<N_stations[2].marker.getLatLng().lat && loopA.tracks[1].getPath()[4][1]<N_stations[2].marker.getLatLng().lng'));
+    assert.equal(run('JSON.stringify(trip_trace_service_route(loopA,false).map(e=>[e.from,e.to]))'),'[[0,1],[1,2],[2,3],[3,0]]');
     assert.equal(run("loop_validate(loopA,{points:loopA.loop_path.points,direction:'both',terminals:[5]},N_stations)"),'Designated terminals must be unique served stations.');
     run(`$('#loop-points').val('2').trigger('change');$('#loop-terminal').prop('checked',false).trigger('change');$('#loop-apply').trigger('click');`);
     assert(run('!station_bullet_is_terminal(2,[loopA.id])'));
+    assert(run('!loopA.loop_terminal_handles.has(2)'));
+    assert.notEqual(run('JSON.stringify(loopA.tracks[1].getPath()[4])'),
+      run('JSON.stringify(loopA.tracks[2].getPath()[3])'));
     // A single station-to-station journey can use the closing edge.
     assert.equal(run('find_trip_trace_route(3,0).length'),1);
     assert.equal(run('find_trip_trace_route(0,3).length'),1);
@@ -2104,7 +2114,87 @@ function assertNoInactiveLinks(run) {
     run("$('#track-alignment-btn').trigger('click')");
     assert(run('track_alignment_is_open() && !loop_is_open()'));
     run("$('#alignment-close').trigger('click')");
-    console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits and save/reload passed.');
+    // Airport-style circle with a virtual junction and a one-way balloon
+    // taking the same ring in reverse. Branch smoothing must not flatten
+    // the uninterrupted circle at the shared junction.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var ring=find_line_by_name('A'), balloon=find_line_by_name('B'), secondBalloon=find_line_by_name('C');
+      [[40.75,-73.97],[40.76,-73.97],[40.76,-73.95],[40.75,-73.95],[40.73,-73.99],[40.72,-73.98]].forEach(function(p,i){N_stations.push(new Station(p[0],p[1],'Curve '+i,'Test'));});
+      [0,1,2,3].forEach(id=>ring.insert_station_at_pos(id,ring.stations.length));
+      [4,0,1,2,3].forEach(id=>balloon.insert_station_at_pos(id,balloon.stations.length));
+      [5,4,0,1,2,3].forEach(id=>secondBalloon.insert_station_at_pos(id,secondBalloon.stations.length));
+      var junction={lat:40.747,lng:-73.96};
+      set_loop_path(ring,{direction:'forward',points:[0,1,2,3,junction,0]});
+      set_loop_path(balloon,{direction:'forward',points:[4,junction,3,2,1,0,junction,4],terminals:[4]});
+      set_loop_path(secondBalloon,{direction:'forward',points:[5,4,junction,3,2,1,0,junction,4,5],terminals:[5]});`);
+    assert(run('ring.simple_loop_geometry && !balloon.simple_loop_geometry'));
+    // One original junction becomes three deterministic geometry-only
+    // ports, with the circle using the third side and each balloon using
+    // the two stem sides. No passenger stops or authored points are added.
+    assert(run(`ring.unexpanded_draw_map.length===6 && ring.draw_map.length===7 &&
+      balloon.unexpanded_draw_map.length===8 && balloon.draw_map.length===10`));
+    assert(run(`var ringPorts=ring.draw_map.filter(id=>get_track_point(id).wye_port);
+      var branchPorts=balloon.draw_map.filter(id=>get_track_point(id).wye_port);
+      ringPorts.length===2 && branchPorts.length===4 &&
+      new Set(ringPorts.concat(branchPorts)).size===3 &&
+      ringPorts[0]===branchPorts[1] && ringPorts[1]===branchPorts[2] &&
+      branchPorts[0]===branchPorts[3]`));
+    assert(run('N_stations.length===6 && ring.loop_path.points.length===6 && balloon.loop_path.points.length===8'));
+    assert.equal(run('JSON.stringify(secondBalloon.draw_map.slice(1,-1))'),run('JSON.stringify(balloon.draw_map)'));
+    assert.equal(run('JSON.stringify(loop_visit_stops(secondBalloon))'),'[5,4,3,2,1,0,4,5]');
+    assert.equal(run('trip_trace_service_route(secondBalloon,true)'),null);
+    assert.equal(run('JSON.stringify(loop_visit_stops(ring))'),'[0,1,2,3,0]');
+    assert.equal(run('JSON.stringify(loop_visit_stops(balloon))'),'[4,3,2,1,0,4]');
+    assert(run(`[3,5].every(i=>{
+      const occurrence=track_edge_occurrence(balloon.draw_map,ring.draw_map[i],ring.draw_map[i+1]);
+      const p=ring.tracks[i].getPath(),q=balloon.tracks[occurrence.index].getPath();
+      return JSON.stringify([p[1],p[3],p[4],p[5]])===JSON.stringify([q[5],q[4],q[3],q[1]]);
+    })`),'Reverse-running branch uses the identical shared outer arms');
+    assert(run(`var junctionSides=new Set();
+      [ring,balloon].forEach(l=>l.draw_map.slice(1).forEach((id,i)=>{
+        if(get_track_point(id).wye_port && get_track_point(l.draw_map[i]).wye_port)
+          junctionSides.add(track_edge_key(id,l.draw_map[i]));
+      }));junctionSides.size===3`));
+    assert(run(`[ring,balloon,secondBalloon].every(l=>trip_trace_service_route(l,false).every(e=>e.parts.every((part,i,parts)=>{
+      const p=part.track.getPath(), end=part.reverse?p[1]:p[5], start=part.reverse?p[5]:p[1];
+      if(!i)return true;const prev=parts[i-1], q=prev.track.getPath(), prevEnd=prev.reverse?q[1]:q[5];
+      return JSON.stringify(prevEnd)===JSON.stringify(start);
+    })))`),'Trace crosses each side continuously');
+    assert.equal(run('trip_trace_service_route(ring,true)'),null);
+    assert.equal(run('trip_trace_service_route(balloon,true)'),null);
+    assert(run(`[ring,balloon,secondBalloon].every(l=>{
+      let cursor=0,original=l.unexpanded_draw_map;
+      return trip_trace_service_route(l,false).every(e=>{
+        const end=original.indexOf(e.to,cursor+1);
+        let distance=0;
+        for(let i=cursor;i<end;i++)distance+=trip_trace_distance(original[i],original[i+1]);
+        cursor=end;
+        return Math.abs(distance-e.distance)<1e-8;
+      });
+    })`),'Visual junction does not change routing distance');
+    assert(run('balloon.tracks[0]===balloon.tracks.at(-1) && balloon.track_reversed.at(-1)'));
+    // References copy the authored center, not transient generated ports.
+    assert(run('loop_reference_draw_map(ring).length===ring.loop_path.points.length && loop_reference_draw_map(ring)[4]===loop_point_key(junction)'));
+    run(`N_active_line=balloon;$('#loop-btn').trigger('click');$('#loop-reference').val(String(ring.id)).trigger('change');`);
+    assert.equal(run("$('#loop-reference-from option').length"),6);
+    run("$('#loop-close').trigger('click')");
+    const derivedRing=run('JSON.stringify(ring.draw_map)');
+    const derivedBalloon=run('JSON.stringify(balloon.draw_map)');
+    const curveSave=snapshot(run);
+    load(run,curveSave);
+    run("ring=find_line_by_name('A');balloon=find_line_by_name('B');");
+    assert.equal(run('JSON.stringify(ring.draw_map)'),derivedRing);
+    assert.equal(run('JSON.stringify(balloon.draw_map)'),derivedBalloon);
+    assert.equal(curveSave.lines.find(l=>l.name==='A').draw_map.length,6);
+    assert.deepEqual(snapshot(run).lines,curveSave.lines);
+    // The fixture inserts stations directly, without the normal UI demand
+    // recalculation. Compare the normalized saves after first load.
+    const normalizedCurveSave=snapshot(run);
+    load(run,normalizedCurveSave);
+    assert.deepEqual(snapshot(run),normalizedCurveSave);
+    run("ring=find_line_by_name('A');balloon=find_line_by_name('B');secondBalloon=find_line_by_name('C');clear_loop_path(balloon);clear_loop_path(secondBalloon)");
+    assert(run('ring.unexpanded_draw_map===null && ring.draw_map.length===6 && !ring.draw_map.some(id=>get_track_point(id).wye_port)'));
+    console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');

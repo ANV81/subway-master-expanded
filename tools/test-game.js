@@ -1704,6 +1704,78 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('JSON.stringify(chainW.draw_map)'),'[5,0]');
     run('remove_track_alignment(chainY,0)');
     assert.equal(run('chainY.track_alignments.length'),0);
+    // Terminal bullets depend on the actual served stops, not geometry or
+    // the selected line. Each connector has its own first and last stops.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var terminusLocal = find_line_by_name('6');
+      for (var i=0; i<5; i++) {
+        var station = new Station(40.7+i*0.01,-73.95,'Terminal test '+i,'Manhattan');
+        station.borough='Manhattan'; N_stations.push(station);
+      }
+      [0,1,2].forEach(id=>terminusLocal.insert_station_at_pos(id,terminusLocal.stations.length));
+      make_connector(terminusLocal,'Terminal Branch');
+      var terminusBranch = find_line_by_name('6-Terminal Branch');
+      [2,3].forEach(id=>terminusBranch.insert_station_at_pos(id,terminusBranch.stations.length));
+      var terminusExpress = make_express_route(terminusLocal).line;
+      [0,2].forEach(id=>terminusExpress.insert_station_at_pos(id,terminusExpress.stations.length));
+      var terminusLong = add_custom_line('Hudson Line','subway-line-long','#123456','#FFFFFF','commuter_rail');
+      add_custom_line_selector(terminusLong.html,terminusLong.css,terminusLong.color_bg,terminusLong.color_text,terminusLong);
+      [1,3,4].forEach(id=>terminusLong.insert_station_at_pos(id,terminusLong.stations.length));
+      find_line_by_name('7').insert_station_at_pos(4,0);
+      redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD);
+      N_active_line = terminusLocal; regenerate_popups(); generate_route_diagram(terminusLocal)`);
+    const terminalBullets = id => JSON.parse(run(`JSON.stringify($(N_stations[${id}].marker.getPopup().getContent())
+      .find('.subway-lines > .subway-deletable').toArray().map(el=>({
+        label:$(el).children('.content').text(), terminal:el.classList.contains('subway-line-terminal'),
+        long:el.classList.contains('subway-line-long'), express:el.classList.contains('subway-line-diamond'),
+        id:el.id
+      })))`));
+    const regularSix = b=>b.label==='6'&&!b.express, expressSix = b=>b.label==='6'&&b.express;
+    assert(terminalBullets(0).find(regularSix).terminal);
+    assert(terminalBullets(0).find(expressSix).terminal, 'Express terminal keeps a distinct diamond inside the square');
+    assert.equal(terminalBullets(1).find(regularSix).terminal,false);
+    assert.equal(terminalBullets(1).filter(expressSix).length,0,'Pass-through geometry is not service');
+    assert.equal(terminalBullets(2).filter(regularSix).length,1,'Connector and main line keep one bullet');
+    assert(terminalBullets(2).find(regularSix).terminal,'Shared junction is a terminal when an individual line or connector ends there');
+    assert(terminalBullets(2).find(expressSix).terminal);
+    assert(terminalBullets(3).find(regularSix).terminal,'Connector outer end is a terminal');
+    assert(terminalBullets(1).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assert(terminalBullets(3).some(b=>b.label==='Hudson Line'&&!b.terminal&&b.long));
+    assert(terminalBullets(4).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assert(terminalBullets(4).some(b=>b.label==='7'&&b.terminal),'An isolated first stop is a terminal');
+    assert.equal(run("$('.subway-clickable.subway-line-terminal, #route-diagram .subway-line-terminal').length"),0);
+    assert.equal(run("$(trip_trace_bullet_icon(terminusExpress).createIcon()).find('.subway-line-terminal').length"),0);
+
+    // A connector can terminate at an intermediate main-line station. The
+    // single visible group is square while the connector serves that stop.
+    run(`make_connector(terminusLocal,'Inner junction');
+      var innerBranch = find_line_by_name('6-Inner junction');
+      [1,4].forEach(id=>innerBranch.insert_station_at_pos(id,innerBranch.stations.length));
+      redraw_all_lines(); regenerate_popups()`);
+    assert.equal(terminalBullets(1).filter(regularSix).length,1);
+    assert(terminalBullets(1).find(regularSix).terminal);
+    run('delete_line(innerBranch)');
+    assert.equal(terminalBullets(1).find(regularSix).terminal,false);
+
+    // A new distant endpoint must refresh the already-generated old popup
+    // even if that former endpoint is outside the new station's demand area.
+    run(`geocode_to_station({latlng:{lat:40.63,lng:-73.95},name:'Extension',info:'Manhattan'},terminusLocal,'Manhattan','Test')`);
+    assert.equal(terminalBullets(0).find(regularSix).terminal,false);
+    assert(terminalBullets(5).find(regularSix).terminal);
+    // Clicking a terminal bullet still removes the selected service only.
+    run(`N_stations[5].marker.openPopup(); $(N_stations[5].marker.getPopup().getElement()).find('.subway-deletable').trigger('click')`);
+    assert.equal(run('N_stations[5].active'),false);
+    assert(terminalBullets(0).find(regularSix).terminal);
+    // Removing the branch leaves the main-route endpoint square.
+    run('delete_line(terminusBranch)');
+    assert(terminalBullets(2).find(regularSix).terminal);
+    const terminusSave = snapshot(run);
+    assert(terminusSave.lines.every(l=>!l.css.includes('subway-line-terminal')),'Temporary endpoint shape is not saved as a route style');
+    load(run,terminusSave);
+    assert(terminalBullets(2).find(regularSix).terminal);
+    assert(terminalBullets(2).find(expressSix).terminal);
+    assert(terminalBullets(4).some(b=>b.label==='Hudson Line'&&b.terminal&&b.long));
+    assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

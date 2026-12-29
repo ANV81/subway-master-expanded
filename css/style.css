@@ -1015,3 +1015,24 @@ div.game-start-greyed {
 #alignment-chain-list button { text-align:left; white-space:normal; overflow-wrap:anywhere; }
 #alignment-chain-list button[aria-pressed="true"] { background:#175b83; border-color:#6ac2ed; }
 #alignment-chain-waypoints { border-top:1px solid #626262; padding-top:4px; margin-top:6px; }
+
+/* Station-dialog terminal bullets inherit the route's colors and sizing.
+   Only their popup representation changes; the selector and trace do not. */
+.station-popup .subway-deletable.subway-line-terminal {
+    border-radius: 0;
+}
+.station-popup .subway-deletable.subway-line-terminal.subway-line-diamond {
+    background-color: var(--route-bullet-bg) !important;
+}
+.station-popup .subway-deletable.subway-line-terminal.subway-line-diamond::before {
+    box-sizing: border-box;
+    width: 17px;
+    height: 17px;
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(45deg);
+    background-color: transparent;
+    border: 1px solid currentColor;
+    clip-path: none;
+}

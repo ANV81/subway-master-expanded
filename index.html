@@ -302,7 +302,7 @@
                 <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-to">To</label><select id="alignment-to"></select><button type="button" id="alignment-pick-to">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="branch">Follow and branch</option><option value="chain">Chain multiple routes</option><option value="custom">Draw custom path</option></select></div>
-                <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference"></select></div>
+                <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference" aria-describedby="alignment-reference-help"></select><small id="alignment-reference-help" role="status"></small></div>
                 <div id="alignment-branch-row" style="display:none">
                     <small>Choose where to join and leave the reference route. These stations are track junctions only, not new service stops.</small>
                     <div class="alignment-row"><label for="alignment-reference-from">Join at</label><select id="alignment-reference-from"></select><button type="button" id="alignment-pick-reference-from">Pick on map</button></div>

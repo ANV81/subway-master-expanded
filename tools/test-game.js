@@ -1600,6 +1600,110 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('JSON.stringify(branchF.draw_map)'),'[5,6]');
     run('remove_track_alignment(branchE,0);remove_track_alignment(branchF,0)');
     assert.equal(run('branchE.track_alignments.length+branchF.track_alignments.length'),0);
+    // Chained references: follow two different routes as one replacement
+    // between the same served stops, with one user-shaped link between them.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var chainY=add_custom_line('Chain Y','subway-line-long','#EF58F0','#FFFFFF','subway'),
+      chainX=add_custom_line('Chain X','subway-line-long','#AA00EE','#FFFFFF','subway'),
+      chainV=add_custom_line('Chain V','subway-line-long','#00ADD0','#FFFFFF','subway'),
+      chainW=add_custom_line('Chain W','subway-line-long','#00AA00','#FFFFFF','subway');
+      var chainCoords=[[40.79,-73.93],[40.80,-73.93],[40.81,-73.925],[40.82,-73.915],[40.83,-73.915],[40.84,-73.915],[40.825,-73.92],[40.85,-73.915]];
+      chainCoords.forEach((p,i)=>N_stations.push(new Station(p[0],p[1],'Chain '+i,'Test')));
+      [0,5].forEach(id=>chainY.insert_station_at_pos(id,chainY.stations.length));
+      [2,1,0].forEach(id=>chainX.insert_station_at_pos(id,chainX.stations.length));
+      [3,4,5,7].forEach(id=>chainV.insert_station_at_pos(id,chainV.stations.length));
+      [5,0].forEach(id=>chainW.insert_station_at_pos(id,chainW.stations.length));
+      redraw_all_lines();`);
+    load(run,snapshot(run));
+    run("chainY=find_line_by_name('Chain Y');chainX=find_line_by_name('Chain X');chainV=find_line_by_name('Chain V');chainW=find_line_by_name('Chain W');");
+    const chainStations=JSON.stringify(snapshot(run).stations);
+    const chainScore=score(run);
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,5]');
+    // Start from the existing single-reference V alignment; prepend X without
+    // having to retype the saved V junctions.
+    assert.equal(run("set_track_alignment(chainY,{from:0,to:5,mode:'follow',reference_id:chainV.id,reference_name:chainV.name,reference_from:3,reference_to:5,entry_waypoints:[],exit_waypoints:[]})"),null);
+    run(`$('#track-alignment-btn').trigger('click');
+      $('#alignment-line').val(String(chainY.id)).trigger('change');
+      $('#alignment-list button').filter(function(){return $(this).text()==='Extend as chain'}).trigger('click');
+      $('#alignment-chain-before').trigger('click');
+      $('#alignment-chain-reference').val(String(chainX.id)).trigger('change');`);
+    assert.equal(run("$('#alignment-chain-from').val()"),'0');
+    run(`$('#alignment-pick-chain-to').trigger('click');N_stations[2].marker.fire('click');`);
+    assert.equal(run("$('#alignment-chain-to').val()"),'2');
+    assert.equal(run("$('#alignment-chain-list button').length"),2);
+    assert.equal(run("$('#alignment-chain-gap option').length"),1);
+    assert.equal(run("$('#alignment-chain-gap').val()"),'1');
+    assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
+    run(`handle_map_click({latlng:L.latLng(40.815,-73.921)});
+      handle_map_click({latlng:L.latLng(40.816,-73.920)});
+      $('#alignment-chain-undo').trigger('click');`);
+    assert.equal(run("$('#alignment-chain-count').text()"),'1 via point');
+    run("$('#alignment-apply').trigger('click')");
+    assert.equal(run("$('#alignment-message').text()"),'Alignment saved. Service stops unchanged.');
+    assert.equal(run('chainY.track_alignments.length'),1,'One atomic chain replaces the single old lock');
+    assert.equal(run('chainY.track_alignments[0].mode'),'chain');
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,1,2,"@track:40.815,-73.921",3,4,5]');
+    assert.equal(run('JSON.stringify(chainY.stations)'),'[0,5]');
+    assert.equal(run('JSON.stringify(chainX.draw_map)'),'[2,1,0]');
+    assert.equal(run('JSON.stringify(chainV.draw_map)'),'[3,4,5,7]');
+    assert(run('shared_track_lines(0,1).includes(chainY.id) && shared_track_lines(1,2).includes(chainY.id) && shared_track_lines(3,4).includes(chainY.id) && shared_track_lines(4,5).includes(chainY.id)'));
+    assert(run('[1,2,3,4].every(id=>!N_stations[id].lines.includes(chainY.id))'));
+    assert.equal(run('trip_trace_service_route(chainY,false)[0].parts.length'),6);
+    assert(run('trip_trace_graph().get(3).every(e=>e.line!==chainY)'));
+    // More than two references can be chained. Adjacent stages sharing a
+    // junction emit that station only once, even with the same donor twice.
+    run(`var twoStage=JSON.parse(JSON.stringify(chainY.track_alignments[0]));
+      var threeStage=JSON.parse(JSON.stringify(twoStage));
+      threeStage.sections[1].reference_to=4;
+      threeStage.sections.push({reference_id:chainV.id,reference_name:chainV.name,reference_from:4,reference_to:5});
+      threeStage.connectors.splice(2,0,[]);`);
+    assert.equal(run('set_track_alignment(chainY,threeStage)'),null);
+    assert.equal(run('chainY.track_alignments[0].sections.length'),3);
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,1,2,"@track:40.815,-73.921",3,4,5]');
+    assert.equal(run('set_track_alignment(chainY,twoStage)'),null);
+    // Following a chain in reverse still copies the whole resolved geometry.
+    assert.equal(run("set_track_alignment(chainW,{from:5,to:0,mode:'follow',reference_id:chainY.id,reference_name:chainY.name})"),null);
+    assert(run('JSON.stringify(chainW.draw_map)===JSON.stringify(chainY.draw_map.slice().reverse())'));
+    assert(run('trip_trace_service_route(chainW,true)[0].parts.every(p=>Number.isFinite(trip_trace_position(p,.5).lat))'));
+    // Edit the chain, append another reference and remove it, preserving
+    // unrelated connector points. Adjust existing gap, no overwrite of X/V.
+    run(`$('#alignment-list button').filter(function(){return $(this).text()==='Edit'}).trigger('click');
+      $('#alignment-chain-list button').eq(1).trigger('click');$('#alignment-chain-add').trigger('click');`);
+    assert.equal(run("$('#alignment-chain-list button').length"),3);
+    assert(run("$('#alignment-apply').prop('disabled')"));
+    run("$('#alignment-chain-remove').trigger('click')");
+    assert.equal(run("$('#alignment-chain-list button').length"),2);
+    assert.equal(run('track_alignment_chain().connectors[1].length'),1);
+    run(`$('#alignment-chain-gap').val('1').trigger('change');$('#alignment-chain-clear').trigger('click');
+      handle_map_click({latlng:L.latLng(40.816,-73.92)});$('#alignment-apply').trigger('click');`);
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,1,2,"@track:40.816,-73.92",3,4,5]');
+    assert(run('JSON.stringify(chainW.draw_map)===JSON.stringify(chainY.draw_map.slice().reverse())'));
+    assert.equal(JSON.stringify(snapshot(run).stations),chainStations);
+    assert.deepEqual(score(run),chainScore);
+    const chainSave=snapshot(run);
+    load(run,chainSave);
+    run("chainY=find_line_by_name('Chain Y');chainX=find_line_by_name('Chain X');chainV=find_line_by_name('Chain V');chainW=find_line_by_name('Chain W');");
+    assert.deepEqual(snapshot(run),chainSave,'Chain reference order and every connector persist');
+    assert(!run("valid_track_alignment({from:0,to:5,mode:'chain',sections:[],connectors:[]})"));
+    assert(!run("valid_track_alignment({from:0,to:5,mode:'chain',sections:chainY.track_alignments[0].sections,connectors:[[]]})"));
+    // Cycle in the second reference is rejected, and duplicate station
+    // sequences are rejected. The last valid chain remains intact.
+    assert.match(run(`var cyc=JSON.parse(JSON.stringify(chainY.track_alignments[0]));
+      cyc.sections[1]={reference_id:chainW.id,reference_name:chainW.name,reference_from:0,reference_to:5};
+      set_track_alignment(chainY,cyc)`),/circular/);
+    assert.match(run(`var duplicate=JSON.parse(JSON.stringify(chainY.track_alignments[0]));
+      duplicate.sections[1]={reference_id:chainX.id,reference_name:chainX.name,reference_from:2,reference_to:0};
+      duplicate.connectors=[[],[],[]];set_track_alignment(chainY,duplicate)`),/skip or reorder|repeats/);
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,1,2,"@track:40.816,-73.92",3,4,5]');
+    // Invalidating the second reference triggers fallback for the whole chain,
+    // not a partial or silently changed route. The old lock is still editable.
+    run('invalidate_track_alignment_reference(chainV);redraw_all_lines()');
+    assert.equal(run('chainY.track_alignments[0].sections[1].reference_id'),null);
+    assert.match(run('chainY.track_alignment_status[0]'),/unavailable/);
+    assert.equal(run('JSON.stringify(chainY.draw_map)'),'[0,5]');
+    assert.equal(run('JSON.stringify(chainW.draw_map)'),'[5,0]');
+    run('remove_track_alignment(chainY,0)');
+    assert.equal(run('chainY.track_alignments.length'),0);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

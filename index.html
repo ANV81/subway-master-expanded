@@ -270,7 +270,7 @@
                 <small id="alignment-target-help" style="display:none">From and To identify the section of your service to replace. Choose its existing stops or pass-through anchors.</small>
                 <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-to">To</label><select id="alignment-to"></select><button type="button" id="alignment-pick-to">Pick on map</button></div>
-                <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="branch">Follow and branch</option><option value="custom">Draw custom path</option></select></div>
+                <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="branch">Follow and branch</option><option value="chain">Chain multiple routes</option><option value="custom">Draw custom path</option></select></div>
                 <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference"></select></div>
                 <div id="alignment-branch-row" style="display:none">
                     <small>Choose where to join and leave the reference route. These stations are track junctions only, not new service stops.</small>
@@ -280,6 +280,20 @@
                         <div class="alignment-row"><label for="alignment-branch-side">Shape</label><select id="alignment-branch-side"><option value="entry">Approach to junction</option><option value="exit" selected>Exit from junction</option></select></div>
                         <small>Optional: click the map in travel order to shape the selected approach or exit. No clicks draws a direct curve.</small>
                         <div class="alignment-actions"><span id="alignment-branch-count">Approach: 0 · Exit: 0</span><button type="button" id="alignment-branch-undo">Undo point</button><button type="button" id="alignment-branch-clear">Clear points</button></div>
+                    </div>
+                </div>
+                <div id="alignment-chain-row" style="display:none">
+                    <small>Follow reference routes in order. Gaps between junctions are connected by curves. Edit any reference or shape any gap.</small>
+                    <div class="alignment-saved-heading">Reference sequence</div>
+                    <div id="alignment-chain-list"></div>
+                    <div class="alignment-actions"><button type="button" id="alignment-chain-before">Insert before</button><button type="button" id="alignment-chain-add">Add after</button><button type="button" id="alignment-chain-remove">Remove reference</button></div>
+                    <div class="alignment-row"><label for="alignment-chain-reference">Reference</label><select id="alignment-chain-reference"></select></div>
+                    <div class="alignment-row"><label for="alignment-chain-from">Join at</label><select id="alignment-chain-from"></select><button type="button" id="alignment-pick-chain-from">Pick on map</button></div>
+                    <div class="alignment-row"><label for="alignment-chain-to">Leave at</label><select id="alignment-chain-to"></select><button type="button" id="alignment-pick-chain-to">Pick on map</button></div>
+                    <div id="alignment-chain-waypoints">
+                        <div class="alignment-row"><label for="alignment-chain-gap">Shape gap</label><select id="alignment-chain-gap"></select></div>
+                        <small>Optional: click the map in travel order between the selected junctions.</small>
+                        <div class="alignment-actions"><span id="alignment-chain-count">0 via points</span><button type="button" id="alignment-chain-undo">Undo point</button><button type="button" id="alignment-chain-clear">Clear points</button></div>
                     </div>
                 </div>
                 <div id="alignment-custom-row" style="display:none">

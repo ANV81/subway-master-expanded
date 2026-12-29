@@ -1009,3 +1009,9 @@ div.game-start-greyed {
 #alignment-branch-row { border:1px solid #626262; border-radius:4px; padding:7px; margin:8px 0; }
 #alignment-branch-waypoints { border-top:1px solid #626262; padding-top:4px; margin-top:6px; }
 #alignment-target-help { display:block; margin:7px 0 3px; color:#DEDEDE; }
+
+#alignment-chain-row { border:1px solid #626262; border-radius:4px; padding:7px; margin:8px 0; }
+#alignment-chain-list { display:flex; flex-direction:column; gap:4px; margin-top:5px; }
+#alignment-chain-list button { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+#alignment-chain-list button[aria-pressed="true"] { background:#175b83; border-color:#6ac2ed; }
+#alignment-chain-waypoints { border-top:1px solid #626262; padding-top:4px; margin-top:6px; }

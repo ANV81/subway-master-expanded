@@ -736,7 +736,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
-    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn', 'Delete Line follows Edit Line in the menu');
+    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn,track-alignment-btn', 'Track alignment follows Delete Line in the menu');
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'No editor without a custom main line');
     assert.equal(run("$('#delete-line-btn').css('display')"), 'none', 'No delete action without a custom route');
     run("$('#edit-line-btn').trigger('click')");
@@ -1433,6 +1433,87 @@ function assertNoInactiveLinks(run) {
       redraw_all_lines();`);
     assert(run('crossDonor.draw_map.includes(1)'), 'Legacy short cross-mode geometry remains');
     assert(run('JSON.stringify(crossTarget.draw_map)===JSON.stringify([0,4,8])'), 'Cross-mode geometry is not propagated to another rail service');
+    // A separate express alignment with two geometry-only via points, then
+    // an explicitly following reverse service. The local and passenger graph
+    // stay untouched, and the user's choices survive a save/reload.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var manualE=find_line_by_name('E'), manualF=find_line_by_name('F'), manualG=find_line_by_name('G');
+      for(var j=0;j<5;j++) N_stations.push(new Station(40.74+Math.sin(j*Math.PI/4)*0.002,-73.93+j*0.004,'Alignment '+j,'Queens'));
+      [0,4].forEach(id=>manualE.insert_station_at_pos(id,manualE.stations.length));
+      [4,0].forEach(id=>manualF.insert_station_at_pos(id,manualF.stations.length));
+      [0,1,2,3,4].forEach(id=>manualG.insert_station_at_pos(id,manualG.stations.length));
+      redraw_all_lines();`);
+    assert.equal(run('JSON.stringify(manualE.draw_map)'), '[0,1,2,3,4]');
+    load(run,snapshot(run));
+    run("manualE=find_line_by_name('E');manualF=find_line_by_name('F');manualG=find_line_by_name('G');");
+    const beforeManualStations = JSON.stringify(snapshot(run).stations);
+    run(`$('#track-alignment-btn').trigger('click');
+      $('#alignment-line').val(String(manualE.id)).trigger('change');
+      $('#alignment-pick-from').trigger('click'); N_stations[0].marker.fire('click');
+      $('#alignment-to').val('4').trigger('change');
+      $('#alignment-mode').val('custom').trigger('change');
+      handle_map_click({latlng:L.latLng(40.737,-73.925)});
+      handle_map_click({latlng:L.latLng(40.737,-73.919)});
+      handle_map_click({latlng:L.latLng(40.738,-73.917)});
+      $('#alignment-undo').trigger('click');`);
+    assert.equal(run("$('#alignment-count').text()"), '2 via points');
+    assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
+    run("$('#alignment-apply').trigger('click')");
+    assert.equal(run("$('#alignment-message').text()"), 'Alignment saved. Service stops unchanged.');
+    assert.equal(run('N_track_points.size'),2);
+    assert.equal(run('JSON.stringify(manualE.stations)'), '[0,4]');
+    assert.equal(run('JSON.stringify(manualG.draw_map)'), '[0,1,2,3,4]');
+    assert.equal(run('JSON.stringify(manualF.draw_map)'), '[4,3,2,1,0]');
+    assert.equal(JSON.stringify(snapshot(run).stations),beforeManualStations);
+    run(`$('#alignment-line').val(String(manualF.id)).trigger('change');
+      $('#alignment-from').val('0').trigger('change'); $('#alignment-to').val('4').trigger('change');
+      $('#alignment-mode').val('follow').trigger('change');
+      $('#alignment-reference').val(String(manualE.id)).trigger('change'); $('#alignment-apply').trigger('click');`);
+    assert.equal(run("$('#alignment-message').text()"), 'Alignment saved. Service stops unchanged.');
+    assert(run('JSON.stringify(manualF.draw_map)===JSON.stringify(manualE.draw_map.slice().reverse())'));
+    assert(run('manualE.draw_map.slice(1).every((id,i)=>shared_track_lines(manualE.draw_map[i],id).includes(manualF.id))'));
+    assert(run('manualE.tracks.every((t,i)=>{let p=t.getPath(),q=manualF.tracks[manualF.tracks.length-i-1].getPath();return JSON.stringify([p[1],p[3],p[4],p[5]])===JSON.stringify([q[5],q[4],q[3],q[1]]);})'));
+    assert(run('trip_trace_service_route(manualE,false)[0].parts.length===3'));
+    assert(run('trip_trace_service_route(manualF,true)[0].parts.every(p=>Number.isFinite(trip_trace_position(p,.5).lat))'));
+    assert(run('Array.from(trip_trace_graph().keys()).every(Number.isInteger)'));
+    assert.equal(JSON.stringify(snapshot(run).stations),beforeManualStations);
+    // No circles/crossing dependencies or deletion of actual served stations.
+    assert.match(run("set_track_alignment(manualE,{from:0,to:4,mode:'follow',reference_id:manualF.id,reference_name:'F'})"),/circular/);
+    assert.match(run("set_track_alignment(manualG,{from:0,to:4,mode:'custom',waypoints:[]})"),/skip or reorder/);
+    assert.equal(run('manualE.track_alignments[0].mode'), 'custom');
+    assert.equal(run('manualG.track_alignments.length'),0);
+    // Edit and replace the saved custom section. A follower updates
+    // automatically, while an unrelated local retains its original path.
+    run(`$('#alignment-line').val(String(manualE.id)).trigger('change');
+      $('#alignment-list button').filter(function(){return $(this).text()==='Edit'}).trigger('click');
+      $('#alignment-undo').trigger('click');
+      handle_map_click({latlng:L.latLng(40.736,-73.919)});
+      $('#alignment-apply').trigger('click');`);
+    assert(run("manualE.draw_map.includes('@track:40.736,-73.919')"));
+    assert(run('JSON.stringify(manualF.draw_map)===JSON.stringify(manualE.draw_map.slice().reverse())'));
+    const manualSave = snapshot(run);
+    assert.equal(manualSave.lines.find(l=>l.name==='E').track_alignments[0].waypoints.length,2);
+    assert.equal(manualSave.lines.find(l=>l.name==='F').track_alignments[0].reference_name,'E');
+    load(run,manualSave);
+    run("manualE=find_line_by_name('E');manualF=find_line_by_name('F');manualG=find_line_by_name('G');");
+    assert(run('JSON.stringify(manualF.draw_map)===JSON.stringify(manualE.draw_map.slice().reverse())'));
+    assert.equal(JSON.stringify(snapshot(run).stations),beforeManualStations);
+    assert.deepEqual(snapshot(run),manualSave,'Manual alignment and derived geometry round trip');
+    run('remove_track_alignment(manualF,0);remove_track_alignment(manualE,0);');
+    assert.equal(run('JSON.stringify(manualE.draw_map)'), '[0,1,2,3,4]');
+    assert.equal(run('JSON.stringify(manualF.draw_map)'), '[4,3,2,1,0]');
+    assert.equal(run('N_track_points.size'),0);
+    // A deleted donor cannot silently attach to a different custom route
+    // reusing its old numeric slot. Stale selections keep automatic drawing.
+    run(`var manualDonor=add_custom_line('Manual Donor','subway-line-long','#123456','#FFFFFF','subway');
+      [0,4].forEach(id=>manualDonor.insert_station_at_pos(id,manualDonor.stations.length));
+      redraw_all_lines();`);
+    assert.equal(run("set_track_alignment(manualE,{from:0,to:4,mode:'follow',reference_id:manualDonor.id,reference_name:manualDonor.name})"),null);
+    run('invalidate_track_alignment_reference(manualDonor);redraw_all_lines();');
+    assert.equal(run('manualE.track_alignments[0].reference_id'),null);
+    assert.match(run('manualE.track_alignment_status[0]'),/unavailable/);
+    assert.equal(run('JSON.stringify(manualE.draw_map)'),'[0,1,2,3,4]');
+    run('remove_track_alignment(manualE,0)');
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

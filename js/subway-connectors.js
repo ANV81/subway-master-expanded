@@ -384,6 +384,7 @@ function update_connector_preview() {
 }
 
 function open_connector_panel() {
+  close_track_alignment_panel();
   close_express_panel();
   close_edit_line_panel();
   close_delete_line_panel();
@@ -509,6 +510,9 @@ function remove_line_button(line, kind) {
 }
 
 function reset_line_slot(line) {
+  invalidate_track_alignment_reference(line);
+  line.track_alignments = [];
+  line.track_alignment_status = [];
   line.name = 'N/A';
   line.html = 'N/A';
   line.css = 'subway-line-long';
@@ -646,6 +650,7 @@ function update_delete_line_preview() {
 }
 
 function open_delete_line_panel() {
+  close_track_alignment_panel();
   close_express_panel();
   close_edit_line_panel();
   close_connector_panel();

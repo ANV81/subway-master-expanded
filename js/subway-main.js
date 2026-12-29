@@ -16,6 +16,7 @@ function set_game_controls_enabled(enabled) {
     $('#game-start-scratch, [data-starter-file], #metro-preset, #fileElem').prop('disabled', !enabled);
     $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
     if (!enabled && trip_trace_is_open()) trip_trace_close();
+    if (!enabled && track_alignment_is_open()) close_track_alignment_panel();
 }
 
 function can_start_game() {
@@ -111,6 +112,7 @@ $('#custom-line').click(function(e) {
         $('#custom-line-options').hide();
         N_custom_line_shown = false;
     } else {
+        close_track_alignment_panel();
         close_express_panel();
         close_edit_line_panel();
         close_connector_panel();
@@ -145,6 +147,7 @@ function initialize_game_state() {
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
     trip_trace_close();
+    reset_track_alignment_state();
     close_express_panel();
     close_edit_line_panel();
     station_layer.clearLayers();

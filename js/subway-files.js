@@ -56,7 +56,8 @@ function validate_save_shape(data) {
     data.lines.forEach(function (l, id) {
         if (!l || l.id !== id || typeof l.name !== 'string' || typeof l.html !== 'string' ||
             typeof l.css !== 'string' || !is_css_color(l.color_bg) || !is_css_color(l.color_text) ||
-            !Array.isArray(l.stations) || !l.stations.every(function (sid) { return Number.isInteger(sid) && data.stations[sid]; })) {
+            !Array.isArray(l.stations) || !l.stations.every(function (sid) { return Number.isInteger(sid) && data.stations[sid]; }) ||
+            (l.track_alignments !== undefined && (!Array.isArray(l.track_alignments) || !l.track_alignments.every(valid_track_alignment)))) {
             throw new Error("Invalid line " + id);
         }
     });
@@ -129,6 +130,7 @@ function load_game_json(data) {
             return data.stations[sid].active && ids.indexOf(sid) === index;
         });
         line.draw_map = [];
+        line.track_alignments = d.track_alignments ? JSON.parse(JSON.stringify(d.track_alignments)) : [];
         if (d.is_connector) {
             line.branch = true;
             line.is_connector = true;

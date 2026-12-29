@@ -1514,6 +1514,92 @@ function assertNoInactiveLinks(run) {
     assert.match(run('manualE.track_alignment_status[0]'),/unavailable/);
     assert.equal(run('JSON.stringify(manualE.draw_map)'),'[0,1,2,3,4]');
     run('remove_track_alignment(manualE,0)');
+    // Follow and branch: reference junction stations do not need to occur
+    // on the target's automatic path. Both connector ends may be separate.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var branchE=find_line_by_name('E'),branchF=find_line_by_name('F'),branchG=find_line_by_name('G');
+      var branchCoords=[[40.74,-73.94],[40.74,-73.93],[40.74,-73.92],[40.74,-73.91],[40.74,-73.90],[40.73,-73.915],[40.75,-73.935]];
+      branchCoords.forEach((p,i)=>N_stations.push(new Station(p[0],p[1],'Junction '+i,'Queens')));
+      [0,5].forEach(id=>branchE.insert_station_at_pos(id,branchE.stations.length));
+      [5,6].forEach(id=>branchF.insert_station_at_pos(id,branchF.stations.length));
+      [0,1,2,3,4].forEach(id=>branchG.insert_station_at_pos(id,branchG.stations.length));
+      redraw_all_lines();`);
+    load(run,snapshot(run));
+    run("branchE=find_line_by_name('E');branchF=find_line_by_name('F');branchG=find_line_by_name('G');");
+    assert.equal(run('JSON.stringify(branchE.draw_map)'),'[0,5]');
+    assert.equal(run('JSON.stringify(branchF.draw_map)'),'[5,6]');
+    const branchStations=JSON.stringify(snapshot(run).stations);
+    const branchScore=score(run);
+    run(`$('#track-alignment-btn').trigger('click');$('#alignment-line').val(String(branchE.id)).trigger('change');
+      $('#alignment-from').val('0').trigger('change');$('#alignment-to').val('5').trigger('change');
+      $('#alignment-mode').val('branch').trigger('change');
+      $('#alignment-reference').val(String(branchG.id)).trigger('change');`);
+    assert.equal(run("$('#alignment-reference-from').val()"),'0','Shared target anchor defaults to join station');
+    assert.equal(run("$('#alignment-reference-to option[value=2]').length"),1,'Off-target reference station is selectable');
+    assert.equal(run("$('#alignment-to option[value=2]').length"),0,'A target-only anchor is not required at the junction');
+    run(`$('#alignment-pick-reference-to').trigger('click');N_stations[2].marker.fire('click');`);
+    assert.equal(run("$('#alignment-reference-to').val()"),'2');
+    assert.equal(run("$('#alignment-branch-side').val()"),'exit');
+    assert(run('track_alignment_editor.preview && map.hasLayer(track_alignment_editor.preview)'));
+    run(`handle_map_click({latlng:L.latLng(40.739,-73.918)});
+      handle_map_click({latlng:L.latLng(40.735,-73.916)});
+      $('#alignment-branch-undo').trigger('click');`);
+    assert.equal(run("$('#alignment-branch-count').text()"),'Approach: 0 · Exit: 1');
+    run("$('#alignment-apply').trigger('click')");
+    assert.equal(run("$('#alignment-message').text()"),'Alignment saved. Service stops unchanged.');
+    assert.equal(run('JSON.stringify(branchE.draw_map)'),'[0,1,2,"@track:40.739,-73.918",5]');
+    assert.equal(run('JSON.stringify(branchE.stations)'),'[0,5]');
+    assert.equal(run('JSON.stringify(branchG.draw_map)'),'[0,1,2,3,4]');
+    assert(run('shared_track_lines(1,2).includes(branchE.id) && !shared_track_lines(2,3).includes(branchE.id)'));
+    assert(run('!N_stations[2].lines.includes(branchE.id)'));
+    assert.equal(run('trip_trace_service_route(branchE,false)[0].parts.length'),4);
+    // Both ends off-route, reverse target drawing order, independent via
+    // controls and a shared donor which remains unmodified.
+    run(`$('#alignment-line').val(String(branchF.id)).trigger('change');
+      $('#alignment-from').val('6').trigger('change');$('#alignment-to').val('5').trigger('change');
+      $('#alignment-mode').val('branch').trigger('change');$('#alignment-reference').val(String(branchG.id)).trigger('change');
+      $('#alignment-pick-reference-from').trigger('click');N_stations[1].marker.fire('click');
+      $('#alignment-reference-to').val('3').trigger('change');
+      $('#alignment-branch-side').val('entry').trigger('change');handle_map_click({latlng:L.latLng(40.745,-73.933)});
+      $('#alignment-branch-side').val('exit').trigger('change');handle_map_click({latlng:L.latLng(40.735,-73.911)});
+      $('#alignment-branch-clear').trigger('click');handle_map_click({latlng:L.latLng(40.734,-73.912)});
+      $('#alignment-apply').trigger('click');`);
+    assert.equal(run("$('#alignment-message').text()"),'Alignment saved. Service stops unchanged.');
+    assert.equal(run('JSON.stringify(branchF.draw_map)'),'[5,"@track:40.734,-73.912",3,2,1,"@track:40.745,-73.933",6]');
+    assert.equal(run('JSON.stringify(branchF.stations)'),'[5,6]');
+    assert(run('trip_trace_service_route(branchF,true)[0].parts.every(p=>Number.isFinite(trip_trace_position(p,.5).lat))'));
+    assert(run('trip_trace_graph().get(2).every(e=>e.line!==branchF && e.line!==branchE)'));
+    assert.equal(JSON.stringify(snapshot(run).stations),branchStations);
+    assert.deepEqual(score(run),branchScore);
+    // The editor reopens the saved branch with both reference junctions and
+    // connector point lists intact. Editing the departure preserves approach.
+    run(`$('#alignment-list button').filter(function(){return $(this).text()==='Edit'}).trigger('click');`);
+    assert.equal(run("$('#alignment-mode').val()"),'branch');
+    assert.equal(run("$('#alignment-reference-from').val()"),'1');
+    assert.equal(run("$('#alignment-reference-to').val()"),'3');
+    assert.equal(run('track_alignment_editor.entry.length'),1);
+    assert.equal(run('track_alignment_editor.exit.length'),1);
+    run(`$('#alignment-reference-to').val('2').trigger('change');$('#alignment-apply').trigger('click');`);
+    assert.equal(run('JSON.stringify(branchF.draw_map)'),'[5,2,1,"@track:40.745,-73.933",6]');
+    const branchSave=snapshot(run);
+    load(run,branchSave);
+    run("branchE=find_line_by_name('E');branchF=find_line_by_name('F');branchG=find_line_by_name('G');");
+    assert.deepEqual(snapshot(run),branchSave,'New junction and waypoint fields round trip');
+    // Invalid saved shape, skipped stops, same-endpoint connector loops and
+    // circular reference are still rejected.
+    assert(!run("valid_track_alignment({from:0,to:5,mode:'follow',reference_id:6,reference_name:'G',reference_from:0,entry_waypoints:[],exit_waypoints:[]})"));
+    assert.match(run("set_track_alignment(branchE,{from:0,to:5,mode:'follow',reference_id:branchG.id,reference_name:'G',reference_from:0,reference_to:2,entry_waypoints:[{lat:40.74,lng:-73.939}],exit_waypoints:[]})"),/same/);
+    assert.match(run("set_track_alignment(branchG,{from:0,to:4,mode:'follow',reference_id:branchE.id,reference_name:'E',reference_from:0,reference_to:5,entry_waypoints:[],exit_waypoints:[]})"),/circular/);
+    assert.equal(run('JSON.stringify(branchE.draw_map)'),'[0,1,2,"@track:40.739,-73.918",5]');
+    // Deleted junctions fail safely, even if the reference service still
+    // exists. Removing saved branches restores their automatic drawing.
+    run("delete_station_event.call($('<div id=delete-2>')[0]);");
+    assert.match(run('branchE.track_alignment_status[0]'),/junction station no longer exists/);
+    assert.match(run('branchF.track_alignment_status[0]'),/junction station no longer exists/);
+    assert.equal(run('JSON.stringify(branchE.draw_map)'),'[0,5]');
+    assert.equal(run('JSON.stringify(branchF.draw_map)'),'[5,6]');
+    run('remove_track_alignment(branchE,0);remove_track_alignment(branchF,0)');
+    assert.equal(run('branchE.track_alignments.length+branchF.track_alignments.length'),0);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

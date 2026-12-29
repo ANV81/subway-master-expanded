@@ -435,3 +435,19 @@ report update.
   11.02 MB of canonical JSON, a roughly 93% smaller startup download. The data
   is not 94% zeros as estimated in the plan: the original source has about 62%
   nonzero cells. The cent-unit encoding preserves every original value.
+
+## Unlimited line connectors
+
+The original 48 connector slots (IDs 49–96) remain reserved for legacy saves.
+When all are occupied, connector creation appends a Line using the normal ID
+generator rather than rejecting creation. Explicit connector metadata marks
+new connectors at any custom route ID; legacy name-based inference stays
+restricted to the old ID range. Button rebuild and synchronization scan the
+full route array. Existing route IDs, save format, and inherited appearances
+and categories are unchanged. Browser resources, rather than a fixed connector
+count, determine practical network size.
+
+Regression coverage fills all 48 legacy slots, creates additional connectors
+interleaved with custom main lines, and verifies selector rebuild, parent
+inheritance, station membership, trip tracing, reload, and cascading deletion.
+The complete game regression suite passed.

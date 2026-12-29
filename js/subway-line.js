@@ -118,6 +118,8 @@ class Line {
         // For each pair of consecutive served stops, find an ordered stretch
         // of another service connecting the same endpoints, however long it is.
         this.draw_map = [];
+        // Temporary provenance, rebuilt on every redraw and never saved.
+        this.draw_sources = [];
         var served = new Set(this.stations);
         var used = new Set();
         for (var i = 0; i < this.stations.length; i++) {
@@ -128,7 +130,11 @@ class Line {
 
             var to = this.stations[i + 1];
             var stretch = shared_track_stretch(this, from, to, served, used);
-            stretch.forEach((id) => {
+            if (stretch.source_id !== null) {
+                this.draw_sources.push({from: from, to: to, source_id: stretch.source_id,
+                    related: stretch.related, same_mode: stretch.same_mode});
+            }
+            stretch.ids.forEach((id) => {
                 this.draw_map.push(id);
                 used.add(id);
             });
@@ -446,9 +452,9 @@ function track_route_family(line) {
 function shared_track_stretch(line, from, to, served, used) {
     var station = N_stations[from];
     var destination = N_stations[to];
-    if (!station || !destination) return [];
+    var best = {ids: [], source_id: null, related: false, same_mode: false};
+    if (!station || !destination) return best;
 
-    var best = [];
     var best_priority = -1;
     var family = track_route_family(line);
 
@@ -487,15 +493,113 @@ function shared_track_stretch(line, from, to, served, used) {
         // a different line that shares the endpoints might use another branch.
         var next = 0;
         for (var id of interior) {
-            if (id === best[next]) next++;
+            if (id === best.ids[next]) next++;
         }
         if (priority > best_priority ||
-            (priority === 3 && best_priority === 3 && interior.length > best.length && next === best.length)) {
-            best = interior;
+            (priority === 3 && best_priority === 3 && interior.length > best.ids.length && next === best.ids.length)) {
+            best = {ids: interior, source_id: other.id,
+                related: related, same_mode: same_mode};
             best_priority = priority;
         }
     }
     return best;
+}
+
+// Independent routes can share a straight/curving corridor but can also
+// share endpoints around a genuine detour. Accept extra inherited points
+// only if they stay near each already-chosen anchor-to-anchor section.
+// This is a geometric sanity check, not a limit on skipped stations.
+function inherited_path_fits(anchors, path) {
+    function projected(id, origin) {
+        var location = N_stations[id].marker.getLatLng();
+        return {x: (location.lng - origin.lng) * 111320 * Math.cos(origin.lat * Math.PI / 180),
+            y: (location.lat - origin.lat) * 111320};
+    }
+    var start = 0;
+    for (var i = 1; i < anchors.length; i++) {
+        var end = path.indexOf(anchors[i], start + 1);
+        if (end < 0) return false;
+        if (end > start + 1) {
+            var origin = N_stations[path[start]].marker.getLatLng();
+            var destination = projected(path[end], origin);
+            var length = Math.hypot(destination.x, destination.y);
+            var tolerance = Math.max(100, length * 0.15);
+            var previous = {x: 0, y: 0};
+            var total = 0;
+            for (var j = start + 1; j <= end; j++) {
+                var point = projected(path[j], origin);
+                var along = length ? Math.max(0, Math.min(1,
+                    (point.x * destination.x + point.y * destination.y) / (length * length))) : 0;
+                if (Math.hypot(point.x - along * destination.x, point.y - along * destination.y) > tolerance) return false;
+                total += Math.hypot(point.x - previous.x, point.y - previous.y);
+                previous = point;
+            }
+            if (total > length * 1.25 + 100) return false;
+        }
+        start = end;
+    }
+    return true;
+}
+
+// The initial pass chooses reference services using authored stops, just
+// as before. Subsequent passes inherit those references' *drawing paths*.
+// Every successful pass adds only new points, in order, so even circular
+// reference relationships converge without recursing or relying on ID order.
+function generate_all_draw_maps() {
+    N_lines.forEach(function (line) { line.generate_draw_map(); });
+    var base_maps = N_lines.map(function (line) { return line.draw_map; });
+    var maps = base_maps;
+    var changed;
+    do {
+        changed = false;
+        var next_maps = N_lines.map(function (line) {
+            var path = maps[line.id].slice();
+            var reserved = new Set(path);
+            line.draw_sources.forEach(function (source) {
+                // Keep the legacy short cross-mode fallback as-is, without
+                // propagating its geometry through additional services.
+                if (!source.related && !source.same_mode) return;
+                var donor = maps[source.source_id];
+                var donor_start = donor.indexOf(source.from);
+                var donor_end = donor.indexOf(source.to);
+                var start = path.indexOf(source.from);
+                var end = path.indexOf(source.to);
+                if (donor_start < 0 || donor_end < 0 || start < 0 || end <= start) return;
+                var candidate = donor.slice(Math.min(donor_start, donor_end), Math.max(donor_start, donor_end) + 1);
+                if (donor_start > donor_end) candidate.reverse();
+                var current = path.slice(start, end + 1);
+                if (candidate.length <= current.length) return;
+                var cursor = 0;
+                var local = new Set(current);
+                var unique = new Set(candidate);
+                if (unique.size !== candidate.length) return;
+                for (var id of candidate) {
+                    if (id === current[cursor]) cursor++;
+                    if (!N_stations[id] || !N_stations[id].active ||
+                        (reserved.has(id) && !local.has(id))) return;
+                    if (!local.has(id) && !N_stations[id].lines.some(function (route_id) {
+                        var route = N_lines[route_id];
+                        return route && (track_route_family(route) === track_route_family(line) ||
+                            route.category === line.category || route.category === 'unassigned' ||
+                            line.category === 'unassigned');
+                    })) return;
+                }
+                // Never replace authored stops or already-selected anchors.
+                if (cursor !== current.length) return;
+                // Check against the original anchors, so successive passes
+                // cannot gradually drift away from an independent corridor.
+                var base_path = base_maps[line.id];
+                var anchors = base_path.slice(base_path.indexOf(source.from), base_path.indexOf(source.to) + 1);
+                if (!source.related && !inherited_path_fits(anchors, candidate)) return;
+                path.splice(start, current.length, ...candidate);
+                candidate.forEach(function (id) { reserved.add(id); });
+                changed = true;
+            });
+            return path;
+        });
+        maps = next_maps;
+    } while (changed);
+    N_lines.forEach(function (line) { line.draw_map = maps[line.id]; });
 }
 
 // Use adjacency, not just common endpoint membership, when bundling tracks.
@@ -509,7 +613,8 @@ function shared_track_lines(from, to) {
 }
 
 function generate_draw_map(impacted_lines) {
-    impacted_lines.forEach(function (id) { N_lines[id].generate_draw_map(); });
+    // Inheritance may depend on any service, not only the edited one.
+    generate_all_draw_maps();
 }
 
 function generate_route_diagram(line) {

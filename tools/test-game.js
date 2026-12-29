@@ -1342,12 +1342,13 @@ function assertNoInactiveLinks(run) {
     // takes a different, longer route. Do not replace the first independent
     // corridor just because another route includes more stations.
     load(run, {lines: [], stations: [], transfers: []});
-    run(`for(var j=0;j<13;j++) N_stations.push(new Station(40.75+j*0.002,-73.99,'Alternative '+j,'Test'));
+    run(`for(var j=0;j<13;j++) N_stations.push(new Station(40.75+j*0.002,-73.99+(j>0&&j<11?0.025*Math.sin(Math.PI*j/11):0),'Alternative '+j,'Test'));
       var narrowN=find_line_by_name('N'), narrowQ=find_line_by_name('Q'), narrowR=find_line_by_name('R');
       [0,12].forEach(id=>narrowN.insert_station_at_pos(id,narrowN.stations.length));
       [0,11,12].forEach(id=>narrowQ.insert_station_at_pos(id,narrowQ.stations.length));
       for(var j=0;j<13;j++) narrowR.insert_station_at_pos(j,j);
       redraw_all_lines();`);
+    assert(run('narrowQ.draw_map.includes(1)'), 'The chosen reference actually contains an inherited detour');
     assert(run('JSON.stringify(narrowN.draw_map)===JSON.stringify([0,11,12])'), 'A longer unrelated detour must not displace the original corridor');
     assert(run('trip_trace_service_route(narrowN,false).length===1'));
     assertNoInactiveLinks(run);
@@ -1365,6 +1366,73 @@ function assertNoInactiveLinks(run) {
     assert(run('JSON.stringify(modeA.draw_map)===JSON.stringify(modeC.stations)'), 'Independent same-mode routes can skip any number of stations');
     assert(run('JSON.stringify(modeRail.draw_map)===JSON.stringify([0,19])'), 'Unrelated transit modes must not acquire a long detour');
     assert(run('JSON.stringify(shared_track_lines(0,19))===JSON.stringify([modeRail.id])'), 'Only services using an actual edge contribute to its track offset');
+    // Multi-level inheritance: an express parent borrows a sparse connector,
+    // that connector borrows another sparse service, and the latter borrows
+    // the complete local alignment. Unrelated express services can inherit
+    // compatible geometry in either direction without acquiring stops.
+    load(run, {lines: [], stations: [], transfers: []});
+    run(`var inheritRonk=add_custom_line('Ronk Test','subway-line-long','#B933AD','#FFFFFF','commuter_rail');
+      var inheritLocal=add_custom_line('Port Test','subway-line-long','#0039A6','#FFFFFF','commuter_rail');
+      var inheritMontauk=add_custom_line('Montauk Test','subway-line-long','#00B8AA','#FFFFFF','commuter_rail');
+      var inheritOyster=add_custom_line('Oyster Test','subway-line-long','#6CBE45','#FFFFFF','commuter_rail');
+      make_connector(inheritMontauk,'HP'); make_connector(inheritOyster,'Reverse');
+      var inheritHP=find_line_by_name('Montauk Test-HP');
+      var inheritReverse=find_line_by_name('Oyster Test-Reverse');
+      for(var j=0;j<13;j++) N_stations.push(new Station(40.70+j*0.002,-73.80+j*0.005+Math.sin(j/3)*0.0004,'Corridor '+j,'Test'));
+      for(var j=0;j<13;j++) inheritLocal.insert_station_at_pos(j,j);
+      [0,4,8,12].forEach(id=>inheritRonk.insert_station_at_pos(id,inheritRonk.stations.length));
+      [0,8,12].forEach(id=>inheritHP.insert_station_at_pos(id,inheritHP.stations.length));
+      [0,12].forEach(id=>inheritMontauk.insert_station_at_pos(id,inheritMontauk.stations.length));
+      [0,8].forEach(id=>inheritOyster.insert_station_at_pos(id,inheritOyster.stations.length));
+      [8,0].forEach(id=>inheritReverse.insert_station_at_pos(id,inheritReverse.stations.length));
+      redraw_all_lines(); recalculate_all_ridership(RIDERSHIP_ADD);`);
+    const verifyInheritance = () => {
+      assert(run('inheritMontauk.draw_sources[0].source_id===inheritHP.id && inheritHP.draw_sources[0].source_id===inheritRonk.id'), 'Regression must exercise a chain of sparse references');
+      assert(run('[inheritRonk,inheritHP,inheritMontauk].every(l=>JSON.stringify(l.draw_map)===JSON.stringify(inheritLocal.stations))'), 'Parent, connector and independent donor inherit the full local geometry');
+      assert(run('JSON.stringify(inheritOyster.draw_map)===JSON.stringify(inheritLocal.stations.slice(0,inheritLocal.stations.indexOf(8)+1))'));
+      assert(run('JSON.stringify(inheritReverse.draw_map)===JSON.stringify(inheritOyster.draw_map.slice().reverse())'), 'Reverse inherited drawing follows the same corridor');
+      assert(run('inheritMontauk.stations.length===2 && inheritOyster.stations.length===2 && inheritReverse.stations.length===2'));
+      assert(run('trip_trace_service_route(inheritMontauk,false)[0].parts.length===inheritLocal.stations.length-1'));
+      assert(run('inheritLocal.stations.slice(1,-1).every(id=>!N_stations[id].lines.includes(inheritMontauk.id) && trip_trace_graph().get(id).every(edge=>edge.line!==inheritMontauk))'));
+      assert(run(`inheritMontauk.tracks.every((t,i)=>Math.abs(t.options.offset-inheritHP.tracks[i].options.offset)<1e-9 &&
+        t.getPath().every((p,j)=>typeof p==='string'?p===inheritHP.tracks[i].getPath()[j]:p.every((v,k)=>Math.abs(v-inheritHP.tracks[i].getPath()[j][k])<1e-10)))`), 'Family track curves and offsets match');
+      assert(run('inheritMontauk.tracks[0].options.offset!==inheritRonk.tracks[0].options.offset'), 'Different colors retain parallel track offsets');
+    };
+    verifyInheritance();
+    // Changes to a donor propagate to every dependent, not only direct
+    // references, even with selective drawing after an ordinary map edit.
+    run(`geocode_to_station({latlng:{lat:40.711,lng:-73.7725},name:'Inherited local',info:'Test'},inheritLocal,'Manhattan','Test');
+      var inheritanceNewId=N_stations[N_stations.length-1].id;`);
+    assert(run('[inheritRonk,inheritHP,inheritMontauk,inheritOyster,inheritReverse].every(l=>l.draw_map.includes(inheritanceNewId))'));
+    verifyInheritance();
+    run(`delete_station_event.call($('<div id="delete-'+inheritanceNewId+'">')[0]);`);
+    assert(run('[inheritRonk,inheritHP,inheritMontauk,inheritOyster,inheritReverse].every(l=>!l.draw_map.includes(inheritanceNewId))'));
+    verifyInheritance();
+    const inheritedSave=snapshot(run);
+    load(run,inheritedSave);
+    run(`inheritRonk=find_line_by_name('Ronk Test'); inheritLocal=find_line_by_name('Port Test');
+      inheritMontauk=find_line_by_name('Montauk Test'); inheritHP=find_line_by_name('Montauk Test-HP');
+      inheritOyster=find_line_by_name('Oyster Test'); inheritReverse=find_line_by_name('Oyster Test-Reverse');`);
+    verifyInheritance();
+    assert.deepEqual(normalizedLongSave(snapshot(run)),normalizedLongSave(inheritedSave), 'Derived inheritance is reproducible after reload');
+    assert(run('!serialize_game().lines.some(l=>Object.hasOwn(l,"draw_sources"))'), 'Reference provenance is never persisted');
+    // A full rebuild must agree with selective redraw after the donor edits.
+    const afterInheritanceEdit=run('JSON.stringify(N_lines.map(l=>l.tracks.map(t=>[t.getPath(),t.options.offset])))');
+    run('redraw_all_lines()');
+    assert.equal(run('JSON.stringify(N_lines.map(l=>l.tracks.map(t=>[t.getPath(),t.options.offset])))'),afterInheritanceEdit);
+    // A legacy short cross-mode fallback may remain on its original route,
+    // but it must not propagate through another same-mode donor.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var crossDonor=add_custom_line('Rail Donor','subway-line-long','#0039A6','#FFFFFF','commuter_rail');
+      var crossTarget=add_custom_line('Rail Target','subway-line-long','#6CBE45','#FFFFFF','commuter_rail');
+      var crossLight=add_custom_line('Light Detour','subway-line-long','#EE352E','#FFFFFF','light_rail');
+      for(var j=0;j<9;j++)N_stations.push(new Station(40.70+j*0.002,-73.80,'Cross mode '+j,'Test'));
+      [0,4,8].forEach(id=>crossDonor.insert_station_at_pos(id,crossDonor.stations.length));
+      [0,8].forEach(id=>crossTarget.insert_station_at_pos(id,crossTarget.stations.length));
+      [0,1,2,3,4].forEach(id=>crossLight.insert_station_at_pos(id,crossLight.stations.length));
+      redraw_all_lines();`);
+    assert(run('crossDonor.draw_map.includes(1)'), 'Legacy short cross-mode geometry remains');
+    assert(run('JSON.stringify(crossTarget.draw_map)===JSON.stringify([0,4,8])'), 'Cross-mode geometry is not propagated to another rail service');
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

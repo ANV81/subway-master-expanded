@@ -384,6 +384,7 @@ function update_connector_preview() {
 }
 
 function open_connector_panel() {
+    loop_close();
   close_track_alignment_panel();
   close_express_panel();
   close_edit_line_panel();
@@ -466,6 +467,7 @@ function connectors_of(line) {
 }
 
 function clear_line_stations(line) {
+  line.loop_path = null;
   var kept = [];
   var ids = line.stations.slice(0);
   for (var i = 0; i < ids.length; i++) {
@@ -512,6 +514,7 @@ function remove_line_button(line, kind) {
 function reset_line_slot(line) {
   invalidate_track_alignment_reference(line);
   line.track_alignments = [];
+  line.loop_path = null;
   line.track_alignment_status = [];
   line.name = 'N/A';
   line.html = 'N/A';
@@ -650,6 +653,7 @@ function update_delete_line_preview() {
 }
 
 function open_delete_line_panel() {
+    loop_close();
   close_track_alignment_panel();
   close_express_panel();
   close_edit_line_panel();

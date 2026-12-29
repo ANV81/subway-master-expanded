@@ -736,7 +736,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
-    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn,track-alignment-btn', 'Track alignment follows Delete Line in the menu');
+    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn,loop-btn,track-alignment-btn', 'Track alignment follows Delete Line in the menu');
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'No editor without a custom main line');
     assert.equal(run("$('#delete-line-btn').css('display')"), 'none', 'No delete action without a custom route');
     run("$('#edit-line-btn').trigger('click')");
@@ -1840,6 +1840,147 @@ function assertNoInactiveLinks(run) {
     assert(terminalBullets(4).find(plane).terminal,'The airport bullet becomes terminal when all services now end there');
     run('sharedLga.insert_station_at_pos(3,sharedLga.stations.length); redraw_all_lines(); regenerate_popups()');
     assert.equal(terminalBullets(4).find(plane).terminal,false,'An independent service sharing the same bullet can keep it round');
+    // Explicit itineraries keep unique station membership separate from
+    // repeated physical visits. Exercise all loop shapes and the actual editor.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var loopA=find_line_by_name('A'),loopB=find_line_by_name('B'),loopC=find_line_by_name('C'),
+      loopD=find_line_by_name('D'),loopE=find_line_by_name('E'),loopF=find_line_by_name('F');
+      [[40.75,-73.97],[40.76,-73.97],[40.76,-73.95],[40.75,-73.95],[40.74,-73.96],
+       [40.75,-74.00],[40.75,-73.99],[40.74,-74.00],[40.74,-73.99],[40.75,-73.995],
+       [40.755,-73.98],[40.755,-73.94]].forEach(function(p,i){N_stations.push(new Station(p[0],p[1],'Loop '+i,'Test'));});
+      [0,1,2,3].forEach(id=>loopA.insert_station_at_pos(id,loopA.stations.length));
+      redraw_all_lines();N_active_line=loopA; regenerate_popups();
+      $('#loop-btn').trigger('click');$('#loop-close-circle').trigger('click');$('#loop-apply').trigger('click');`);
+    assert(run('loop_is_open() && loop_is_closed(loopA)'));
+    assert.equal(run('JSON.stringify(loopA.draw_map)'),'[0,1,2,3,0]');
+    assert.equal(run('JSON.stringify(loopA.stations)'),'[0,1,2,3]');
+    assert(run('loopA.tracks.length===4 && shared_track_lines(3,0).includes(loopA.id)'));
+    assert(run('[0,1,2,3].every(id=>!station_bullet_is_terminal(id,[loopA.id]))'));
+    assert.equal(run('JSON.stringify(trip_trace_service_route(loopA,false).map(e=>[e.from,e.to]))'),'[[0,1],[1,2],[2,3],[3,0]]');
+    assert.equal(run('JSON.stringify(trip_trace_service_route(loopA,true,2).map(e=>[e.from,e.to]))'),'[[2,1],[1,0],[0,3],[3,2]]');
+    // A directional split can turn back at a served station on a cycle.
+    // Designation affects terminal bullets but does not reverse graph edges.
+    run(`$('#loop-points').val('2').trigger('change');$('#loop-terminal').prop('checked',true).trigger('change');$('#loop-apply').trigger('click');`);
+    assert(run('station_bullet_is_terminal(2,[loopA.id])'));
+    assert(run('loopA.loop_path.terminals.includes(2)'));
+    assert.equal(run("loop_validate(loopA,{points:loopA.loop_path.points,direction:'both',terminals:[5]},N_stations)"),'Designated terminals must be unique served stations.');
+    run(`$('#loop-points').val('2').trigger('change');$('#loop-terminal').prop('checked',false).trigger('change');$('#loop-apply').trigger('click');`);
+    assert(run('!station_bullet_is_terminal(2,[loopA.id])'));
+    // A single station-to-station journey can use the closing edge.
+    assert.equal(run('find_trip_trace_route(3,0).length'),1);
+    assert.equal(run('find_trip_trace_route(0,3).length'),1);
+    run(`$('#loop-close').trigger('click');
+      [5,6,0,1,2,3].forEach(id=>loopB.insert_station_at_pos(id,loopB.stations.length));
+      [0,2].forEach(id=>loopC.insert_station_at_pos(id,loopC.stations.length));
+      [5,6,0,1,2,3].forEach(id=>loopD.insert_station_at_pos(id,loopD.stations.length));
+      [0,1,2,3,4].forEach(id=>loopE.insert_station_at_pos(id,loopE.stations.length));
+      [5,6,0,1,2,3,7,8].forEach(id=>loopF.insert_station_at_pos(id,loopF.stations.length));
+      redraw_all_lines();
+      N_active_line=loopB;$('#loop-btn').trigger('click');$('#loop-points').val('1').trigger('change');
+      handle_map_click({latlng:L.latLng(40.75,-73.98)});
+      $('#loop-return').trigger('click');$('#loop-apply').trigger('click');$('#loop-close').trigger('click');`);
+    assert(run('loopB.loop_path&&loop_is_closed(loopB)'));
+    assert(run('loopB.draw_map[2]===loopB.draw_map[7] && typeof loopB.draw_map[2]==="string"'));
+    assert(run('loopB.tracks[0]===loopB.tracks[8] && loopB.track_reversed[8]'));
+    assert(run('loopB.tracks[1]===loopB.tracks[7] && loopB.track_reversed[7]'));
+    assert(run('N_stations.length===12 && station_bullet_is_terminal(5,[loopB.id]) && !station_bullet_is_terminal(6,[loopB.id])'));
+    assert.equal(run('JSON.stringify(loop_visit_stops(loopB))'),'[5,6,0,1,2,3,6,5]');
+    assert.equal(run('JSON.stringify(trip_trace_service_route(loopB,false).map(e=>e.to))'),'[6,0,1,2,3,6,5]');
+    assert(run('trip_trace_service_route(loopB,false).at(-1).parts[0].reverse'));
+    assert(run('shared_track_lines(1,2).includes(loopA.id)&&shared_track_lines(1,2).includes(loopB.id)'));
+    assert.equal(run("set_loop_path(loopD,{direction:'both',points:[5,6,0,1,2,3,0,6,5]})"),null);
+    assert(run('station_bullet_is_terminal(5,[loopD.id])&&!station_bullet_is_terminal(0,[loopD.id])'));
+    assert.equal(run("set_loop_path(loopE,{direction:'both',points:[0,1,2,0,3,4,0]})"),null);
+    assert.equal(run('trip_trace_service_route(loopE,false).length'),6);
+    assert.equal(run("set_loop_path(loopF,{direction:'both',points:[5,6,0,1,2,3,0,6,5,7,8,5]})"),null);
+    assert.equal(run('trip_trace_service_route(loopF,false).length'),11);
+    assert(run('!station_bullet_is_terminal(5,[loopF.id])'));
+    // Copy the actual curved shared circuit to an express service. Visits to
+    // local-only stops remain geometry and are not graph boarding nodes.
+    run(`N_active_line=loopC;$('#loop-btn').trigger('click');$('#loop-reference').val(String(loopA.id)).trigger('change');
+      $('#loop-points').val('0').trigger('change'); $('#loop-points').val('1').trigger('change');
+      // Remove the original endpoint and replace it with the full reference.
+      $('#loop-remove').trigger('click');
+      $('#loop-reference-from').val('0');$('#loop-reference-to').val('4');$('#loop-copy-reference').trigger('click');
+      $('#loop-apply').trigger('click');$('#loop-close').trigger('click');`);
+    assert.equal(run('JSON.stringify(loopC.draw_map)'),'[0,1,2,3,0]');
+    assert.equal(run('JSON.stringify(loop_visit_stops(loopC))'),'[0,2,0]');
+    assert(run('!trip_trace_graph().get(1).some(e=>e.line===loopC)'));
+    assert(run('shared_track_lines(3,0).includes(loopC.id)'));
+    // Actual editor split/move operations reuse all visits to the same edge or
+    // junction. Discard restores the committed path and leaves passenger data alone.
+    run(`N_active_line=loopB;$('#loop-btn').trigger('click');$('#loop-points').val('0').trigger('change');
+      $('#loop-split').trigger('click');`);
+    assert(run('loop_editor.points.length===loopB.loop_path.points.length+2'));
+    assert(run('loop_editor.points.filter(p=>loop_points_equal(p,loop_editor.points[loop_editor.selected])).length===2'));
+    run(`$('#loop-move').trigger('click');handle_map_click({latlng:L.latLng(40.751,-73.995)});`);
+    assert(run('loop_editor.points.filter(p=>p.lat===40.751&&p.lng===-73.995).length===2'));
+    run("$('#loop-reload').trigger('click');$('#loop-close').trigger('click')");
+    assert(run('loopB.draw_map.length===10'));
+    // Independent entry/exit, with a copied arc through the saved loop seam.
+    run(`var loopH=find_line_by_name('H')||find_line_by_name('J');
+      [4,3,1,7].forEach(id=>loopH.insert_station_at_pos(id,loopH.stations.length));
+      redraw_all_lines();N_active_line=loopH;$('#loop-btn').trigger('click');
+      $('#loop-reference').val(String(loopA.id)).trigger('change');
+      $('#loop-reference-from').val('3');$('#loop-reference-to').val('1');$('#loop-reference-wrap').prop('checked',true);
+      loop_editor.points=[4,7];loop_editor.selected=0;loop_copy_reference();$('#loop-apply').trigger('click');$('#loop-close').trigger('click');`);
+    assert.equal(run('JSON.stringify(loopH.draw_map)'),'[4,3,0,1,7]');
+    assert(run('!loop_is_closed(loopH)&&loopH.draw_map.includes(0)&&!loopH.has_station(0)'));
+    assert(run('shared_track_lines(3,0).includes(loopH.id)'));
+    // Reverse-only and forward-only services constrain passenger routing.
+    run(`var loopG=find_line_by_name('G');
+      [10,11].forEach(id=>loopG.insert_station_at_pos(id,loopG.stations.length));
+      redraw_all_lines();set_loop_path(loopG,{direction:'forward',points:[10,{lat:40.755,lng:-73.96},11]});`);
+    assert.equal(run('find_trip_trace_route(11,10)'),null);
+    assert.equal(run('find_trip_trace_route(10,11).length'),1);
+    assert.equal(run('trip_trace_service_route(loopG,true)'),null);
+    assert.equal(run("set_loop_path(loopG,{direction:'reverse',points:loopG.loop_path.points})"),null);
+    assert.equal(run('find_trip_trace_route(10,11)'),null);
+    assert.equal(run('find_trip_trace_route(11,10).length'),1);
+    assert.equal(run('find_trip_trace_route(10,0)'),null,'Crossing tracks without a passenger station do not create a transfer');
+    // Entire-service picker includes reverse-only services, can rotate a
+    // circuit, and pauses at the seam before starting another lap.
+    run(`trip_trace_open();$('#trip-trace-mode').val('service').trigger('change');
+      $('#trip-trace-service').val(String(loopG.id)).trigger('change');`);
+    assert.equal(run("$('#trip-trace-direction').val()"),'reverse');
+    assert(run("$('#trip-trace-reverse').prop('disabled')"));
+    run(`$('#trip-trace-service').val(String(loopA.id)).trigger('change');
+      $('#trip-trace-loop-start').val('2').trigger('change');$('#trip-trace-loop-repeat').val('repeat').trigger('change');
+      trip_trace_run();trip_trace_cancel_frame();`);
+    assert(run('trip_trace.repeat&&trip_trace.route[0].from===2&&trip_trace.route.at(-1).to===2'));
+    assert(run('trip_trace.endpoints.length===1&&trip_trace.dwellStops.length===4'));
+    run(`trip_trace.nextDwell=3;trip_trace.elapsed=trip_trace.duration-0.01;trip_trace_advance(100);`);
+    assert(run('trip_trace.dwell&&trip_trace.dwell.station===2'));
+    run('trip_trace_tick(0);trip_trace_cancel_frame();');
+    assert(run('trip_trace.elapsed===trip_trace.duration&&trip_trace.dwell'));
+    run('trip_trace_advance(1000);trip_trace_tick(0);trip_trace_cancel_frame();');
+    assert.equal(run('trip_trace.elapsed'),0);
+    run('trip_trace_close()');
+    // An added stop on a shared stem is inserted at both traversals. Removing
+    // the stop converts its point to pass-through geometry without losing the loop.
+    run('loopB.insert_station(9);redraw_all_lines()');
+    assert.equal(run('loopB.draw_map.filter(p=>p===9).length'),2);
+    assert(run('loopB.stations.filter(p=>p===9).length===1'));
+    assert(run('loopD.draw_map.filter(p=>p===9).length===2 && !loopD.stations.includes(9)'));
+    run('loopB.remove_station(9);redraw_all_lines();regenerate_popups()');
+    assert(run('loopB.loop_path&&loop_is_closed(loopB)&&!loopB.draw_map.includes(9)&&!N_stations[9].active'));
+    assert(run('loopB.control_points.every(pair=>pair.flat().every(Number.isFinite))'));
+    const loopSave=snapshot(run);
+    assert(loopSave.lines.some(l=>l.loop_path&&l.loop_path.points.some(p=>typeof p==='object')));
+    assert(loopSave.lines.every(l=>new Set(l.stations).size===l.stations.length));
+    const badLoop=JSON.parse(JSON.stringify(loopSave));
+    badLoop.lines.find(l=>l.name==='A').loop_path.points[1]=123456;
+    assert.throws(()=>run('validate_save_shape('+JSON.stringify(badLoop)+')'),/Invalid line/);
+    load(run,loopSave);
+    run("loopA=find_line_by_name('A');loopB=find_line_by_name('B');loopC=find_line_by_name('C');loopG=find_line_by_name('G');");
+    assert.equal(run('JSON.stringify(loopA.draw_map)'),'[0,1,2,3,0]');
+    assert.equal(run('JSON.stringify(loop_visit_stops(loopB))'),'[5,6,0,1,2,3,6,5]');
+    assert(run('loopC.draw_map.includes(3)&&!loopC.stations.includes(3)&&loopG.loop_path.direction==="reverse"'));
+    run("N_active_line=loopA;$('#loop-btn').trigger('click');$('#loop-clear').trigger('click');$('#loop-close').trigger('click')");
+    assert.equal(run('loopA.loop_path'),null);
+    assert.equal(run('JSON.stringify(loopA.draw_map)'),'[0,1,2,3]');
+    assert(run('loopB.loop_path&&loopC.loop_path'));
+    console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits and save/reload passed.');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');

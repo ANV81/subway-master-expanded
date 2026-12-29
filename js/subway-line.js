@@ -11,6 +11,8 @@ class Line {
         this.stations = [];
         this.draw_map = [];
         this.track_alignments = [];
+        this.loop_path = null;
+        this.track_reversed = [];
         this.track_alignment_status = [];
         this.tracks = [];
         this.control_points = [];
@@ -33,6 +35,7 @@ class Line {
             "category": get_route_category(this)
         };
         if (this.track_alignments.length) json.track_alignments = this.track_alignments;
+        if (this.loop_path) json.loop_path = this.loop_path;
         if (this.appearance_customized === true) json.appearance_customized = true;
         if (is_retired_builtin_slot(this.id) && this.name !== 'N/A') json.restored_retired_builtin = true;
         return json;
@@ -83,7 +86,9 @@ class Line {
 
     insert_station_at_pos(station_id, line_insertion_pos) {
 
+        if (this.has_station(station_id)) return this.stations.indexOf(station_id);
         this.stations.splice(line_insertion_pos, 0, station_id);
+        loop_insert_station(this,station_id);
 
         // Add this line to the station's array of lines.
         if (!is_in_array(this.id, N_stations[station_id].lines)) {
@@ -112,6 +117,7 @@ class Line {
             if (line_pos > -1) {
                 N_stations[station_id].lines.splice(line_pos, 1);
             }
+            loop_repair_path(this);
         }
 
     }
@@ -170,6 +176,24 @@ class Line {
                     var bezier_options = ['M', [get_track_point(this.draw_map[i-1]).marker.getLatLng().lat, get_track_point(this.draw_map[i-1]).marker.getLatLng().lng]];
                     this.control_points[i-1] = [[spline.controls[i-1][1].y, spline.controls[i-1][1].x], [spline.controls[i][0].y, spline.controls[i][0].x]];
                 }
+                if (this.loop_path) {
+                    var n=this.draw_map.length;
+                    // Use the neighboring points across the wrap for the
+                    // seam, except where a balloon reverses at its terminus.
+                    if (this.draw_map[0]===this.draw_map[n-1] &&
+                        this.draw_map[1]!==this.draw_map[n-2] && n>3) {
+                        var seam=new BezierSpline({points:[coordinates[n-2],coordinates[0],coordinates[1]],sharpness:BEZIER_SHARPNESS});
+                        this.control_points[0][0]=[seam.controls[1][1].y,seam.controls[1][1].x];
+                        this.control_points[n-2][1]=[seam.controls[1][0].y,seam.controls[1][0].x];
+                    }
+                    var first_edges=new Map();
+                    for(var e=0;e<n-1;e++){
+                        var key=track_edge_key(this.draw_map[e],this.draw_map[e+1]),first=first_edges.get(key);
+                        if(first!==undefined) this.control_points[e]=this.draw_map[first]===this.draw_map[e]?
+                            this.control_points[first]:this.control_points[first].slice().reverse();
+                        else first_edges.set(key,e);
+                    }
+                }
             }
         }
     }
@@ -185,6 +209,8 @@ class Line {
 
         // Clear tracks array.
         this.tracks = [];
+        this.track_reversed = [];
+        var rendered_edges = new Map();
 
         var curve_options = {"color": this.color_bg, "weight": TRACK_WIDTH, "fill": false, "smoothFactor": 1.0, "offset": 0, "clickable": false, "pointer-events": "none", "className": "no-hover"};
 
@@ -200,6 +226,8 @@ class Line {
 
                     var station_prev = get_track_point(this.draw_map[i-1]);
                     var station_next = get_track_point(this.draw_map[i]);
+                    var edge_key = track_edge_key(station_prev.id,station_next.id);
+                    if (reuse_rendered_track(this,rendered_edges,edge_key,station_prev.id)) continue;
                     var station_drawmaps = station_prev.drawmaps();
 
                     // Get the number of colors in the tracks between these stations.
@@ -207,7 +235,7 @@ class Line {
                     var unique_groups = lines_to_groups(common_tracks).sort();
 
                     var first_line = N_lines[common_tracks[0]];
-                    var parity = first_line.draw_map.indexOf(this.draw_map[i]) > first_line.draw_map.indexOf(this.draw_map[i-1]);
+                    var parity = track_edge_occurrence(first_line.draw_map,this.draw_map[i-1],this.draw_map[i]).forward;
 
                     var unique_group_index = 0;
 
@@ -257,27 +285,11 @@ class Line {
                         for (var j = 0; j < station_drawmaps.length; j++) {
                             // Only consider different lines.
                             if (station_drawmaps[j] != this.id) {
-                                var station_position_in_line = N_lines[station_drawmaps[j]].draw_map.indexOf(station_prev.id);
-
-                                // If there's a "next" station to check...
-                                if (station_position_in_line + 1 < N_lines[station_drawmaps[j]].draw_map.length) {
-                                    if (is_in_array(N_lines[station_drawmaps[j]].draw_map[station_position_in_line + 1], station_ids_to_check)) {
-                                        var cp_to_push = N_lines[station_drawmaps[j]].control_points[station_position_in_line];
-                                        if (cp_to_push != null) {
-                                            control_points_to_average.push(cp_to_push);
-                                        }
-                                    }
-                                }
-
-                                // If there's a "previous" station to check...
-                                if (station_position_in_line - 1 >= 0) {
-                                    if (is_in_array(N_lines[station_drawmaps[j]].draw_map[station_position_in_line - 1], station_ids_to_check)) {
-                                        var cp_to_push = N_lines[station_drawmaps[j]].control_points[station_position_in_line - 1];
-                                        if (cp_to_push != null) {
-                                            cp_to_push = cp_to_push.slice(0).reverse();
-                                            control_points_to_average.push(cp_to_push);
-                                        }
-                                    }
+                                var other_line=N_lines[station_drawmaps[j]];
+                                var occurrence=track_edge_occurrence(other_line.draw_map,station_prev.id,station_next.id);
+                                if(occurrence) {
+                                    var cp_to_push=other_line.control_points[occurrence.index];
+                                    if(cp_to_push) control_points_to_average.push(occurrence.forward?cp_to_push:cp_to_push.slice().reverse());
                                 }
 
                             }
@@ -323,6 +335,8 @@ class Line {
                         curve_layer.addLayer(track);
                     }
                     this.tracks.push(track);
+                    this.track_reversed.push(false);
+                    rendered_edges.set(edge_key,{track:track,from:station_prev.id});
 
                     // Adjust marker styles.
                     station_prev.set_marker_style();
@@ -340,13 +354,15 @@ class Line {
 
                 var station_prev = get_track_point(this.draw_map[i-1]);
                 var station_next = get_track_point(this.draw_map[i]);
+                var edge_key = track_edge_key(station_prev.id,station_next.id);
+                if (reuse_rendered_track(this,rendered_edges,edge_key,station_prev.id)) continue;
 
                 // Get the number of colors in the tracks between these stations.
                 var common_tracks = sort_by_group(shared_track_lines(station_prev.id, station_next.id));
                 var unique_groups = lines_to_groups(common_tracks).sort();
 
                 var first_line = N_lines[common_tracks[0]];
-                var parity = first_line.draw_map.indexOf(this.draw_map[i]) > first_line.draw_map.indexOf(this.draw_map[i-1]);
+                var parity = track_edge_occurrence(first_line.draw_map,this.draw_map[i-1],this.draw_map[i]).forward;
 
                 var unique_group_index = 0;
 
@@ -378,6 +394,8 @@ class Line {
 
                 curve_layer.addLayer(track);
                 this.tracks.push(track);
+                this.track_reversed.push(false);
+                rendered_edges.set(edge_key,{track:track,from:station_prev.id});
 
             }
         }
@@ -466,7 +484,9 @@ function shared_track_stretch(line, from, to, served, used) {
     for (var id of candidate_ids) {
         if (id === line.id || !destination.lines.includes(id)) continue;
         var other = N_lines[id];
-        if (!other) continue;
+        if (!other || other.loop_path) continue;
+        // A custom itinerary can contain several possible arcs. Do not infer
+        // a corridor from its unique station list; use explicit track copying.
         var related = track_route_family(other) === family;
         var same_mode = line.category === other.category ||
             line.category === 'unassigned' || other.category === 'unassigned';
@@ -606,13 +626,30 @@ function generate_all_draw_maps() {
     apply_manual_track_alignments();
 }
 
+// Find a physical edge even when the itinerary visits its point more than
+// once. Keep the first occurrence stable for shared curve offsets.
+function track_edge_occurrence(path,from,to) {
+    for(var i=0;i<path.length-1;i++){
+        if(path[i]===from&&path[i+1]===to)return {index:i,forward:true};
+        if(path[i]===to&&path[i+1]===from)return {index:i,forward:false};
+    }
+    return null;
+}
+function track_edge_key(a,b) {return JSON.stringify([a,b].sort());}
+function reuse_rendered_track(line,rendered,key,from) {
+    var previous=rendered.get(key);
+    if(!previous)return false;
+    line.tracks.push(previous.track);
+    line.track_reversed.push(previous.from!==from);
+    return true;
+}
+
 // Use adjacency, not just common endpoint membership, when bundling tracks.
 // Lines that take a different branch between two stops do not share this edge.
 function shared_track_lines(from, to) {
     return get_track_point(from).drawmaps().filter(function (id) {
         var draw_map = N_lines[id].draw_map;
-        var index = draw_map.indexOf(from);
-        return index !== -1 && (draw_map[index - 1] === to || draw_map[index + 1] === to);
+        return !!track_edge_occurrence(draw_map,from,to);
     });
 }
 
@@ -624,7 +661,8 @@ function generate_draw_map(impacted_lines) {
 function generate_route_diagram(line) {
     $('#route-diagram').empty();
     if (!line) return;
-    var line_stations = line.stations;
+    var line_stations = loop_visit_stops(line);
+    if (line.loop_path) $('#route-diagram').append($('<div>').addClass('route-diagram-entry').text(loop_is_closed(line)?'Loop service · returns to start':'Custom travel path'));
     for (var i = 0; i < line_stations.length; i++) {
 
         var line_transfers = [];

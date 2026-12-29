@@ -37,6 +37,7 @@ function station_bullet_is_terminal(sid, ids) {
         var line = N_lines[ids[i]];
         if (!line || line.stations.indexOf(sid) === -1) continue;
         served = true;
+        if(line.loop_path){if(!loop_station_is_terminal(line,sid))return false;continue;}
         var intermediate = line.stations.indexOf(sid, 1);
         if (intermediate !== -1 && intermediate < line.stations.length - 1) return false;
     }
@@ -174,6 +175,7 @@ class Station {
         }
 
         // Set the station to "inactive".
+        loop_station_deleted(this);
         this.active = false;
         if (N_transfer_origin === this.id || N_transfer_end === this.id) {
             N_transfer_state = 0;
@@ -193,6 +195,8 @@ class Station {
                 var station_id_index = N_lines[i].stations.indexOf(this.id);
                 N_lines[i].stations.splice(station_id_index, 1);
             }
+
+            loop_repair_path(N_lines[i]);
 
             // Remove from drawmap.
             if (is_in_array(this.id, N_lines[i].draw_map)) {

@@ -300,3 +300,56 @@ See [IMPLEMENTATION.md](IMPLEMENTATION.md) for tested results and remaining
 owner-only actions. All-mode rating constants remain unchanged; identical
 networks produce the same scores every time. The OMNY fare is separately
 calibrated to the 2027 subway baseline.
+
+### Loop / Travel Path
+
+Build your service stops normally, then use **Loop / Travel Path** in the
+line controls. It is available for built-in lines, custom lines, connectors,
+and express services. The editor shows the **ordered travel visits**, not
+just the unique list of passenger stations.
+
+- **Close to start** adds a closing segment to the first station.
+- For a balloon loop, click or select the junction (a served station or a
+  geometry-only point), then choose **Close via selected point & return**.
+  This appends the return approach in reverse, including its passenger stops.
+- To place a non-station junction, select the point before the desired
+  segment and click the map, or use **Split next segment**. Reuse a point
+  with **Existing point / Insert visit**. Move a selected track point with
+  **Move track point**; every occurrence of that point on the draft moves.
+  Move up/down and remove visits to shape double-ended loops, figure-eights,
+  partial-loop paths, and multiple circuits. Crossings do not create a
+  passenger transfer merely because paths cross.
+- **Copy existing track section** inserts a selected portion of another
+  service in either direction. On a closed circuit, **Use other arc across
+  loop seam** chooses the opposite arc. Copy multiple sections for complex
+  paths; point IDs are reused for physical shared-edge drawing. A station
+  that is not in this service's unique stop list remains pass-through.
+- For a directional split with a turnaround at a served station, select that station and check **Designate selected station as a terminus**. This marks its terminal bullet even when the itinerary passes through it using different approaches.
+- Choose **Both directions**, **Forward only**, or **Reverse only** and
+  **Apply path**. The draft must include all of the service's assigned stops
+  and must start and finish at a served station. Any number of intermediate
+  station/junction visits is permitted.
+- **Discard draft** reloads the last committed itinerary. **Restore automatic
+  route** removes the explicit path and reactivates the previous automatic
+  and manual track-alignment rules. Remove individual repeated visits to
+  open a custom path without discarding its remaining points.
+
+In Trip Trace, choose Entire line / connector. Closed itineraries offer a
+starting station, allowed direction(s), and one circuit or continuous
+circuits. The return leg follows the actual track and pauses at served stops
+again. Open itineraries are run end-to-end. One-way service direction also
+applies to between-station route finding.
+
+Explicit itineraries save in the optional per-line `loop_path` field.
+Existing saves do not need migration. The station list remains unique and
+ridership and transfers stay station-based. Adding a stop on a shared
+explicit edge subdivides that edge in other explicit itineraries without
+adding a stop to those services. Deleted stations on an itinerary can remain
+geometry-only points. A line with fewer than two stops reverts to automatic
+routing.
+
+The track-copy tool captures the currently drawn reference point sequence,
+rather than creating a continuously linked, editable dependency. For
+subsequent route realignments, recopy the relevant section or update the
+itineraries independently. Existing alignment locks are retained while an
+explicit itinerary is active, but the explicit path takes precedence.

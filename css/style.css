@@ -572,108 +572,6 @@ textarea.station-name-edit {
     margin-left: 5px;
 }
 
-#starter {
-    width: 66%;
-    height: 90%;
-    margin-left: 5%;
-    margin-top: 2%;
-    z-index: 1000;
-    background: rgba(0, 0, 0, 0.65);
-    color: white;
-    position: absolute;
-}
-
-#game-header {
-    font-size: 3em;
-    font-weight: bold;
-    position: relative;
-    bottom: 0px;
-    width: 100%;
-    height: 100px;
-    text-align: center;
-    padding: 20px 0;
-    margin-bottom: 20px;
-}
-
-#game-video {
-    text-align: center;
-    top: 100px;
-    bottom: 200px;
-    position: absolute;
-    width: 100%;
-}
-
-#game-video video {
-
-    right: 0;
-    top: 0;
-    width: auto;
-    height: 100%;
-    z-index: -100;
-    background-size: cover;
-    overflow: hidden;
-}
-
-#game-start {
-    width: 100%;
-    position: absolute;
-    bottom: 0px;
-    height: 200px;
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-.game-start-descriptor {
-    margin: 20px auto;
-}
-
-.game-start-choice-large {
-    border: 1px solid white;
-    padding: 10px;
-    cursor: pointer;
-    margin: 20px auto;
-    width: 200px;
-    height: 50px;
-    line-height: 50px;
-    text-align: center;
-}
-
-.game-start-section {
-    display: block;
-    width: 50%;
-    height: 250px;
-    float: left;
-    overflow-y: auto;
-}
-
-div.game-start-greyed {
-    color: #777;
-    border: 1px solid #777;
-    cursor: default;
-}
-
-.game-start-interior {
-    margin: 10px;
-    padding: 10px;
-    width: auto;
-    border: 1px solid #777;
-}
-
-.game-start-choice-small {
-    border: 1px solid white;
-    display: block;
-    cursor: pointer;
-    margin: 20px;
-    padding: 20px;
-}
-
-#game-start-city-picker {
-    width: 200px;
-    text-align: center;
-    margin: 0 auto;
-}
-
-
 #options {
     position: absolute;
     padding: 12px;
@@ -794,24 +692,133 @@ div.game-start-greyed {
 #custom-lines:empty {
     display: none;
 }
-#startup-status { text-align: center; min-height: 1.4em; margin: 8px 0; }
 [aria-disabled="true"] { opacity: .55; cursor: not-allowed !important; }
-#metro-preset { margin: 8px 0; max-width: 100%; }
 
-/* The local startup screen no longer reserves space for a remote video. */
-#starter { height: auto; max-height: 94%; overflow: auto; box-sizing: border-box; padding: 20px; }
-#game-header { height: auto; padding: 10px 0; margin-bottom: 10px; }
-#game-start { position: relative; height: auto; white-space: normal; overflow: visible; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-#startup-status { grid-column: 1 / -1; }
-.game-start-section { width: auto; height: auto; float: none; overflow: visible; }
-.game-start-interior { margin: 0; box-sizing: border-box; height: 100%; }
-.game-start-choice-large { display: block; height: auto; width: 100%; box-sizing: border-box; line-height: normal; background: transparent; color: inherit; font: inherit; }
-.game-start-choice-small { margin: 10px; padding: 12px; }
-#game-start-city-picker { width: auto; }
+/* NYC Metro Train Builder welcome screen. The playing interface stays below
+   it and is activated only when a new or saved game starts. */
+#starter {
+    position: absolute;
+    inset: 0;
+    z-index: 9000;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    overflow: auto;
+    isolation: isolate;
+    background: #0b1726;
+    color: #f7f9fb;
+    font-family: 'Montserrat', Arial, sans-serif;
+}
+.starter-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(90deg, #0b1726 0%, #0b1726fa 24%, #0b1726eb 36%, #0b172680 53%, #0b17261a 72%, #0b172626 100%),
+        url('../assets/nyc-metro-cover.webp') right center / cover no-repeat;
+}
+.starter-content {
+    width: min(550px, 100%);
+    box-sizing: border-box;
+    margin: auto 0;
+    padding: 44px 0 40px;
+    margin-left: clamp(32px, 6.5vw, 112px);
+}
+.starter-mark { display: block; width: 62px; height: 62px; margin-bottom: 26px; }
+#game-header {
+    margin: 0;
+    font-size: clamp(42px, 5.05vw, 80px);
+    line-height: .99;
+    font-weight: 750;
+    letter-spacing: -0.06em;
+}
+#game-header span { display: block; }
+#game-header span + span { color: #ff9a65; }
+.starter-intro { margin: 20px 0 35px; max-width: 460px; color: #c7d3e1; font-size: 17px; line-height: 1.65; }
+#game-start {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 530px;
+}
+#game-start button, #game-start select { font: inherit; box-sizing: border-box; }
+#game-start button { cursor: pointer; }
+.game-start-choice-large {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: 16px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+}
+.starter-primary { color: #111d2a; background: #ff9a65; }
+.starter-primary:not(:disabled):hover { background: #ffb38d; }
+.starter-secondary { color: #f7f9fb; background: #162b3c; border-color: #617284; }
+.starter-secondary:not(:disabled):hover { background: #243d50; }
+#game-start-city-picker {
+    grid-column: 1 / -1;
+    margin-top: 12px;
+}
+#game-start-city-picker label { display: block; font-size: 13px; color: #c7d3e1; font-weight: 600; margin-bottom: 9px; }
+#metro-preset {
+    width: 100%;
+    color: #f7f9fb;
+    background: #142739;
+    color-scheme: dark;
+    border: 1px solid #536679;
+    padding: 13px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+#metro-preset:disabled { opacity: .55; }
+#game-start-load {
+    grid-column: 1 / -1;
+    width: fit-content;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    margin-top: 4px;
+    border: 0;
+    background: transparent;
+    color: #f7f9fb;
+    font-size: 14px;
+    font-weight: 600;
+}
+#game-start-load:not(:disabled):hover { color: #ff9a65; }
+#game-start button:focus-visible, #metro-preset:focus-visible, .starter-credit a:focus-visible { outline: 3px solid #ffca9e; outline-offset: 4px; }
+#startup-status { grid-column: 1 / -1; margin: 3px 0 0; color: #b4c2d0; font-size: 12px; line-height: 1.5; min-height: 18px; }
+.starter-credit { margin-top: 38px; color: #a8b8c8; font-size: 12px; }
+.starter-credit a { color: inherit; text-underline-offset: 3px; }
+.game-sidebar-brand { display: flex; align-items: center; gap: 8px; padding: 0 0 12px; font-size: 14px; font-weight: 700; }
+.game-sidebar-brand img { border-radius: 6px; flex: none; }
+@media (max-width: 1050px) {
+    .starter-content { width: min(500px, calc(100% - 64px)); margin-left: 32px; }
+    .starter-art { background-position: 58% center; }
+}
 @media (max-width: 700px) {
-    #starter { width: 90%; }
-    #game-start { grid-template-columns: 1fr; }
-    #game-header { font-size: 2em; }
+    .starter-art {
+        height: 310px;
+        background: linear-gradient(0deg, #0b1726 0%, #0b172680 31%, transparent 75%),
+            url('../assets/nyc-metro-cover.webp') 70% top / cover no-repeat;
+    }
+    .starter-content {
+        width: 100%;
+        max-width: 500px;
+        margin: 0 auto;
+        padding: 176px 24px 28px;
+    }
+    .starter-mark { width: 46px; height: 46px; margin-bottom: 15px; }
+    #game-header { font-size: clamp(42px, 10vw, 64px); }
+    .starter-intro { margin: 16px 0 25px; font-size: 15px; line-height: 1.5; }
+    #game-start { grid-template-columns: 1fr; gap: 10px; }
+    .game-start-choice-large { min-height: 50px; }
+    #game-start-city-picker { margin-top: 7px; }
+    .starter-credit { margin-top: 24px; }
 }
 
 /* Trip planner: a small independent map control; the existing build panel stays intact. */

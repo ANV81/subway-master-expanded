@@ -11,13 +11,20 @@ function set_startup_status(message) {
 }
 
 function set_game_controls_enabled(enabled) {
-    $('#game-start-scratch, [data-starter-file], #game-load')
+    $('#game-start-scratch, [data-starter-file], #game-start-load, #game-load')
         .attr('aria-disabled', String(!enabled));
-    $('#game-start-scratch, [data-starter-file], #metro-preset, #fileElem').prop('disabled', !enabled);
+    $('#game-start-scratch, [data-starter-file], #game-start-load, #metro-preset, #fileElem').prop('disabled', !enabled);
     $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
     if (!enabled && trip_trace_is_open()) trip_trace_close();
     if (!enabled && track_alignment_is_open()) close_track_alignment_panel();
     if (!enabled && loop_is_open()) loop_close();
+}
+
+function enter_game() {
+    N_game_started = true;
+    $("#starter").hide();
+    $('#map, #options').removeAttr('inert');
+    $("#trip-trace-toggle").prop("disabled", false);
 }
 
 function can_start_game() {
@@ -334,7 +341,7 @@ $(function() {
         //generateGameJSON();
         save_game_json();
     });
-    $('#game-load').click(function(e) {
+    $('#game-load, #game-start-load').click(function(e) {
         if (can_start_game()) document.getElementById("fileElem").click();
         e.preventDefault(); // prevent navigation to "#"
     });
@@ -435,9 +442,7 @@ $(function() {
     // Starter screen: local data must be ready before players can edit or load.
     $("#game-start-scratch").click(function() {
         if (!can_start_game()) return;
-        N_game_started = true;
-        $("#trip-trace-toggle").prop("disabled", false);
-        $("#starter").hide();
+        enter_game();
     });
 
     // Bundled starting maps supply their JSON path with data-starter-file.
@@ -450,8 +455,6 @@ $(function() {
         if (!can_start_game() || !this.value) return;
         var coords = this.value.split(',').map(Number);
         map.setView(coords, 13);
-        N_game_started = true;
-        $("#trip-trace-toggle").prop("disabled", false);
-        $("#starter").hide();
+        enter_game();
     });
 });

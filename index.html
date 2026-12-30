@@ -297,6 +297,15 @@
             </section>
             <div id="track-alignment-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="track-alignment-panel">Follow Existing Tracks</div>
             <div id="track-alignment-panel" style="display:none">
+                <details id="alignment-maintenance">
+                    <summary id="alignment-maintenance-heading">Alignment maintenance (0 warnings)</summary>
+                    <div id="alignment-maintenance-list"></div>
+                    <div class="alignment-actions">
+                        <button type="button" id="alignment-remove-stale" disabled>Remove all stale</button>
+                        <button type="button" id="alignment-cancel-stale" style="display:none">Cancel</button>
+                    </div>
+                    <div id="alignment-maintenance-message" role="status" aria-live="polite"></div>
+                </details>
                 <div class="alignment-row"><label for="alignment-line">Edit service</label><select id="alignment-line"></select></div>
                 <small id="alignment-target-help" style="display:none">From and To identify the section of your service to replace. Choose its existing stops or pass-through anchors.</small>
                 <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>

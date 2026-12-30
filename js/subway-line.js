@@ -20,6 +20,7 @@ class Line {
         this.control_points = [];
 
         this.id = line_id_generator.generate();
+        this.slot_revision = 0; // Runtime only; never stored in saved games.
     }
 
     to_json() {

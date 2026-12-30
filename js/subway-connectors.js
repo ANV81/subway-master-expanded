@@ -288,6 +288,7 @@ function make_connector(parent, suffix) {
     slot = new Line(name, parent.html, parent.css, parent.color_bg, parent.color_text, get_route_category(parent));
     N_lines.push(slot);
   }
+  slot.slot_revision++;
   slot.name = name;
   slot.html = parent.html;
   slot.css = parent.css;
@@ -355,7 +356,10 @@ function build_connector_panel() {
     if (e.type === 'keydown' && e.key === 'Escape') { close_connector_panel(); }
   });
   panel.on('click', function (e) { e.stopPropagation(); });
-  $('#connector-parent').on('change', update_connector_preview);
+  $('#connector-parent').on('change', function () {
+    connector_parent_target = capture_route_target(find_line_by_id(this.value));
+    update_connector_preview();
+  });
   $('#connector-suffix').on('input', update_connector_preview);
   $('#connector-create').on('click', submit_connector_panel);
 }
@@ -383,6 +387,8 @@ function update_connector_preview() {
   set_connector_message('');
 }
 
+var connector_parent_target = null;
+
 function open_connector_panel() {
     loop_close();
   close_track_alignment_panel();
@@ -390,13 +396,20 @@ function open_connector_panel() {
   close_edit_line_panel();
   close_delete_line_panel();
   fill_connector_parent_list();
+  connector_parent_target = capture_route_target(find_line_by_id($('#connector-parent').val()));
   $('#connector-suffix').val('');
   update_connector_preview();
   $('#connector-panel').show();
   $('#connector-suffix').focus();
 }
 
-function close_connector_panel() { $('#connector-panel').hide(); }
+function close_connector_panel() {
+  connector_parent_target = null;
+  $('#connector-parent').empty();
+  $('#connector-suffix').val('');
+  $('#connector-preview,#connector-message').empty();
+  $('#connector-panel').hide();
+}
 
 function toggle_connector_panel() {
   if ($('#connector-panel').is(':visible')) close_connector_panel();
@@ -404,7 +417,12 @@ function toggle_connector_panel() {
 }
 
 function submit_connector_panel() {
+  if ($('#connector-panel').css('display') === 'none') return;
   var parent = find_line_by_id($('#connector-parent').val());
+  if (!route_target_matches(connector_parent_target, parent)) {
+    set_connector_message('The selected line changed. Reopen Add Connector and choose a line.', false);
+    return;
+  }
   var suffix = $('#connector-suffix').val();
   var err = make_connector(parent, suffix);
   if (err) { set_connector_message(err, false); return; }
@@ -415,6 +433,7 @@ function submit_connector_panel() {
 }
 
 var delete_line_pending_id = null;
+var delete_line_pending_target = null;
 
 function line_kind(line) {
   if (!line || line.name == 'N/A' || !is_custom_route_slot(line.id)) return 'builtin';
@@ -512,6 +531,7 @@ function remove_line_button(line, kind) {
 }
 
 function reset_line_slot(line) {
+  line.slot_revision++;
   invalidate_track_alignment_reference(line);
   line.track_alignments = [];
   line.alignment_infill = [];
@@ -632,6 +652,7 @@ function set_delete_line_message(text, ok) {
 
 function reset_delete_confirm() {
   delete_line_pending_id = null;
+  delete_line_pending_target = null;
   $('#delete-line-go').text('Delete');
   $('#delete-line-cancel').hide();
 }
@@ -669,6 +690,7 @@ function open_delete_line_panel() {
 
 function close_delete_line_panel() {
   reset_delete_confirm();
+  $('#delete-line-select,#delete-line-preview,#delete-line-message').empty();
   $('#delete-line-panel').hide();
 }
 
@@ -678,6 +700,7 @@ function toggle_delete_line_panel() {
 }
 
 function submit_delete_line_panel() {
+  if ($('#delete-line-panel').css('display') === 'none') return;
   var line = find_line_by_id($('#delete-line-select').val());
   if (!line) { set_delete_line_message('Pick a custom line or connector.', false); return; }
   if (!is_user_added_line(line)) {
@@ -685,8 +708,9 @@ function submit_delete_line_panel() {
     set_delete_line_message('Only custom lines and connectors can be deleted.', false);
     return;
   }
-  if (delete_line_pending_id !== line.id) {
+  if (delete_line_pending_id !== line.id || !route_target_matches(delete_line_pending_target, line)) {
     delete_line_pending_id = line.id;
+    delete_line_pending_target = capture_route_target(line);
     $('#delete-line-go').text('Confirm');
     $('#delete-line-cancel').show();
     set_delete_line_message('Are you sure? This cannot be undone, so save first if unsure. Click Confirm to delete ' + line.name + '.', false);

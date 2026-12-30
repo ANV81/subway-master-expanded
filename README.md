@@ -166,8 +166,15 @@ To remove a walking transfer, click either of its connected stations. Select
 **Remove Transfer** alongside the existing station buttons to reveal its
 connected destinations, then choose the appropriate **Remove** button. This removes only that connection in both directions;
 other transfers, stations and train services stay intact. The map and trip
-routing update immediately. The **Transfer** button still creates new links
-as before. Save the game to retain the updated network.
+routing update immediately. To create a walking link, click **Transfer** at
+the origin station, then select its destination on the map. A persistent map
+prompt names the origin while waiting for the destination. Click **Cancel
+Transfer** or press Escape to cancel at any time; closing the station popup
+does not cancel selection. Empty-map clicks do not build stations while
+choosing a transfer destination. Save the game to retain the updated network.
+
+Save files should come from trusted sources. Invalid station coordinates or
+unsafe route bullet markup/classes are rejected before replacing the active map.
 
 ## Trace a trip
 After opening a map or building a connected network, select **Trace trip** at

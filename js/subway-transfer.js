@@ -80,3 +80,39 @@ function remove_transfer(origin, end) {
 var N_transfer_state = 0;
 var N_transfer_origin = -1;
 var N_transfer_end = -1;
+
+function cancel_pending_transfer() {
+    N_transfer_state = 0;
+    N_transfer_origin = -1;
+    N_transfer_end = -1;
+    $('#transfer-selection').prop('hidden', true);
+    $('#transfer-selection-message').text('');
+}
+
+function begin_pending_transfer(id) {
+    var origin = N_stations[id];
+    if (!origin || !origin.active) return;
+    N_transfer_origin = id;
+    N_transfer_end = -1;
+    N_transfer_state = 1;
+    $('#transfer-selection-message').text('Transfer from ' + origin.name + '. Select another station.');
+    $('#transfer-selection').prop('hidden', false);
+}
+
+function initialize_transfer_selection() {
+    var control = document.getElementById('transfer-selection');
+    if (!control) return;
+    L.DomEvent.disableClickPropagation(control);
+    L.DomEvent.disableScrollPropagation(control);
+    $('#cancel-transfer').on('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel_pending_transfer();
+    });
+    $(document).on('keydown', function(e) {
+        if (e.key === 'Escape' && N_transfer_state === 1) {
+            e.preventDefault();
+            cancel_pending_transfer();
+        }
+    });
+}

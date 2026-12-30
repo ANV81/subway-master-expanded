@@ -40,6 +40,14 @@ function handle_server_file(file) {
     });
 }
 
+function valid_saved_bullet(l) {
+    if (typeof l.html !== 'string' || l.html.includes('<') || typeof l.css !== 'string') return false;
+    var allowed = /^(?:subway-line(?:-long|-diamond)?|subway-(?:blue|green|orange|red|light-yellow|yellow|gray|brown|purple|turquoise|light-green|silver|black|maroon))$/;
+    var classes = l.css.trim().split(/\s+/);
+    return classes.every(function (name) { return allowed.test(name); }) &&
+        classes.some(function (name) { return name === 'subway-line' || name === 'subway-line-long'; });
+}
+
 // Check IDs and data shape before changing the active map. Line membership is
 // rebuilt from line station lists to support older saves with stale memberships.
 function validate_save_shape(data) {
@@ -47,14 +55,15 @@ function validate_save_shape(data) {
         throw new Error("Expected lines, stations and transfers arrays.");
     }
     data.stations.forEach(function (s, id) {
-        if (!s || s.id !== id || !Number.isFinite(s.lat) || !Number.isFinite(s.lng) ||
+        if (!s || s.id !== id || !valid_alignment_coordinate(s) ||
             typeof s.name !== 'string' || typeof s.info !== 'string' || typeof s.active !== 'boolean') {
             throw new Error("Invalid station " + id);
         }
     });
     data.lines.forEach(function (l, id) {
-        if (!l || l.id !== id || typeof l.name !== 'string' || typeof l.html !== 'string' ||
-            typeof l.css !== 'string' || !is_css_color(l.color_bg) || !is_css_color(l.color_text) ||
+        if (!l || l.id !== id || typeof l.name !== 'string' || !valid_saved_bullet(l) ||
+            typeof l.color_bg !== 'string' || typeof l.color_text !== 'string' ||
+            !is_css_color(l.color_bg) || !is_css_color(l.color_text) ||
             !Array.isArray(l.stations) || !l.stations.every(function (sid) { return Number.isInteger(sid) && data.stations[sid]; }) ||
             (l.loop_path !== undefined && (!loop_valid_shape(l.loop_path,data.stations) || loop_validate(l,l.loop_path,data.stations))) ||
             (l.alignment_infill !== undefined && (!Array.isArray(l.alignment_infill) ||

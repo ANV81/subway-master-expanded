@@ -89,6 +89,7 @@ function redraw_all_lines() {
     N_lines.forEach(function (line) { line.generate_control_points(); });
     N_lines.forEach(function (line) { line.draw(); });
     station_layer.bringToFront();
+    loop_note_network_change();
 }
 
 // Station edits can affect a shared stretch anywhere along a route. Rebuild
@@ -123,6 +124,7 @@ function redraw_affected_lines(edited_ids) {
         }
     });
     station_layer.bringToFront();
+    loop_note_network_change();
 }
 
 function average_control_points(cpta) {

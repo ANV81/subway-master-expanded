@@ -28,14 +28,14 @@ function create_station_marker(id, latlng_orig) {
 
         if (N_transfer_state == 1) {
 
-            N_transfer_end = id;
-            N_transfer_state = 0;
+            var origin = N_transfer_origin, end = id;
+            cancel_pending_transfer();
 
-            var different_stations = N_transfer_origin != N_transfer_end;
-            var stations_exist = (N_stations[N_transfer_origin] && N_stations[N_transfer_origin].active && N_stations[N_transfer_end] && N_stations[N_transfer_end].active);
+            var different_stations = origin !== end;
+            var stations_exist = (N_stations[origin] && N_stations[origin].active && N_stations[end] && N_stations[end].active);
             if (!stations_exist) return;
-            var origin_latlng = N_stations[N_transfer_origin].marker.getLatLng();
-            var end_latlng = N_stations[N_transfer_end].marker.getLatLng();
+            var origin_latlng = N_stations[origin].marker.getLatLng();
+            var end_latlng = N_stations[end].marker.getLatLng();
             var point1 = {
             "type": "Feature",
                 "properties": {},
@@ -57,11 +57,11 @@ function create_station_marker(id, latlng_orig) {
                 "features": [point1, point2]
             };
             var distance = turf.distance(point1, point2, "miles");
-            if (different_stations && stations_exist && distance < 0.5 && !transfer_exists(N_transfer_origin, N_transfer_end)) {
-                var transfer = new Transfer(N_transfer_origin, N_transfer_end);
+            if (different_stations && stations_exist && distance < 0.5 && !transfer_exists(origin, end)) {
+                var transfer = new Transfer(origin, end);
                 transfer.draw();
                 N_transfers.push(transfer);
-                refresh_transfer_popups([N_transfer_origin, N_transfer_end]);
+                refresh_transfer_popups([origin, end]);
             }
             generate_route_diagram(N_active_line);
 
@@ -84,7 +84,7 @@ function create_station_marker(id, latlng_orig) {
 function handle_map_click(e) {
     if (!can_start_game() || !N_game_started || trip_trace_is_open()) return;
     if (loop_map_click(e) || track_alignment_map_click(e)) return;
-    if (Date.now() < map_build_block_until) return;
+    if (N_transfer_state === 1 || Date.now() < map_build_block_until) return;
 
     var latlng = e.latlng;
 
@@ -157,12 +157,7 @@ function build_to_station_event(e) {
 function transfer_station_event(e) {
 
     var station_id = Number($(this).attr('id').replace('transfer-', ''));
-    var station = N_stations[station_id];
-
-    if (N_transfer_state == 0) {
-        N_transfer_origin = station_id;
-        N_transfer_state = 1;
-    }
+    if (N_transfer_state === 0) begin_pending_transfer(station_id);
 
 }
 
@@ -186,9 +181,7 @@ function remove_transfer_station_event(e) {
     if (!remove_transfer(origin, end)) return;
     // Cancel any pending add-transfer selection so the next station click
     // does not inadvertently create a new transfer.
-    N_transfer_state = 0;
-    N_transfer_origin = -1;
-    N_transfer_end = -1;
+    cancel_pending_transfer();
     refresh_transfer_popups([origin, end]);
     generate_route_diagram(N_active_line);
 }

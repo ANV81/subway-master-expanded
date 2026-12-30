@@ -2821,6 +2821,8 @@ function assertNoInactiveLinks(run) {
 
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);
+    require('./test-stability')(run, snapshot, load);
+    assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');
     console.log('All startup, scoring, save/load, trip trace, station/transfer, custom line and connector regression tests passed.');
   } finally {

@@ -1,6 +1,6 @@
 // Ordered service itineraries. Passenger stops stay unique in line.stations;
 // a service may traverse a physical point/edge any number of times.
-var loop_editor = {open: false, points: [], terminals: [], shared_repairs: [], selected: -1, preview: null};
+var loop_editor = {open: false, points: [], terminals: [], shared_repairs: [], selected: -1, preview: null, target: null, base: null, stale: false};
 var LOOP_DIRECTIONS = ['both', 'forward', 'reverse'];
 
 function loop_point_key(point) {
@@ -205,13 +205,32 @@ function loop_wye_limit_outer_handle(id,neighbor,handle) {
     return [p.lat+y*limit/length,p.lng+x*limit/length];
 }
 
+// Reapplying a path or changing direction/terminals must not forget which
+// stops were once pass-through points. A detour remains automatic only while
+// its local visits are unchanged; an explicitly rerouted visit is authored.
+function loop_preserve_service_edits(line, value) {
+    if (!line.loop_path || !line.loop_path.service_edits || value.service_edits !== undefined) return value;
+    function visit_context(points, id) {
+        return points.flatMap(function(p,i) {
+            return p===id ? [[i?loop_point_key(points[i-1]):null,
+                i+1<points.length?loop_point_key(points[i+1]):null]] : [];
+        });
+    }
+    var saved = line.loop_path.service_edits.filter(function(edit) {
+        return line.has_station(edit.station) && value.points.includes(edit.station) &&
+            (edit.kind==='pass_through' || JSON.stringify(visit_context(line.loop_path.points,edit.station))===
+                JSON.stringify(visit_context(value.points,edit.station)));
+    });
+    return saved.length?Object.assign({},value,{service_edits:loop_copy(saved)}):value;
+}
+
 function set_loop_path(line, value, shared_repairs) {
     var error = !line || line.name === 'N/A' ? 'Choose a service.' : loop_validate(line,value,N_stations);
     if (error) return error;
     // A shared-detour repair is explicitly queued in the editor. Reconnect
     // only the matching visits of other paths that can keep every stop.
     var updates=loop_shared_repair_updates(line,value.points,shared_repairs||[]);
-    line.loop_path = loop_copy(value);
+    line.loop_path = loop_copy(loop_preserve_service_edits(line,value));
     updates.forEach(function(update){update.line.loop_path.points=update.points;});
     redraw_all_lines();
     regenerate_popups();
@@ -544,6 +563,25 @@ function loop_selected_line() {
     var val=$('#loop-line').val(); return val===null||val===''?null:N_lines[Number(val)];
 }
 function loop_status(message) {$('#loop-status').text(message);}
+
+function loop_draft_base(line) {
+    return line ? JSON.stringify([line.stations,line.loop_path||loop_reference_draw_map(line)]) : null;
+}
+
+// Preserve the draft, but require an explicit reload if the underlying
+// service changed. A redraw unrelated to this draft does not invalidate it.
+function loop_note_network_change() {
+    if (!loop_editor.open || !loop_editor.target) return;
+    var line=loop_selected_line();
+    if (!route_target_matches(loop_editor.target,line) ||
+        loop_editor.base!==loop_draft_base(line) ||
+        loop_editor.points.some(function(p){return Number.isInteger(p)&&(!N_stations[p]||!N_stations[p].active);})) {
+        loop_editor.stale=true;
+        $('#loop-apply,#loop-clear').prop('disabled',true);
+        loop_clear_preview();
+        loop_status('The network changed while this draft was open. Use Discard draft to reload the current path.');
+    }
+}
 function loop_point_label(point,line) {
     if (Number.isInteger(point)) return N_stations[point].name + (line.has_station(point)?'':' (pass-through)');
     return 'Track point ' + Number(point.lat.toFixed(5)) + ', ' + Number(point.lng.toFixed(5));
@@ -553,7 +591,7 @@ function loop_clear_preview() {
 }
 function loop_preview() {
     loop_clear_preview();
-    if (!loop_editor.open) return;
+    if (!loop_editor.open || loop_editor.stale) return;
     var line=loop_selected_line(), points=loop_editor.points;
     if (!line || !points.length) return;
     var group=L.layerGroup().addTo(map);
@@ -588,7 +626,11 @@ function loop_refresh() {
     $('#loop-close-circle').prop('disabled',points.length<2);
     $('#loop-clear').prop('disabled',!line.loop_path);
     var valid=!loop_validate(line,{points:points,direction:$('#loop-direction').val(),terminals:loop_editor.terminals},N_stations);
-    $('#loop-apply').prop('disabled',!valid);
+    $('#loop-apply').prop('disabled',!valid || loop_editor.stale);
+    if(loop_editor.stale) {
+        $('#loop-clear').prop('disabled',true);
+        loop_status('The network changed while this draft was open. Use Discard draft to reload the current path.');
+    }
     $('#loop-trim-empty').prop('disabled',!valid || loop_trim_empty_excursions(points,new Set(line.stations)).length===points.length);
     $('#loop-reconnect-shared').prop('disabled',!valid || !loop_selected_detour(line,points,loop_editor.selected));
     $('#loop-count').text(points.length+' travel points · '+line.stations.length+' unique stops');
@@ -596,6 +638,9 @@ function loop_refresh() {
 }
 function loop_load_draft() {
     var line=loop_selected_line();
+    loop_editor.target=capture_route_target(line);
+    loop_editor.base=loop_draft_base(line);
+    loop_editor.stale=false;
     loop_editor.points=line?(line.loop_path?loop_copy(line.loop_path.points):loop_reference_draw_map(line).map(loop_point_from_id)):[];
     loop_editor.selected=loop_editor.points.length-1;
     loop_editor.terminals=line&&line.loop_path?loop_copy(line.loop_path.terminals||[]):[];
@@ -609,7 +654,7 @@ function loop_open() {
     if (!can_start_game()||!N_game_started) return;
     trip_trace_close();close_track_alignment_panel();close_express_panel();close_edit_line_panel();close_connector_panel();close_delete_line_panel();
     $('#custom-line-options').hide();N_custom_line_shown=false;
-    N_transfer_state=0;N_transfer_origin=N_transfer_end=-1;map.closePopup();
+    cancel_pending_transfer();map.closePopup();
     map_build_block_until=0;
     loop_editor.open=true;
     $('#loop-panel').show();$('#loop-btn').attr('aria-expanded','true');
@@ -624,7 +669,7 @@ function loop_open() {
     if(!loop_selected_line())loop_status('Build at least two stations on a line or connector first.');
 }
 function loop_close() {
-    loop_clear_preview();loop_editor.open=false;loop_editor.points=[];loop_editor.terminals=[];loop_editor.shared_repairs=[];loop_editor.selected=-1;
+    loop_clear_preview();loop_editor.open=false;loop_editor.target=null;loop_editor.base=null;loop_editor.stale=false;loop_editor.points=[];loop_editor.terminals=[];loop_editor.shared_repairs=[];loop_editor.selected=-1;
     $('#loop-panel').hide();$('#loop-btn').attr('aria-expanded','false');
 }
 function loop_insert_points(points) {
@@ -758,8 +803,10 @@ $(function(){
         loop_status('Junction inserted. Reuse this point to join or close a loop, or move it on the map.');
     });
     $('#loop-reload').on('click',loop_load_draft);
-    $('#loop-clear').on('click',function(){clear_loop_path(loop_selected_line());loop_load_draft();loop_status('Automatic route restored.');});
+    $('#loop-clear').on('click',function(){loop_note_network_change();if(loop_editor.stale)return;clear_loop_path(loop_selected_line());loop_load_draft();loop_status('Automatic route restored.');});
     $('#loop-apply').on('click',function(){
+        loop_note_network_change();
+        if(loop_editor.stale)return;
         var line=loop_selected_line(), value={direction:$('#loop-direction').val(),points:loop_editor.points};
         if(loop_editor.terminals.length)value.terminals=loop_editor.terminals;
         var count=loop_shared_repair_updates(line,value.points,loop_editor.shared_repairs).length;

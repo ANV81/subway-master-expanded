@@ -796,3 +796,20 @@ markers and assert that preview overlays are not registered as interactive
 targets. They test reference-first selection, incompatible references,
 cancellation, off-service junctions, repeated picks under a preview, continued
 editing, all four alignment modes, editor isolation, and save/reload.
+
+
+### Individual walking-transfer removal
+
+The classic station sign and route bullets are unchanged. A Remove Transfer
+button appears alongside the existing station controls only if the station has
+walking transfers. It toggles a collapsed list of explicit destinations, with
+served route names and a separate Remove button for each link. Closing the popup
+or removing a link collapses the list. The control identifies
+the link by both numeric station IDs, not by display name. Removing it clears
+the Leaflet layer and the bidirectional graph edge, refreshes both endpoint
+popups and the active route diagram, and cancels any pending add-transfer
+selection. Station and service membership, demand data and other transfer
+links remain unchanged. Existing save serialization persists only the
+remaining transfers. Adding links, renaming endpoints and deleting stations
+refresh the affected popup entries without introducing a separate transfer
+data store.

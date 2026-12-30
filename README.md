@@ -157,6 +157,15 @@ is $0.00. Total weekday ridership and system rating continue to cover all
 transit categories. Changing a custom route's category updates the fare
 immediately. This is a game balancing model, not a real-world fare forecast.
 
+## Manage station transfers
+
+To remove a walking transfer, click either of its connected stations. Select
+**Remove Transfer** alongside the existing station buttons to reveal its
+connected destinations, then choose the appropriate **Remove** button. This removes only that connection in both directions;
+other transfers, stations and train services stay intact. The map and trip
+routing update immediately. The **Transfer** button still creates new links
+as before. Save the game to retain the updated network.
+
 ## Trace a trip
 After opening a map or building a connected network, select **Trace trip** at
 the upper left of the map. Choose an origin and destination from the station

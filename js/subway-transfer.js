@@ -35,13 +35,46 @@ class Transfer {
     
 // A walking transfer is bidirectional. Treat the same endpoint pair as
 // one link, regardless of selection order or legacy string IDs.
+function transfer_matches(transfer, origin, end) {
+    return (Number(transfer.origin) === Number(origin) && Number(transfer.end) === Number(end)) ||
+        (Number(transfer.origin) === Number(end) && Number(transfer.end) === Number(origin));
+}
+
 function transfer_exists(origin, end) {
-    origin = Number(origin);
-    end = Number(end);
     return N_transfers.some(function (transfer) {
-        return (Number(transfer.origin) === origin && Number(transfer.end) === end) ||
-            (Number(transfer.origin) === end && Number(transfer.end) === origin);
+        return transfer_matches(transfer, origin, end);
     });
+}
+
+// Use the stored transfer links as the single source of truth.
+function transfer_station_ids(station_id) {
+    station_id = Number(station_id);
+    var ids = [];
+    N_transfers.forEach(function (transfer) {
+        var origin = Number(transfer.origin), end = Number(transfer.end);
+        var other = origin === station_id ? end : (end === station_id ? origin : -1);
+        if (other !== station_id && N_stations[other] && N_stations[other].active &&
+            ids.indexOf(other) === -1) ids.push(other);
+    });
+    return ids;
+}
+
+function refresh_transfer_popups(station_ids) {
+    station_ids.forEach(function (id) {
+        if (N_stations[id] && N_stations[id].active) N_stations[id].generate_popup();
+    });
+}
+
+// Remove just one bidirectional walking link. Neither endpoint nor any
+// service membership is changed; the walking edge is not saved again.
+function remove_transfer(origin, end) {
+    var index = N_transfers.findIndex(function (transfer) {
+        return transfer_matches(transfer, origin, end);
+    });
+    if (index === -1) return false;
+    N_transfers[index].undraw();
+    N_transfers.splice(index, 1);
+    return true;
 }
 
 var N_transfer_state = 0;

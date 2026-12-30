@@ -57,6 +57,7 @@ function create_station_marker(id, latlng_orig) {
                 var transfer = new Transfer(N_transfer_origin, N_transfer_end);
                 transfer.draw();
                 N_transfers.push(transfer);
+                refresh_transfer_popups([N_transfer_origin, N_transfer_end]);
             }
             generate_route_diagram(N_active_line);
 
@@ -66,6 +67,12 @@ function create_station_marker(id, latlng_orig) {
         setTimeout(function() {
             map.on('click', handle_map_click);
         }, 1000);
+    });
+
+    station.on('popupclose', function() {
+        var closed_station = N_stations[id];
+        if (closed_station && closed_station.active && closed_station.marker === station &&
+            closed_station.transfer_menu_open) closed_station.generate_popup();
     });
 
     if (!HEADLESS_MODE) {
@@ -149,7 +156,7 @@ function build_to_station_event(e) {
 
 function transfer_station_event(e) {
 
-    var station_id = $(this).attr('id').replace('transfer-', '');
+    var station_id = Number($(this).attr('id').replace('transfer-', ''));
     var station = N_stations[station_id];
 
     if (N_transfer_state == 0) {
@@ -157,6 +164,33 @@ function transfer_station_event(e) {
         N_transfer_state = 1;
     }
 
+}
+
+function toggle_transfer_removal_event(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var station_id = Number($(this).attr('data-station'));
+    var station = N_stations[station_id];
+    if (!station || !station.active || !transfer_station_ids(station_id).length) return;
+    station.generate_popup(!station.transfer_menu_open);
+    // Leaflet rebuilds the popup content. Restore focus to the new control.
+    var button = document.getElementById('remove-transfer-'+station_id);
+    if (button) button.focus();
+}
+
+function remove_transfer_station_event(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var origin = Number($(this).attr('data-origin'));
+    var end = Number($(this).attr('data-end'));
+    if (!remove_transfer(origin, end)) return;
+    // Cancel any pending add-transfer selection so the next station click
+    // does not inadvertently create a new transfer.
+    N_transfer_state = 0;
+    N_transfer_origin = -1;
+    N_transfer_end = -1;
+    refresh_transfer_popups([origin, end]);
+    generate_route_diagram(N_active_line);
 }
 
 function line_select_click_handler(td) {

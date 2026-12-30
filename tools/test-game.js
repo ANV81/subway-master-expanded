@@ -718,6 +718,60 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run).transfers,[{s:0,e:1}]);
     assert.equal(run('trip_trace_graph().get(0).filter(e=>!e.line&&e.to===1).length'),1);
 
+    // Remove one of multiple walking links from its opposite endpoint.
+    // Use the real popup and delegated click handler, not station deletion.
+    run(`var qaC=new Station(40.752,-73.99,'QA <C> & Park','Manhattan<br />Test');
+      N_stations.push(qaC); N_active_line.insert_station(qaC.id);
+      redraw_all_lines(); regenerate_popups();`);
+    addQAConnection(0,2);
+    assert.equal(run("$('<div>').html(N_stations[0].marker.getPopup().getContent()).find('.station-transfer-remove').length"),2);
+    assert.equal(run("$('<div>').html(N_stations[0].marker.getPopup().getContent()).find('.station-transfer-destination').last().text().includes('QA <C> & Park')"),true);
+    assert.equal(run("$('<div>').html(N_stations[0].marker.getPopup().getContent()).find('.station-transfer-destination c').length"),0);
+    const beforeRemove = snapshot(run);
+    run(`var removedTransferTrack=N_transfers[0].track, retainedTransferTrack=N_transfers[1].track;
+      N_stations[1].marker.openPopup();
+      N_transfer_state=1; N_transfer_origin=1;`);
+    assert.equal(run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').attr('aria-expanded')"),'false');
+    assert.equal(run("$('.leaflet-popup .station-transfer-list').prop('hidden')"),true);
+    const signBefore=run("$('.leaflet-popup .station-name')[0].outerHTML+$('.leaflet-popup .subway-lines')[0].outerHTML");
+    run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').trigger('click')");
+    assert.equal(run("$('.leaflet-popup .station-transfer-list').prop('hidden')"),false);
+    assert.equal(run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').attr('aria-expanded')"),'true');
+    assert.equal(run("$('.leaflet-popup .station-name')[0].outerHTML+$('.leaflet-popup .subway-lines')[0].outerHTML"),signBefore);
+    run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').trigger('click')");
+    assert.equal(run("$('.leaflet-popup .station-transfer-list').prop('hidden')"),true);
+    run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').trigger('click')");
+    run('N_stations[1].marker.closePopup(); N_stations[1].marker.openPopup()');
+    assert.equal(run("$('.leaflet-popup .station-transfer-list').prop('hidden')"),true);
+    run("$('.leaflet-popup .station-transfer-toggle[data-station=1]').trigger('click')");
+    assert.equal(run("$('.leaflet-popup .station-transfer-remove[data-origin=1][data-end=0]').length"),1);
+    run("$('.leaflet-popup .station-transfer-remove[data-origin=1][data-end=0]').trigger('click')");
+    assert.equal(run('N_transfer_state'),0);
+    assert.equal(run('N_transfer_origin'),-1);
+    assert.equal(run('curve_layer.hasLayer(removedTransferTrack)'),false);
+    assert.equal(run('curve_layer.hasLayer(retainedTransferTrack)'),true);
+    assert.equal(run('transfer_exists(0,1)'),false);
+    assert.equal(run('transfer_exists(2,0)'),true);
+    assert.equal(run('(trip_trace_graph().get(0)||[]).filter(e=>!e.line&&e.to===1).length'),0);
+    assert.equal(run('(trip_trace_graph().get(1)||[]).filter(e=>!e.line&&e.to===0).length'),0);
+    assert.equal(run('trip_trace_graph().get(0).filter(e=>!e.line&&e.to===2).length'),1);
+    assert.equal(run("$('<div>').html(N_stations[0].marker.getPopup().getContent()).find('.station-transfer-remove').length"),1);
+    assert.equal(run("$('<div>').html(N_stations[1].marker.getPopup().getContent()).find('.station-transfer-list,.station-transfer-toggle').length"),0);
+    assert.equal(run('remove_transfer(0,1)'),false,'A stale removal must not affect other links');
+    const afterRemove = snapshot(run);
+    assert.deepEqual(afterRemove.stations,beforeRemove.stations);
+    assert.deepEqual(afterRemove.lines,beforeRemove.lines);
+    assert.deepEqual(afterRemove.transfers,[{s:0,e:2}]);
+    load(run,afterRemove);
+    assert.deepEqual(snapshot(run).transfers,[{s:0,e:2}]);
+    assert.equal(run("$('<div>').html(N_stations[2].marker.getPopup().getContent()).find('.station-transfer-remove').length"),1);
+    addQAConnection(1,0);
+    assert.equal(run('transfer_exists(0,1)'),true,'A removed link can be recreated');
+    run('N_stations[2].del()');
+    assert.equal(run('transfer_exists(0,2)'),false);
+    assert.equal(run("$('<div>').html(N_stations[0].marker.getPopup().getContent()).find('.station-transfer-remove').length"),1);
+
+
     // OMNY fare: count only subway/rapid transit memberships. Keep the
     // current all-route definition of a platform and estimate each shared
     // station's subway ridership in proportion to its serving route entries.

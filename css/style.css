@@ -105,6 +105,59 @@ textarea.station-name-edit {
     text-align: center;
 }
 
+.station-transfer-toggle {
+    float: right;
+    text-align: center;
+    border: 0;
+    color: white;
+    font: inherit;
+}
+
+.station-transfer-toggle[aria-expanded="true"] {
+    background-color: #555;
+}
+
+.station-transfer-toggle:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+}
+
+.station-transfer-list {
+    border-top: 1px solid #555;
+    margin-top: 6px;
+    padding-top: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+}
+
+.station-transfer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+}
+
+.station-transfer-destination {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.station-transfer-services {
+    color: #ccc;
+    font-size: 0.85em;
+}
+
+.station-transfer-remove {
+    flex-shrink: 0;
+    border: 1px solid #777;
+    color: white;
+    font: inherit;
+}
+
+.station-transfer-remove:hover, .station-transfer-remove:focus-visible {
+    background-color: #8b3030;
+}
+
 .subway-lines {
     overflow: visible;
 }

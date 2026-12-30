@@ -39,7 +39,8 @@ async function makeGame(fail = false) {
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.equal(run('startup_ready'), false);
   assert.equal(run("$('#game-start-load').prop('disabled')"),true);
-  run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
+  assert.equal(run("$('#game-start-2027-regional').prop('disabled')"),true);
+  run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click'); $('#game-start-2027-regional').trigger('click'); $('#metro-preset').val('40.7357,-74.1724').trigger('change'); handle_server_file('game-starters/not-ready.json'); handle_files([{}])");
   assert.equal(run('N_game_started'), false, 'Starter must not begin before data resolves');
   assert.equal(run('game_loading'), false);
   release();
@@ -104,10 +105,13 @@ function assertNoInactiveLinks(run) {
     assert.equal(data.stations.filter(s=>s.active).length,463);
     assert.equal(data.lines.filter(l=>l.stations.length>0).length,30);
     assert.equal(data.transfers.length,14);
-    assert.equal(run("$('#game-start-2027').text()"),'2027 Map');
-    assert.equal(run("$('[data-starter-file]').length"),1);
+    assert.equal(run("$('#game-start-2027').text()"),'2027 NYC Subway Map');
+    assert.equal(run("$('[data-starter-file]').length"),2);
     assert.equal(run("$('#game-start-2027').attr('data-starter-file')"),'game-starters/game-start-2027.json');
     assert.equal(run("$('#game-start-2027').prop('disabled')"),false);
+    assert.equal(run("$('#game-start-2027-regional').text()"),'2027 NYC Regional Map');
+    assert.equal(run("$('#game-start-2027-regional').attr('data-starter-file')"),'game-starters/game-start-2027-regional.json');
+    assert.equal(run("$('#game-start-2027-regional').prop('disabled')"),false);
     starter.dom.window.starter2027JSON = JSON.stringify(data);
     run(`var starterRequests = [], starterDeferred;
       $.getJSON = function(path) {
@@ -118,8 +122,8 @@ function assertNoInactiveLinks(run) {
       $('#game-start-2027').trigger('click');`);
     assert.equal(run('game_loading'),true);
     assert.equal(run('N_game_started'),false);
-    assert(run("$('#game-start-scratch').prop('disabled') && $('#game-start-2027').prop('disabled')"));
-    run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click')");
+    assert(run("$('#game-start-scratch').prop('disabled') && $('#game-start-2027').prop('disabled') && $('#game-start-2027-regional').prop('disabled')"));
+    run("$('#game-start-scratch').trigger('click'); $('#game-start-2027').trigger('click'); $('#game-start-2027-regional').trigger('click')");
     assert.equal(run('starterRequests.length'),1);
     assert.equal(run('starterRequests[0]'),'game-starters/game-start-2027.json');
     run('starterDeferred.resolve(JSON.parse(starter2027JSON))');
@@ -221,6 +225,62 @@ function assertNoInactiveLinks(run) {
     starter.dom.window.close();
   }
 
+  // The regional starter is an independent sample, loaded by its actual
+  // menu button. Preserve its authored network, including inactive ID slots.
+  const regional = await makeGame();
+  try {
+    const run = regional.run;
+    const data = json('game-starters/game-start-2027-regional.json');
+    assert.equal(data.stations.length,1401);
+    assert.equal(data.stations.filter(s=>s.active).length,898);
+    assert.equal(data.lines.filter(l=>l.stations.length).length,91);
+    assert.equal(data.transfers.length,31);
+    regional.dom.window.regionalJSON = JSON.stringify(data);
+    run(`var regionalRequests = [], regionalDeferred;
+      $.getJSON = function(path) {
+        regionalRequests.push(path);
+        regionalDeferred = $.Deferred();
+        return regionalDeferred.promise();
+      };
+      $('#game-start-2027-regional').trigger('click');`);
+    assert.equal(run('game_loading'),true);
+    assert.equal(run('N_game_started'),false);
+    assert(run("$('#game-start-scratch, [data-starter-file]').toArray().every(el=>el.disabled)"));
+    run("$('#game-start-scratch, [data-starter-file]').trigger('click')");
+    assert.equal(run('regionalRequests.length'),1);
+    assert.equal(run('regionalRequests[0]'),'game-starters/game-start-2027-regional.json');
+    run('regionalDeferred.resolve(JSON.parse(regionalJSON))');
+    assert.equal(run('game_loading'),false);
+    assert.equal(run('N_game_started'),true,run("$('#startup-status').text()"));
+    assert.equal(run("$('#starter').css('display')"),'none');
+    assert(run("!$('#map').is('[inert]') && !$('#options').is('[inert]')"));
+    assert.equal(run("$('#trip-trace-toggle').prop('disabled')"),false);
+    const saved=snapshot(run);
+    const routeFields=({id,name,html,css,color_bg,color_text,stations,category,is_connector,connector_parent,loop_path,track_alignments,alignment_infill})=>
+      ({id,name,html,css,color_bg,color_text,stations,category,is_connector,connector_parent,loop_path:loop_path||null,track_alignments:track_alignments||[],alignment_infill:alignment_infill||[]});
+    assert.deepEqual(saved.lines.filter(l=>l.stations.length).map(routeFields),data.lines.filter(l=>l.stations.length).map(routeFields));
+    const stationFields=({id,name,lat,lng,info,active,lines})=>({id,name,lat,lng,info,active,lines:lines.slice().sort((a,b)=>a-b)});
+    assert.deepEqual(saved.stations.map(stationFields),data.stations.map(stationFields));
+    assert.deepEqual(saved.transfers,data.transfers);
+    assertNoInactiveLinks(run);
+    for (const line of data.lines.filter(l=>l.loop_path)) {
+      assert(run(`loop_is_closed(N_lines[${line.id}])`));
+      const visits=line.loop_path.points.filter(p=>Number.isInteger(p)&&line.stations.includes(p));
+      const pairs=visits.slice(1).map((to,i)=>[visits[i],to]);
+      const actual=JSON.parse(run(`JSON.stringify(trip_trace_service_route(N_lines[${line.id}],false).map(e=>[e.from,e.to]))`));
+      assert.deepEqual(actual,pairs,line.name);
+      assert.equal(run(`trip_trace_service_route(N_lines[${line.id}],true)`),null);
+    }
+    const baseline=score(run);
+    console.log('2027 regional starter',baseline);
+    load(run,saved);
+    assert.deepEqual(score(run),baseline);
+    assert.deepEqual(snapshot(run),saved);
+    assert.deepEqual(regional.errors,[]);
+  } finally {
+    regional.dom.window.close();
+  }
+
   // Isolate the click lifecycle from earlier map drags, zoom animations
   // and synthetic pointer events in other regression tests.
   const clickGame=await makeGame();
@@ -319,7 +379,7 @@ function assertNoInactiveLinks(run) {
     dom.window.testBinary = Uint8Array.from(binary).buffer;
     run('demand = demand_from_binary(testBinary)');
     assert.deepEqual(score(run), {riders: 0, fare: '$0.00', grade: 'F', rating: 0});
-    // Both starting choices are offered; the scratch choice stays empty.
+    // All starting choices are offered; the scratch choice stays empty.
     assert.equal(run("$('#game-start-scratch').length"), 1);
     assert.equal(run("$('#game-start-1972, #game-start-2016, #game-start-2025, #game-start-1963').length"), 0);
     assert.equal(run("$('#game-start-scratch').attr('aria-disabled')"), 'false');

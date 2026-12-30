@@ -5,7 +5,7 @@ Build and extend a transit network across the New York metropolitan region, incl
 parts of NY, NJ, CT and PA. The 1,625 × 1,700 demand grid retains the original NYC
 cell spacing and calibration while adding outlying population, county employment
 modifiers, local neighborhoods, Newark Airport, additional lines, user-created
-connectors. New games can begin with a blank network or the bundled 2027 map.
+connectors. New games can begin with a blank network or either of the bundled 2027 maps.
 
 ## Start playing
 
@@ -26,9 +26,12 @@ are optional network services; offline, the game uses local neighborhood and
 landmark labels and the basemap may be blank. No Google API key is required.
 
 Select **Start from scratch** to build an empty transit network in NYC, or choose
-a regional hub to start building there. Select **2027 Map** to begin with the
+a regional hub to start building there. Select **2027 NYC Subway Map** to begin with the
 provided network of 463 active stations, 30 populated routes and 14 transfers,
 including forward-only itineraries for the three JFK AirTrain services.
+Select **2027 NYC Regional Map** to begin with the expanded regional network
+of 898 active stations, 91 populated routes and 31 transfers, including
+subway, commuter rail, light rail and AirTrain services.
 Use **Load a saved game** on the welcome screen, or **Load** in the game panel,
 to open an existing JSON save. The new welcome artwork is bundled locally. The former 1972, 2016 and 2025 example
 maps remain retired from the startup menu.
@@ -144,7 +147,7 @@ Travel-speed behavior and the all-mode system rating formula are unchanged.
 ## OMNY fare
 
 The single-ride OMNY fare is a simulated **Subway / Rapid Transit** fare,
-normalized to $3.00 for the bundled 2027 map. It excludes commuter rail,
+normalized to $3.00 for either of the bundled 2027 maps. It excludes commuter rail,
 light rail, AirTrain and older services that still need a category. Connectors inherit their parent
 route category. A platform in this model is a station-to-route membership,
 not a physical platform; estimated riders at mixed-mode stations are allocated

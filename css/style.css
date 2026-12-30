@@ -794,6 +794,7 @@ textarea.station-name-edit {
     gap: 12px;
     max-width: 530px;
 }
+#game-start-scratch { grid-column: 1 / -1; }
 #game-start button, #game-start select { font: inherit; box-sizing: border-box; }
 #game-start button { cursor: pointer; }
 .game-start-choice-large {

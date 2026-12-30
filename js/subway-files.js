@@ -57,6 +57,9 @@ function validate_save_shape(data) {
             typeof l.css !== 'string' || !is_css_color(l.color_bg) || !is_css_color(l.color_text) ||
             !Array.isArray(l.stations) || !l.stations.every(function (sid) { return Number.isInteger(sid) && data.stations[sid]; }) ||
             (l.loop_path !== undefined && (!loop_valid_shape(l.loop_path,data.stations) || loop_validate(l,l.loop_path,data.stations))) ||
+            (l.alignment_infill !== undefined && (!Array.isArray(l.alignment_infill) ||
+                new Set(l.alignment_infill).size!==l.alignment_infill.length ||
+                !l.alignment_infill.every(function(sid){return Number.isInteger(sid)&&l.stations.includes(sid)&&data.stations[sid].active;}))) ||
             (l.track_alignments !== undefined && (!Array.isArray(l.track_alignments) || !l.track_alignments.every(valid_track_alignment)))) {
             throw new Error("Invalid line " + id);
         }
@@ -132,6 +135,8 @@ function load_game_json(data) {
         line.draw_map = [];
         line.loop_path = d.loop_path ? loop_copy(d.loop_path) : null;
         line.track_alignments = d.track_alignments ? JSON.parse(JSON.stringify(d.track_alignments)) : [];
+        line.alignment_infill = d.alignment_infill ? d.alignment_infill.slice() : [];
+        alignment_remember_anchor_order(line,d.draw_map);
         if (d.is_connector) {
             line.branch = true;
             line.is_connector = true;

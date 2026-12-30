@@ -514,6 +514,8 @@ function remove_line_button(line, kind) {
 function reset_line_slot(line) {
   invalidate_track_alignment_reference(line);
   line.track_alignments = [];
+  line.alignment_infill = [];
+  line.alignment_anchor_order = [];
   line.loop_path = null;
   line.track_alignment_status = [];
   line.name = 'N/A';

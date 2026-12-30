@@ -16,7 +16,7 @@ uniform vec3 uEye;uniform vec3 uFog;uniform vec3 uHead;uniform vec3 uHeadDir;uni
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
 float grain(vec2 p,float scale){return n2(p*scale);}
-void main(){vec3 n=normalize(vN),c=vColor;float m=vMat;vec3 sun=normalize(vec3(-.55,.79,.43));float lit=.66+.34*max(0.,dot(n,sun));lit=mix(.83+.17*abs(n.y),lit,uDay);float g=n2(vUV*37.);
+void main(){vec3 n=normalize(vN),c=vColor;float m=vMat;vec3 sun=normalize(vec3(-.55,.79,.43));float lit=.66+.34*max(0.,dot(n,sun));lit=mix(.29+.13*abs(n.y),lit,uDay);float g=n2(vUV*37.);
 if(m>.5&&m<1.5){c*=.81+g*.13;float shine=pow(max(0.,dot(reflect(-sun,n),normalize(uEye-vP))),18.);c+=vec3(.42,.47,.45)*shine; c+=vec3(.1,.12,.14)*max(n.y,0.);}
 else if(m<2.5&&m>1.5){c*=.68+.5*g+.16*n2(vUV*9.);}
 else if(m<3.5&&m>2.5){c*=.71+.25*n2(vUV*vec2(6.,55.))+.11*g;}
@@ -31,6 +31,11 @@ else if(m<11.5&&m>10.5){vec2 p=fract(vUV/.095)-.5;float dotShade=1.-smoothstep(.
 else if(m<12.5&&m>11.5){vec2 a=fract(vUV/vec2(2.4,1.1));float seam=step(.009,a.x)*step(.014,a.y);c*=mix(.65,.84+.16*n2(vUV*1.8)+.12*g,seam);}
 else if(m<13.5&&m>12.5){c*=.91+.045*abs(sin(vUV.y*25.))+.035*g;}
 else if(m<14.5&&m>13.5){c*=.73+.25*n2(vUV*11.)+.15*g;}
+else if(m<15.5&&m>14.5){vec2 p=vP.xz;float w=n2(p*vec2(.075,.16));float ripple=.5+.5*sin(p.x*.82+p.y*.48+w*4.);c=mix(c*.72,c*1.19+vec3(.055,.075,.085),w*.64+ripple*.19);lit=.94;}
+else if(m<16.5&&m>15.5){float damp=n2(vUV*vec2(.47,1.8));c*=.54+.30*damp+.18*g;}
+else if(m<17.5&&m>16.5){vec2 p=fract(vUV/.17);float seam=step(.045,p.x)*step(.045,p.y)*step(p.x,.955)*step(p.y,.955);c*=mix(.56,.92+.08*n2(floor(vUV/.17)),seam);lit=max(lit,.62);}
+if(m>4.5&&m<5.5)lit=max(lit,.53);
+if(m>8.5&&m<9.5)lit=max(lit,.86);
 vec3 ray=vP-uHead;float dist=length(ray);
 float cone=smoothstep(.83,.98,dot(normalize(ray+vec3(.0001)),uHeadDir));
 float head=(1.-uDay)*cone*(1.-smoothstep(10.,98.,dist))*.65;
@@ -62,13 +67,13 @@ function cylBetween(a,b,r,c,mat=0,sides=10){let dir=norm(vsub(b,a)),u=norm(cross
 // bullet. Canvas text is data only; no imported HTML or remote textures.
 const SIGN_W=512,SIGN_H=64;
 let signAtlas={w:1,h:1,cols:1,indices:new Map()};
-function atlasKey(stop){return String(stop.id)+'\u0000'+stop.name}
+function atlasKey(stop){return String(stop.id)+'\u0000'+stop.name+'\u0000'+(stop.served===false?'pass':'stop')}
 function buildSignAtlas(){
     const max=Math.max(512,Math.min(4096,Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))||2048));
     const cols=Math.max(1,Math.floor(max/SIGN_W));
     const capacity=cols*Math.floor(max/SIGN_H);
     const stops=[],indices=new Map();
-    for(const stop of route.stops){
+    for(const stop of route.visualStations){
         let key=atlasKey(stop);
         if(!indices.has(key)&&stops.length<capacity-1){stops.push(stop);indices.set(key,stops.length)}
     }
@@ -76,22 +81,22 @@ function buildSignAtlas(){
     atlas.width=cols*SIGN_W;atlas.height=Math.ceil((stops.length+1)/cols)*SIGN_H;
     const ctx=atlas.getContext('2d');
     if(!ctx)throw Error('Station sign renderer unavailable.');
-    function drawTile(i,name){
+    function drawTile(i,name,local=false){
         const x=(i%cols)*SIGN_W,y=Math.floor(i/cols)*SIGN_H;
         ctx.fillStyle='#101e24';ctx.fillRect(x,y,SIGN_W,SIGN_H);
         ctx.strokeStyle='#d7e5dd';ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,SIGN_W-4,SIGN_H-4);
-        ctx.fillStyle=route.color;ctx.fillRect(x+4,y+4,7,SIGN_H-8);
+        ctx.fillStyle=local?'#67716d':route.color;ctx.fillRect(x+4,y+4,7,SIGN_H-8);
         ctx.beginPath();
-        if(route.diamond){ctx.moveTo(x+39,y+7);ctx.lineTo(x+64,y+32);ctx.lineTo(x+39,y+57);ctx.lineTo(x+14,y+32);ctx.closePath();}
+        if(route.diamond&&!local){ctx.moveTo(x+39,y+7);ctx.lineTo(x+64,y+32);ctx.lineTo(x+39,y+57);ctx.lineTo(x+14,y+32);ctx.closePath();}
         else ctx.arc(x+39,y+32,24,0,Math.PI*2);
         ctx.fill();
-        const badge=Array.from(route.line).slice(0,8).join('');
-        ctx.fillStyle=route.textColor;ctx.font='bold 26px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        const badge=local?'LCL':Array.from(route.line).slice(0,8).join('');
+        ctx.fillStyle=local?'#ffffff':route.textColor;ctx.font=local?'bold 17px system-ui, sans-serif':'bold 26px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.fillText(badge,x+39,y+32,43);
         ctx.fillStyle='#eef4ee';ctx.font='bold 23px system-ui, sans-serif';ctx.textAlign='left';
         ctx.fillText(name,x+76,y+32,SIGN_W-85);
     }
-    drawTile(0,route.name);stops.forEach((st,i)=>drawTile(i+1,st.name));
+    drawTile(0,route.name);stops.forEach((st,i)=>drawTile(i+1,st.name,st.served===false));
     signAtlas={w:atlas.width,h:atlas.height,cols,indices};
     gl.bindTexture(gl.TEXTURE_2D,signTexture);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
@@ -107,7 +112,7 @@ let face=x-side*.075;let a=point(s-w/2,face,y),b=point(s+w/2,face,y),c=point(s+w
 }
 const colors={rail:[.65,.69,.7],tie:[.31,.25,.18],ballast:[.24,.26,.26],beam:[.27,.35,.35],concrete:[.45,.46,.43],wall:[.33,.34,.32],dark:[.07,.1,.12],road:[.2,.24,.26],light:[.98,.91,.67],yellow:[.97,.72,.13]};
 function noise(n){let z=Math.sin(n*127.1+311.7)*43758.5453;return z-Math.floor(z)}
-function nearStation(s,dist=78){return BNSDriveRoute.nearStop(route,s,dist)}
+function sceneProfile(s){return BNSDriveRoute.sceneAt(route,s)}
 // Stream bounded 120 m scenery chunks as the train moves. Long regional
 // routes never allocate buildings/track mesh for the entire service.
 const SCENE_START=-144,CHUNK_METRES=120,MAX_SCENE_CHUNKS=18;
@@ -142,34 +147,94 @@ function buildSceneChunk(index){
     scene=[]; const start=SCENE_START+index*CHUNK_METRES,end=Math.min(start+CHUNK_METRES,total+160);
 const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.33,.42,.44],wall=[.42,.45,.43],ballast=[.28,.28,.26],tie=[.26,.19,.13],warning=[.92,.7,.16],walk=[.55,.54,.49],lamp=[.98,.94,.81];
 for(let s=start;s<end;s+=4){
- let e=s+4,y=elevation(s+2),under=y<-2.3,station=nearStation(s+2,88);
- flat(s,e,-5.85,2.25,-.125,ballast,false,2);
- for(const x of [0,-4]){for(const side of [-.72,.72]){prism(s,e,x+side-.075,x+side+.075,.055,.17,[.35,.28,.23],false,1);prism(s,e,x+side-.041,x+side+.041,.08,.24,[.72,.72,.68],false,1);prism(s,e,x+side-.12,x+side+.12,.025,.065,[.32,.32,.31])}
+ let e=s+4,y=elevation(s+2),under=y<-2.3,profile=sceneProfile(s+2),station=profile.station;
+ let {tracks,platforms}=profile;
+ flat(s,e,profile.left,profile.right,-.125,ballast,false,2);
+ for(const x of tracks){for(const side of [-.72,.72]){prism(s,e,x+side-.075,x+side+.075,.055,.17,[.35,.28,.23],false,1);prism(s,e,x+side-.041,x+side+.041,.08,.24,[.72,.72,.68],false,1);prism(s,e,x+side-.12,x+side+.12,.025,.065,[.32,.32,.31])}
  prism(s,e,x+1.18,x+1.34,.24,.38,[.23,.25,.26],false,1);prism(s,e,x+1.12,x+1.4,.38,.46,[.44,.39,.29],false,3);
  for(let k of [.5,1.55,2.6,3.65]){box(s+k,x,0,2.40,.115,.23,tie,false,3);if(k===.5||k===2.6)for(let side of [-.72,.72])flat(s+k-.14,s+k+.15,x+side-.12,x+side+.12,.118,[.30,.30,.29],false,1)}
  }
- if(under){let left=station?-10.8:-6.25,right=station?6.8:2.85;prism(s,e,left-.35,left,-.4,5.65,wall,false,12);prism(s,e,right,right+.35,-.4,5.65,wall,false,12);prism(s,e,left-.35,right+.35,5.56,5.83,[.32,.34,.34],false,12);flat(s,e,left,right,-.35,[.24,.24,.22],false,2);
- for(let x of [left+.02,right-.02]){prism(s,e,x-.03,x+.03,1.92,2.08,[.11,.15,.16]);prism(s,e,x-.03,x+.03,2.28,2.36,[.26,.21,.15]);}
- if(station){prism(s,e,left-.01,left+.04,1.22,3.26,[.76,.75,.67],false,5);prism(s,e,right-.04,right+.01,1.22,3.26,[.76,.75,.67],false,5);prism(s,e,left-.02,left+.07,3.23,3.43,[.18,.33,.34]);prism(s,e,right-.07,right+.02,3.23,3.43,[.18,.33,.34]);}
+ if(under){let left=Math.min(profile.left,...platforms.map(x=>x-2.55)),right=Math.max(profile.right,...platforms.map(x=>x+2.55));
+ prism(s,e,left-.35,left,-.4,5.65,wall,false,16);prism(s,e,right,right+.35,-.4,5.65,wall,false,16);prism(s,e,left-.35,right+.35,5.56,5.83,[.32,.34,.34],false,16);flat(s,e,left,right,-.35,[.24,.24,.22],false,2);
+ for(let x of [left+.06,right-.06]){
+ for(let [h,c] of [[.54,[.22,.21,.17]],[1.92,[.11,.15,.16]],[2.22,[.21,.18,.14]],[3.85,[.23,.24,.22]]])prism(s,e,x-.05,x+.05,h,h+.10,c,false,3);
+ box(s+2,x,.6,.14,3.45,.10,[.26,.27,.25]);
+ }
+ // Drainage channel and continuous maintenance walkway beside the track.
+ for(let x of [left+.32,right-.32])prism(s,e,x-.22,x+.22,-.19,.12,[.33,.34,.31],false,12);
+ if(station){let band=[[.18,.32,.34],[.21,.32,.49],[.44,.29,.22],[.31,.19,.43],[.35,.41,.26]][Math.floor(noise(station.s)*5)];
+ prism(s,e,left-.01,left+.04,1.22,3.26,[.76,.75,.67],false,17);prism(s,e,right-.04,right+.01,1.22,3.26,[.76,.75,.67],false,17);prism(s,e,left-.02,left+.07,3.23,3.43,band,false,17);prism(s,e,right-.07,right+.02,3.23,3.43,band,false,17);}
+ }else if(profile.kind==='water'){
+ // Wide water background, narrow rock/steel causeway and two catwalks.
+ // World-space ripple material is independent of chunk and travel direction.
+ flat(s,e,-300,300,-2.25,[.25,.40,.43],true,15);
+ // Low marsh silhouettes beyond the right-of-way. Procedural islands
+ // give the crossing a coast-like horizon; no copied imagery or map mesh.
+ for(let side of [-1,1]){
+    const phase=(s+side*311)/140,spread=Math.max(0,Math.sin(phase)+.26);
+    if(spread>.35){let inner=side*(88+17*Math.cos(phase*.7)),outer=inner+side*(20+66*spread);
+      flat(s,e,Math.min(inner,outer),Math.max(inner,outer),-2.09,[.38,.43,.29],true,14);
+      if(Math.floor(s/4)%7===0)box(s+2,inner+side*2,-2.1,2,.65,2.9,[.40,.45,.25],true,14);
+    }
+ }
+ prism(s,e,-6.1,2.9,-.72,-.13,[.35,.39,.38],false,12);
+ for(let x of [-6.05,2.65]){
+ prism(s,e,x-.40,x+.40,-.08,.08,[.48,.50,.47],false,5);
+ for(let h of [.45,.95])prism(s,e,x-.045,x+.045,h,h+.07,steelDark);
+ box(s+2,x,.06,.09,.98,.09,steelDark);
+ }
+ for(let x of tracks)for(let side of [-.37,.37])prism(s,e,x+side-.045,x+side+.045,.10,.22,[.43,.37,.29],false,1);
+ // Riprap shoulders interrupt the long water crossing without inventing
+ // a surveyed bridge plan. Alternating narrow embankment patches.
+ if(Math.floor((s+3600)/120)%4!==0){
+ prism(s,e,-7.9,4.7,-2.25,-1.5,[.37,.38,.34],true,2);
+ for(let x of [-6.8,3.85])box(s+1.8,x,-1.7,1.25,.48,2.2,[.43,.44,.40],true,2);
+ }
  }else{
- flat(s,e,-70,-6,-1.4,[.37,.41,.32],true,14);flat(s,e,2.3,70,-1.4,[.36,.40,.31],true,14);flat(s,e,-6,2.3,-1.4,[.28,.3,.27],true,10);
+ flat(s,e,-70,profile.left,-1.4,[.37,.41,.32],true,14);flat(s,e,profile.right,70,-1.4,[.36,.40,.31],true,14);flat(s,e,profile.left,profile.right,-1.4,[.28,.3,.27],true,10);
  if(surfaceMode(s+2)){prism(s,e,-6,2.4,-.48,-.14,ballast,false,2);
  if(y<-0.75){const lx=station?-10.9:-6.4,rx=station?6.8:3.1;for(const x of [lx,rx]){prism(s,e,x-.17,x+.17,-.35,Math.max(.55,-y),concrete,false,12);prism(s,e,x-.25,x+.25,Math.max(.55,-y),Math.max(.55,-y)+.13,steelDark);}}
- for(let x of [2.65,-6.2])prism(s,e,x-.055,x+.055,.18,.95,[.33,.37,.31]);}
- else{prism(s,e,-6.15,2.7,-1.12,-.12,steelDark);prism(s,e,-6.18,-5.8,-.1,.72,steel);prism(s,e,2.36,2.74,-.1,.72,steel);prism(s,e,-6.22,-5.76,.66,.77,steel);prism(s,e,2.32,2.78,.66,.77,steel);
- flat(s,e,-9.1,5.0,-1.32,[.23,.26,.27],true,10);flat(s,e,-2.1,-2.02,-1.29,[.76,.67,.29],true);
- for(let x of [-10.4,6.15]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
+ if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [2.65,-6.2]){box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
+ else{let left=profile.left-.18,right=profile.right+.45,mid=(left+right)/2;
+ prism(s,e,left,right,-1.12,-.12,steelDark);
+ for(let x of [left+.14,right-.14]){prism(s,e,x-.19,x+.19,-.1,.72,steel);prism(s,e,x-.23,x+.23,.66,.77,steel);}
+ flat(s,e,left-3,right+2.3,-1.32,[.23,.26,.27],true,10);flat(s,e,mid-.04,mid+.04,-1.29,[.76,.67,.29],true);
+ for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
- if(station){for(let x of [4.12,-8.12]){let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
+ if(station){for(let x of platforms){let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
+ if(profile.layout==='four'&&station.served)prism(s,e,x>0?x1-.33:x0,x>0?x1:x0+.33,1.14,1.19,warning,false,11);
  if(!under){let inside=x>0?x0:x1,outside=x>0?x1:x0;prism(s,e,inside-.07,inside+.07,4.2,4.46,steelDark);prism(s,e,outside-.07,outside+.07,4.53,4.78,steelDark);
  let a=point(s,x0,x>0?4.36:4.70),b=point(s,x1,x>0?4.70:4.36),c=point(e,x1,x>0?4.70:4.36),d=point(e,x0,x>0?4.36:4.70);quad(a,b,c,d,roof,13);quad(vadd(d,[0,.08,0]),vadd(c,[0,.08,0]),vadd(b,[0,.08,0]),vadd(a,[0,.08,0]),shade(roof,1.2),13);
  prism(s,e,outside-.06,outside+.06,1.17,1.27,steelDark);prism(s,e,outside-.06,outside+.06,2.18,2.28,steel);prism(s,e,outside-.035,outside+.035,1.68,1.73,steel);
  }else{prism(s,e,x0,x1,5.35,5.46,[.5,.51,.49],false,12)}}}
 }
-for(let s=start;s<end;s+=8){let y=elevation(s),under=y<-2.3,station=nearStation(s,88);
- if(under){box(s,-2,5.23,.62,.16,2.9,[.20,.23,.22]);box(s,-2,5.19,.49,.07,2.65,lamp,false,8);for(let x of [2.66,-6.1]){box(s,x,-.08,.18,5.68,.28,steel);box(s,x,.03,.35,.15,.48,steelDark);}}
- else if(!surfaceMode(s)&&y>1){box(s,-2,-1.4,.69,y+.67,.79,steelDark,true);box(s,-2,-1.4,.94,.6,1.12,concrete,true,12);box(s,-2,-.93,8.96,.55,.63,steel);for(let x of [-5.9,2.5]){beam(point(s,x,-.95),point(s,-2,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}}
- if(station){for(let x of [5.17,-9.17]){let outward=x>0?1:-1,inside=x-outward*2.5;
+for(let s=start;s<end;s+=8){let y=elevation(s),under=y<-2.3,p=sceneProfile(s),station=p.station;
+ if(under){
+    let left=Math.min(p.left,...p.platforms.map(x=>x-2.55)),right=Math.max(p.right,...p.platforms.map(x=>x+2.55));
+    // Riveted longitudinal columns and transverse ceiling girders.
+    box(s,(left+right)/2,5.11,right-left,.38,.38,steelDark);
+    let column=(a,b)=>{let x=(a+b)/2;box(s,x,-.08,.18,5.58,.26,steel);box(s,x-.13,-.08,.045,5.58,.43,steelDark);box(s,x+.13,-.08,.045,5.58,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
+    let tr=p.tracks.slice().sort((a,b)=>a-b);
+    for(let i=1;i<tr.length;i++)if(tr[i]-tr[i-1]<5)column(tr[i-1],tr[i]);
+    if(!station){column(left,left+.4);column(right-.4,right);}
+    if(station){for(let x of p.platforms){box(s,x,5.18,.55,.16,3.0,[.20,.23,.22]);box(s,x,5.13,.41,.07,2.7,lamp,false,8);}}
+    else if(Math.round((s-SCENE_START)/8)%3===0){
+      for(let x of [left+.24,right-.24]){box(s,x,3.72,.24,.33,.55,steelDark);box(s,x,3.73,.25,.17,.39,[.72,.78,.69],false,8);}
+    }
+ }else if(p.kind==='water'){
+    for(let x of [-4.6,1.2]){box(s,x,-2.25,.85,Math.max(.3,y+1.55),.86,concrete,true,12);}
+    box(s,-1.7,-.92,8.5,.48,.50,steelDark);
+    for(let x of [-6.05,2.65])beam(point(s,x,-.74),point(s,-1.7,-2.0),.16,steelDark);
+ }
+ else if(!surfaceMode(s)&&y>1){
+    let mid=(p.left+p.right)/2;
+    for(let x of p.layout==='three'?[mid-3.3,mid+3.3]:[mid]){
+       box(s,x,-1.4,.69,y+.67,.79,steelDark,true);box(s,x,-1.4,.94,.6,1.12,concrete,true,12);
+    }
+    box(s,mid,-.93,p.right-p.left+.7,.55,.63,steel);
+    for(let x of [p.left,p.right]){beam(point(s,x,-.95),point(s,mid,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}
+ }
+ if(station){for(let center of p.platforms){let outward=center>0?1:-1,x=center+outward*(p.layout==='four'&&station.served?.25:1.05),inside=x-outward*2.5;
  box(s,x,1.13,.23,3.45,.23,steel);box(s,x,1.13,.5,.12,.5,steelDark);box(s,x,1.29,.29,.12,.29,steel);box(s,x,4.12,.37,.24,.38,steel);
  if(!under){box(s,x-outward*1.2,4.2,2.6,.14,.17,steel);beam(point(s,x,3.15),point(s,inside,4.33),.12,steel);beam(point(s,x,4.2),point(s+3,inside,4.44),.075,steel);box(s,x,1.15,.06,1.05,.12,steel);box(s,x+outward*.45,1.15,.08,1.05,.08,steelDark);}
  box(s,x-outward*.9,4.11,.4,.14,4.75,steelDark);box(s,x-outward*.9,4.08,.28,.065,4.55,lamp,false,8);
@@ -180,29 +245,66 @@ for(let s=start;s<end;s+=8){let y=elevation(s),under=y<-2.3,station=nearStation(
  }
  }
 }
-for(let s=start;s<end;s+=24){if(elevation(s)<-2.3)continue;
- for(let side of [-1,1]){let n=s+side*31,isSurface=surfaceMode(s);let x=side*(isSurface?18:17)+(side===-1?-3:0),h=isSurface?4+noise(n)*9:10+noise(n)*29,w=10+noise(n+1)*5,l=17+noise(n+2)*5;let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
+for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(elevation(s)<-2.3||p.kind==='water')continue;
+ for(let side of [-1,1]){let n=s+side*31,isSurface=surfaceMode(s),coastal=p.kind==='coastal',open=p.kind==='open',low=coastal||open||p.kind==='queens';
+ let x=side*(open?31:coastal?19:isSurface?18:17)+(side===-1?-3:0),h=low?p.kind==='queens'?7.5+noise(n)*9:3.8+noise(n)*6:isSurface?4+noise(n)*9:10+noise(n)*29,w=coastal?8+noise(n+1)*5:10+noise(n+1)*5,l=coastal?10+noise(n+2)*6:17+noise(n+2)*5;
+ if(open||coastal){
+   // Fenced right of way, grass and vegetation; sparse low structures.
+   let fence=side*(side<0?8.3:5.8);
+   for(let q=-10;q<=10;q+=5){box(s+q,fence,-1.37,.11,1.75,.11,steelDark,true);for(let ht of [-.99,.22])prism(s+q,s+q+5,fence-.025,fence+.025,ht,ht+.045,steelDark,true);
+     for(let k=0;k<5;k++){beam(point(s+q+k,fence,-.97,true),point(s+q+k+1,fence,.22,true),.018,steelDark);beam(point(s+q+k,fence,.22,true),point(s+q+k+1,fence,-.97,true),.018,steelDark);}
+   }
+   for(let j=0;j<3;j++){let tx=side*(12+noise(n+j)*8),ts=s-8+j*7;
+    tree(ts,tx,n+j,.84+noise(n+j+4)*.48);}
+   if(open&&noise(n+8)>.22||coastal&&noise(n+8)>.79)continue;
+ }let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
  if((Math.floor(s/24)+side+90)%6===0){flat(s-10,s+10,side>0?4:-58,side>0?58:-8,-1.29,[.26,.28,.27],true,10);for(let j=0;j<6;j++)flat(s-9+j*1.6,s-8.4+j*1.6,side>0?4.5:-13,side>0?9.8:-7.9,-1.27,[.76,.75,.68],true);continue;}
  box(s,x,-1.4,w,h,l,color,true,brick?4:12);
- box(s,x,h-1.4,w+.45,.32,l+.45,shade(color,.82),true);box(s,x,h-1.07,w*.7,.13,l*.78,[.32,.33,.32],true,12);box(s+3,x,h-1.0,2.2,1.5,3.1,[.38,.38,.34],true,12);
+ if(coastal&&noise(n+2)>.37){
+    let y=h-1.4,ridge=y+2.15;
+    quad(point(s-l/2,x-w/2-.30,y,true),point(s+l/2,x-w/2-.30,y,true),point(s+l/2,x,ridge,true),point(s-l/2,x,ridge,true),[.30,.28,.26],13);
+    quad(point(s-l/2,x,ridge,true),point(s+l/2,x,ridge,true),point(s+l/2,x+w/2+.30,y,true),point(s-l/2,x+w/2+.30,y,true),[.33,.31,.29],13);
+    for(let side of [-1,1])tri(point(s+side*l/2,x-w/2,y,true),point(s+side*l/2,x+w/2,y,true),point(s+side*l/2,x,ridge,true),color,4);
+ }else{box(s,x,h-1.4,w+.45,.32,l+.45,shade(color,.82),true);box(s,x,h-1.07,w*.7,.13,l*.78,[.32,.33,.32],true,12);if(!low)box(s+3,x,h-1.0,2.2,1.5,3.1,[.38,.38,.34],true,12);}
  let face=x-side*(w/2+.04);
  for(let floor=2.45;floor<h-1;floor+=3.1){box(s,face, floor-1.5,.15,.11,l+.12,shade(color,.83),true);
  for(let z=-l/2+1.7;z<l/2-1;z+=2.75){let f=floor-1.35;windowPanel(s+z,face-side*.055,f-.07,1.85,1.65,[.31,.30,.26],true,0);windowPanel(s+z,face-side*.075,f,1.68,1.48,noise(n+floor+z)>.81?[.79,.66,.38]:[.21,.34,.42],true,7);windowPanel(s+z,face-side*.085,f-.03,1.83,.09,[.65,.62,.52],true,0);windowPanel(s+z,face-side*.091,f+.73,1.7,.05,[.22,.25,.25],true,0);windowPanel(s+z,face-side*.091,f,.055,1.48,[.2,.24,.24],true,0);}}
- if(!isSurface){let fx=face-side*.10;for(let j=-1;j<=1;j++){box(s+j*4.5,fx,-1.26,.06,2.1,2.8,[.16,.28,.33],true,7);box(s+j*4.5,fx-side*.02,.92,.09,.18,2.9,[.45,.40,.31],true)}box(s+5,side*8.7,-1.36,.16,6.6,.16,[.25,.33,.32],true);box(s+5,side*8.24,5.17,1.0,.18,.32,lamp,true,8);}
- else {let tx=side*8.1;box(s+6,tx,-1.4,.42,3.5,.42,[.34,.24,.16],true,3);for(let i=0;i<5;i++){let th=i*1.25,xx=tx+Math.sin(th)*.9;box(s+6+Math.cos(th)*1.3,xx,1.1+i*.28,2.2,3.2-i*.18,2.5,[.23+noise(n+i)*.06,.37+noise(n+i+4)*.1,.20],true,14);}}
- if(!isSurface){let x2=side*(35+noise(n+7)*13);box(s+8,x2,-1.4,15,18+noise(n+10)*39,19,[.48,.48,.44],true,4);}
+ if(!isSurface&&!coastal&&!open){let fx=face-side*.10;for(let j=-1;j<=1;j++){box(s+j*4.5,fx,-1.26,.06,2.1,2.8,[.16,.28,.33],true,7);box(s+j*4.5,fx-side*.02,.92,.09,.18,2.9,[.45,.40,.31],true)}box(s+5,side*8.7,-1.36,.16,6.6,.16,[.25,.33,.32],true);box(s+5,side*8.24,5.17,1.0,.18,.32,lamp,true,8);}
+ else if(!open&&!coastal){tree(s+6,side*9.5,n,1.12);}
+ if(!isSurface&&!low){let x2=side*(35+noise(n+7)*13);box(s+8,x2,-1.4,15,18+noise(n+10)*39,19,[.48,.48,.44],true,4);}
+ else if(!isSurface&&(coastal||p.kind==='queens')&&noise(n+11)>.68){
+   let xx=side*(38+noise(n+5)*13),hh=13+noise(n+12)*13,ww=12;
+   box(s+5,xx,-1.4,ww,hh,14,[.55,.46,.36],true,4);
+   box(s+5,xx,hh-1.4,ww+.3,.24,14.3,[.33,.35,.34],true,12);
+   for(let y=1.8;y<hh-2;y+=3.2)for(let z=-4;z<6;z+=3)windowPanel(s+5+z,xx-side*(ww/2+.035),y,1.3,1.45,[.23,.33,.37],true,7);
+ }
  }
 }
-for(let i=0;i<stopD.length;i++){let s=stopD[i],st=route.stops[i];if(s<start||s>=end)continue;for(let side of [-1,1]){
- let x=side>0?4.95:-8.95;for(let q of [-48,-16,16,48]){signAt(s+q,x,st,side)}
- for(let j=0;j<5;j++){let z=s-42+19*j,xx=(side>0?3.65:-7.65)+.5*noise(s+j+side);if(noise(s+j*3+side)>.23)person(z,xx,j+3*side);}
+for(const st of route.visualStations){let s=st.s;if(s<start||s>=end)continue;let p=sceneProfile(s);
+ for(let center of p.platforms){let side=center>0?1:-1,x=center+side*.83;
+ for(let q of [-48,-16,16,48]){signAt(s+q,x,st,side)}
+ for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(noise(s+j*3+side)>.23)person(z,xx,j+3*side);}
  }
- for(let x of [-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+ if(st.served)for(let x of [-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
 
 }
     const data=new Float32Array(scene),buffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     const count=data.length/STRIDE;chunkCache.set(index,{buffer,count});staticCount+=count;scene=[];
+}
+// Small original faceted vegetation mesh, rather than block-shaped crowns.
+function tree(s,x,seed,scale){
+ const trunk=point(s,x,-1.4,true),head=point(s,x,-1.4+3.3*scale,true);
+ cylBetween(trunk,head,.16*scale,[.36,.29,.21],3,6);
+ for(let b=0;b<3;b++){
+  let t=b*2.4,center=vadd(head,[Math.cos(t)*.54*scale,(b*.27+.22)*scale,Math.sin(t)*.63*scale]);
+  let c=[.23+noise(seed+b)*.08,.36+noise(seed+b+3)*.12,.19+noise(seed+b+7)*.05];
+  const at=(lat,lon)=>vadd(center,[Math.cos(lon)*Math.cos(lat)*1.35*scale,Math.sin(lat)*1.55*scale,Math.sin(lon)*Math.cos(lat)*1.27*scale]);
+  for(let i=0;i<4;i++)for(let j=0;j<7;j++){
+   let a=-Math.PI/2+i*Math.PI/4,b=-Math.PI/2+(i+1)*Math.PI/4,k=j*2*Math.PI/7,l=(j+1)*2*Math.PI/7;
+   quad(at(a,k),at(a,l),at(b,l),at(b,k),shade(c,.86+.15*noise(seed+i+j)),14);
+  }
+ }
 }
 function windowPanel(s,x,y,w,h,c,abs,mat){quad(point(s-w/2,x,y,abs),point(s+w/2,x,y,abs),point(s+w/2,x,y+h,abs),point(s-w/2,x,y+h,abs),c,mat)}
 function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38,.24,.26],[.33,.36,.37]],coat=coats[Math.abs(n)%5], skin=[.60+noise(n)*.18,.44+noise(n)*.09,.31+noise(n)*.07],dark=[.14,.2,.25],y=1.16;
@@ -333,7 +435,7 @@ function configureRoute(snapshot){
     const visits=new Map();route.stops.forEach(st=>visits.set(st.name,(visits.get(st.name)||0)+1));
     $('start').replaceChildren(...route.stops.slice(0,-1).map((st,i)=>new Option(st.name+(visits.get(st.name)>1?' (visit '+(i+1)+')':''),i)));
     $('start').value='0';$('terrain').value='auto';
-    $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station visits matched to MTA structures':'Category-based scenery';
+    $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
     resetState(0);
 }
 function cameraMode(c){camera=c;document.body.classList.toggle('cab-mode',c==='cab');$('cab').classList.toggle('show',c==='cab');for(let name of CAMERAS){$(name+'-button').classList.toggle('selected',c===name);$(name+'-button').setAttribute('aria-pressed',c===name)} canvas.style.cursor=c==='orbit'?'grab':'default';}
@@ -379,7 +481,8 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
  let name=a.ended?'Run ended':route.stops[a.target].name; $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
- let y=elevation(a.s);$('env').textContent=(y<-2.3?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ let y=elevation(a.s),p=sceneProfile(a.s);
+ $('env').textContent=(p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · express corridor':p.layout==='stacked'?'Underground · stacked corridor':y<-2.3?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
  const signal=auth.next,aspect=signal.s===null?'end':signal.aspect;
  $('signal-aspect').textContent=({clear:'CLEAR',caution:'CAUTION',stop:'STOP',end:'TERMINAL'})[aspect];
  $('signal-aspect').setAttribute('data-aspect',aspect);

@@ -109,6 +109,37 @@ for (const i of [1,2,3,4]){
 assert.throws(()=>model.build({...fixture,stops:[fixture.stops[1],fixture.stops[2]]}),/terminal geometry/);
 assert.throws(()=>model.build({...fixture,path:[[40.75,-73.98],[40.75,-73.98]]}),/usable track length/);
 assert.equal(model.build({...fixture,service:{...fixture.service,name:'SIRR',category:'light_rail'}}).carCount,4);
+// Render all distinct scenery types from the shipped A service. The
+// network test separately verifies its actual cubic-sampled route.
+const starter=require('../game-starters/game-start-2027.json');
+const a=starter.lines.find(l=>l.name==='A'),byId=new Map(starter.stations.map(st=>[st.id,st]));
+const locations=a.draw_map.map((id,pointIndex)=>({...byId.get(id),pointIndex}));
+sandbox.aSnapshot={version:1,service:{name:'A',bullet:'A',category:'subway',color:'#2850ad'},
+    path:locations.map(st=>[st.lat,st.lng]),
+    stops:locations.filter(st=>a.stations.includes(st.id)),
+    landmarks:locations.filter(st=>!a.stations.includes(st.id))};
+run('configureRoute(aSnapshot);buildSignAtlas();cameraMode("front");');
+assert.equal(run('route.landmarks.length'),22);
+assert(run('signAtlas.indices.has(atlasKey(route.landmarks[0]))'));
+for(const [position,kind,layout] of [
+    ['route.stops[2].s','coastal','double'],
+    ['(route.waterZones[1].lo+route.waterZones[1].hi)/2','water','double'],
+    ['route.stops.find(s=>s.structureId==="H01").s-150','open','double'],
+    ['route.stops.find(s=>s.structureId==="A60").s','queens','three'],
+    ['route.landmarks.find(s=>s.name==="Shepherd Av").s','tunnel','four'],
+    ['route.landmarks.find(s=>s.name==="72 St").s','tunnel','stacked']
+]){
+    run('state.s='+position+';state.target=BNSDriveRoute.upperStop(route,state.s);lead=null;buildScene();render();updateUI()');
+    assert.equal(run('sceneProfile(state.s).kind'),kind);
+    assert.equal(run('sceneProfile(state.s).layout'),layout);
+    assert(run('chunkCache.size>0&&chunkCache.size<=MAX_SCENE_CHUNKS'));
+    assert(capture.draws.length>1);
+    if(kind==='water')assert(run('Array.from(chunkCache.values()).some(ch=>{let a=ch.buffer.data;for(let i=9;i<a.length;i+=STRIDE)if(a[i]===15)return true;return false})'));
+}
+run('state.speed=0;handleDoors()');
+assert.equal(run('state.doors'),false,'Cannot board at passed local station');
+run('updateUI()');
+assert.equal(elem('status-title').textContent,'Not at a platform');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming and invalid snapshot checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry and skipped-station door checks passed.');

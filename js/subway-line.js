@@ -174,27 +174,15 @@ class Line {
         this.loop_terminal_handles = new Map();
         if (USE_CURVED_TRACKS) {
             if (this.draw_map.length > 1) {
-                var coordinates = []
-                for (var i = 0; i < this.draw_map.length; i++) {
-                    coordinates.push({"x": get_track_point(this.draw_map[i]).marker.getLatLng().lng, "y": get_track_point(this.draw_map[i]).marker.getLatLng().lat});
-                }
-
-                var turf_line = {
-                    "type": "Feature",
-                    "properties": {
-                        "stroke": "#f00"
-                    },
-                    "geometry": {
-                        "type": "LineString",
-                        "coordinates": coordinates
-                    }
-                };
-
-                var spline = new BezierSpline({points: coordinates, sharpness: BEZIER_SHARPNESS});
-
-                for (i = 1; i < this.draw_map.length; i++) {
-                    var bezier_options = ['M', [get_track_point(this.draw_map[i-1]).marker.getLatLng().lat, get_track_point(this.draw_map[i-1]).marker.getLatLng().lng]];
-                    this.control_points[i-1] = [[spline.controls[i-1][1].y, spline.controls[i-1][1].x], [spline.controls[i][0].y, spline.controls[i][0].x]];
+                var coordinates = this.draw_map.map(function(id) {
+                    var point = get_track_point(id).marker.getLatLng();
+                    return [point.lat,point.lng];
+                });
+                var handles = coordinates.map(function(point,i) {
+                    return track_proportional_handles(coordinates[i-1],point,coordinates[i+1]);
+                });
+                for (var i=1;i<coordinates.length;i++) {
+                    this.control_points[i-1] = [handles[i-1][1],handles[i][0]];
                 }
                 if (this.loop_path) {
                     var n=this.draw_map.length;
@@ -202,9 +190,9 @@ class Line {
                     // seam, except where a balloon reverses at its terminus.
                     if (this.draw_map[0]===this.draw_map[n-1] &&
                         this.draw_map[1]!==this.draw_map[n-2] && n>3) {
-                        var seam=new BezierSpline({points:[coordinates[n-2],coordinates[0],coordinates[1]],sharpness:BEZIER_SHARPNESS});
-                        this.control_points[0][0]=[seam.controls[1][1].y,seam.controls[1][1].x];
-                        this.control_points[n-2][1]=[seam.controls[1][0].y,seam.controls[1][0].x];
+                        var seam=track_proportional_handles(coordinates[n-2],coordinates[0],coordinates[1]);
+                        this.control_points[0][0]=seam[1];
+                        this.control_points[n-2][1]=seam[0];
                     }
                     // A simple circuit supplies the uninterrupted tangent at
                     // shared junctions; balloon branches should not pull it
@@ -401,6 +389,42 @@ class Line {
 
     }
 
+}
+
+// Ordinary track geometry: distance-aware tangent handles, in local metres
+// up to a common scale. The former uniform spline used the span across BOTH
+// neighbors to size each handle; a long segment could dominate a very short
+// one, inducing loops, reverse progress and unrealistic S-bends.
+function track_proportional_handles(previous,point,next) {
+    var scale = Math.max(1e-6,Math.cos(point[0]*Math.PI/180));
+    function vector(neighbor) {
+        if (!neighbor) return null;
+        var y=neighbor[0]-point[0], x=(neighbor[1]-point[1])*scale;
+        var length=Math.hypot(y,x);
+        return length>1e-12 ? {y:y/length,x:x/length,length:length} : null;
+    }
+    var before=vector(previous), after=vector(next);
+    // A cubic handle can extend at most one third of the shorter adjacent
+    // chord, so even a highly uneven pair cannot fold back across itself.
+    var ratio=Math.max(0,Math.min(1,BEZIER_SHARPNESS))/3;
+    function handle(v,reach) {
+        return v ? [point[0]+v.y*reach,point[1]+v.x*reach/scale] : point.slice();
+    }
+    if (!before || !after) {
+        return [handle(before,before?before.length*ratio:0),
+            handle(after,after?after.length*ratio:0)];
+    }
+    // Bisect the two unit travel directions, rather than the raw chords.
+    // This keeps the through tangent independent of the spacing imbalance.
+    var y=after.y-before.y,x=after.x-before.x,magnitude=Math.hypot(y,x);
+    // A true reversal is not an ordinary through tangent. Preserve the
+    // authored visit/retraced edge rather than inventing a sideways loop.
+    if (magnitude<1e-3) {
+        return [handle(before,before.length*ratio),handle(after,after.length*ratio)];
+    }
+    var reach=Math.min(before.length,after.length)*ratio*magnitude/2;
+    var tangent={y:y/magnitude,x:x/magnitude};
+    return [handle({y:-tangent.y,x:-tangent.x},reach),handle(tangent,reach)];
 }
 
 // At a designated turnaround with two distinct approaches, both cubic

@@ -1024,9 +1024,9 @@ function open_track_alignment_panel() {
     N_transfer_state=0; N_transfer_origin=N_transfer_end=-1; map.closePopup();
     track_alignment_editor.open=true; track_alignment_editor.picking=null; track_alignment_reset_points();
     $('#track-alignment-panel').show(); $('#track-alignment-btn').attr('aria-expanded','true');
-    // A normal station popup temporarily unregisters this handler. Editing
-    // should accept waypoints immediately, even just after closing a popup.
-    map.on('click',handle_map_click);
+    // The permanent map dispatcher already handles alignment clicks.
+    // Closing a normal popup to start editing ends its build grace period.
+    map_build_block_until=0;
     track_alignment_fill_routes(); track_alignment_fill_anchors(); track_alignment_fill_references();
     track_alignment_chain_refresh();track_alignment_list(); track_alignment_preview(); track_alignment_message('Select two anchors, then choose a reference or draw a custom path.');
     var entries=track_alignment_stale_entries();

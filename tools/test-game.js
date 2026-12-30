@@ -2601,6 +2601,74 @@ function assertNoInactiveLinks(run) {
       assert(run('!N_stations[6].active'));
     }
 
+    // Network-wide maintenance: mixed healthy and stale locks, including
+    // a route too short to appear in the normal alignment editor.
+    load(run,bypassOriginal);run('refreshBypass()');
+    run(`var maintenanceEmpty=add_custom_line('Maintenance empty','subway-line-long','#555555','#FFFFFF','subway');
+      bypassE.track_alignments.push({from:0,to:9999,mode:'custom',waypoints:[]});
+      bypassLocal.track_alignments.push({from:0,to:1,mode:'follow',reference_id:null,reference_name:'Retired donor'},
+        {from:2,to:3,mode:'chain',sections:[{reference_id:null,reference_name:'Missing chain reference',reference_from:2,reference_to:3}],connectors:[[],[]]});
+      maintenanceEmpty.track_alignments.push({from:0,to:1,mode:'custom',waypoints:[]});
+      redraw_all_lines();`);
+    const maintenanceSave=snapshot(run),maintenanceScore=score(run);
+    assert.equal(run('track_alignment_stale_entries().length'),4);
+    assert.match(run("$('#track-alignment-btn').text()"),/4 warnings/);
+    run("N_active_line=bypassF;$('#track-alignment-btn').trigger('click')");
+    assert(run("$('#alignment-maintenance').prop('open')"));
+    assert.equal(run("$('#alignment-maintenance-list .alignment-remove-stale').length"),4);
+    assert.equal(run("$('#alignment-maintenance-list .alignment-review-stale').length"),3,'Empty route can remove stale lock even without Review');
+    assert.match(run("$('#alignment-maintenance-list').text()"),/Maintenance empty/);
+    assert.match(run("$('#alignment-maintenance-list').text()"),/Reference route is unavailable/);
+    assert.match(run("$('#alignment-maintenance-list').text()"),/An anchor is missing/);
+    run(`$('#alignment-maintenance-list .alignment-saved-row').filter(function(){return $(this).text().includes('Retired donor')})
+      .find('.alignment-review-stale').trigger('click');`);
+    assert.equal(run("$('#alignment-line').val()"),String(run('bypassLocal.id')));
+    assert.equal(run("$('#alignment-from').val()"),'0');
+    assert.equal(run("$('#alignment-reference').val()"),'');
+    assert(run("$('#alignment-apply').prop('disabled')"));
+    // Individual removal leaves the healthy custom section on the same
+    // service untouched and refreshes the global count and list.
+    run(`$('#alignment-maintenance-list .alignment-saved-row').filter(function(){return $(this).text().includes('Deleted station #9999')})
+      .find('.alignment-remove-stale').trigger('click');`);
+    assert.equal(run('bypassE.track_alignments.length'),1);
+    assert.equal(run('bypassE.track_alignment_status[0]'),null);
+    assert.equal(run('track_alignment_stale_entries().length'),3);
+    assert.match(run("$('#track-alignment-btn').text()"),/3 warnings/);
+    assert.match(run("$('#alignment-maintenance-message').text()"),/Removed 1 stale section/);
+    // The stale-only operation cannot delete a healthy lock, even if an
+    // outdated caller still holds its object.
+    assert.equal(run('remove_track_alignments([{line:bypassF,lock:bypassF.track_alignments[0]}],true)'),0);
+    run("$('#alignment-remove-stale').trigger('click')");
+    assert.equal(run('track_alignment_stale_entries().length'),3,'First click only requests confirmation');
+    assert.match(run("$('#alignment-remove-stale').text()"),/Confirm removal \(3\)/);
+    run("$('#alignment-cancel-stale').trigger('click')");
+    assert.equal(run('track_alignment_stale_entries().length'),3);
+    assert.equal(run('track_alignment_editor.stale_pending'),null);
+    // Network changes invalidate a pending bulk action, so the next click
+    // cannot remove a newly changed set without confirmation.
+    run("$('#alignment-remove-stale').trigger('click');redraw_all_lines()");
+    assert.equal(run('track_alignment_editor.stale_pending'),null);
+    run("$('#alignment-remove-stale').trigger('click');$('#alignment-remove-stale').trigger('click')");
+    assert.equal(run('track_alignment_stale_entries().length'),0);
+    assert.equal(run("$('#track-alignment-btn').text()"),'Follow Existing Tracks');
+    assert(run("$('#alignment-remove-stale').prop('disabled')"));
+    assert.match(run("$('#alignment-maintenance-list').text()"),/No stale alignments/);
+    assert.match(run("$('#alignment-maintenance-message').text()"),/Removed 3 stale sections/);
+    assert.equal(run('bypassLocal.track_alignments.length+maintenanceEmpty.track_alignments.length'),0);
+    assert.deepEqual(snapshot(run).stations,maintenanceSave.stations);
+    assert.deepEqual(snapshot(run).transfers,maintenanceSave.transfers);
+    assert.deepEqual(score(run),maintenanceScore);
+    assert.equal(run('bypassState()'),bypassBefore,'Healthy locks and geometry remain exactly unchanged');
+    const cleanedMaintenance=snapshot(run);
+    load(run,cleanedMaintenance);run('refreshBypass()');
+    assert.deepEqual(snapshot(run),cleanedMaintenance);
+    assert.equal(run('track_alignment_stale_entries().length'),0);
+    run("$('#track-alignment-btn').trigger('click')");
+    assert(!run("$('#alignment-maintenance').prop('open')"),'Clean network starts with maintenance collapsed');
+    assert(run("$('#alignment-remove-stale').prop('disabled')"));
+    run("$('#alignment-close').trigger('click')");
+    console.log('Network-wide stale alignment maintenance, review, single/bulk removal, cancellation, healthy-lock preservation and reload passed.');
+
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');

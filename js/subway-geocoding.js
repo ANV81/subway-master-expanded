@@ -1,3 +1,9 @@
+var pending_station_builds = new Map();
+
+function cancel_pending_station_builds() {
+    pending_station_builds.clear();
+}
+
 class Geocoder {
     constructor (latlng) {
 
@@ -12,14 +18,25 @@ class Geocoder {
 
         var geo = this;
 
-        var generation = game_generation;
+        var target = capture_route_target(line);
+        if (!route_target_matches(target, line) || !valid_alignment_coordinate(this.latlng)) return;
+        var key = [target.generation, line.id, target.revision,
+            this.latlng.lat.toFixed(7), this.latlng.lng.toFixed(7)].join(':');
+        if (pending_station_builds.has(key) || line.stations.some(function(id) {
+            var station=N_stations[id], point=station && station.active && station.marker.getLatLng();
+            return point && point.lat.toFixed(7)===geo.latlng.lat.toFixed(7) &&
+                point.lng.toFixed(7)===geo.latlng.lng.toFixed(7);
+        })) return;
+        pending_station_builds.set(key, target);
         var finished = false;
         var timeout = setTimeout(function () { complete(true, null); }, 2500);
         function complete(error, result) {
             if (finished) return;
             finished = true;
             clearTimeout(timeout);
-            if (generation !== game_generation || line.name === 'N/A' || N_lines[line.id] !== line) return;
+            if (pending_station_builds.get(key) !== target) return;
+            pending_station_builds.delete(key);
+            if (!route_target_matches(target, line)) return;
             geo.name = '';
             geo.info = '';
             

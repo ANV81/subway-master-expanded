@@ -4,8 +4,9 @@
 // 3) Longer names (3+ characters: e.g. Port Jervis Line)  alphabetical
 // 4) Symbols (airplane AirTrain / JFK lines)  alphabetical by line name
 function bullet_text(html) {
-    if (typeof $ === 'function') return $('<div>').html(html).text().trim();
-    return String(html).replace(/<[^>]*>/g, '').trim();
+    var decoder = document.createElement('textarea');
+    decoder.innerHTML = String(html).replace(/</g, '&lt;');
+    return decoder.value.trim();
 }
 
 function bullet_sort_key(line) {
@@ -205,9 +206,7 @@ class Station {
         var deleted_loop_points=loop_station_deleted(this);
         this.active = false;
         if (N_transfer_origin === this.id || N_transfer_end === this.id) {
-            N_transfer_state = 0;
-            N_transfer_origin = -1;
-            N_transfer_end = -1;
+            cancel_pending_transfer();
         }
 
         var impacted_lines = [];
@@ -291,7 +290,7 @@ function geocode_to_station(geo, line, borough, neighborhood) {
 
     calculate_ridership(N_station.id, RIDERSHIP_ADD);
 
-    N_station.marker.openPopup();
+    if (!loop_is_open() && !track_alignment_is_open() && !trip_trace_is_open()) N_station.marker.openPopup();
 
     // Rebuild shared paths even when an express service's next stop is far away.
     redraw_affected_lines([line.id]);

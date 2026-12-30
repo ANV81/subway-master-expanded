@@ -875,6 +875,38 @@ textarea.station-name-edit {
     .starter-credit { margin-top: 24px; }
 }
 
+/* Transfer selection remains visible even when the station popup closes. */
+#transfer-selection {
+    position: absolute;
+    top: 52px;
+    left: 58px;
+    z-index: 1001;
+    box-sizing: border-box;
+    width: min(310px, calc(70vw - 70px));
+    padding: 10px;
+    background: #fff;
+    color: #17212b;
+    border: 1px solid #c6cdd2;
+    border-radius: 5px;
+    box-shadow: 0 2px 9px #0003;
+    font: 13px 'Montserrat', sans-serif;
+    overflow-wrap: anywhere;
+}
+#transfer-selection[hidden] { display: none; }
+#transfer-selection-message { line-height: 1.4; }
+#cancel-transfer {
+    margin-top: 8px;
+    padding: 7px 10px;
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: #185d86;
+    border: 1px solid #185d86;
+    border-radius: 4px;
+    cursor: pointer;
+}
+#cancel-transfer:focus-visible { outline: 2px solid #1676ba; outline-offset: 2px; }
+
 /* Trip planner: a small independent map control; the existing build panel stays intact. */
 #trip-trace-control {
     position: absolute;

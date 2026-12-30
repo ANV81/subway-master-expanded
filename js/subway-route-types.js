@@ -51,7 +51,12 @@ function set_route_category(line, category) {
     var categoryChanged = get_route_category(line) !== category;
     line.category = category;
     sync_route_categories();
-    if (categoryChanged) calculate_total_ridership();
+    if (categoryChanged) {
+        redraw_all_lines();
+        regenerate_popups();
+        generate_route_diagram(N_active_line);
+        calculate_total_ridership();
+    }
     return true;
 }
 
@@ -191,7 +196,8 @@ function apply_line_edit(line, values) {
     line.category = category;
     sync_connector_appearances();
     sync_route_categories();
-    if (colorChanged) { sync_line_color_groups(); redraw_all_lines(); }
+    if (colorChanged) sync_line_color_groups();
+    if (colorChanged || categoryChanged) redraw_all_lines();
     else if (trip_trace_is_open()) trip_trace_network_changed();
     refresh_line_controls();
     regenerate_popups();

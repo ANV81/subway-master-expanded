@@ -18,6 +18,7 @@ function set_game_controls_enabled(enabled) {
     if (!enabled && trip_trace_is_open()) trip_trace_close();
     if (!enabled && track_alignment_is_open()) close_track_alignment_panel();
     if (!enabled && loop_is_open()) loop_close();
+    if (!enabled) cancel_pending_transfer();
 }
 
 function enter_game() {
@@ -148,6 +149,17 @@ $("#route-header").click(function(e) {
 var N_number_of_shuttles = 0;
 var N_game_started = false;
 var game_generation = 0;
+
+// A numeric route slot can be reused even within the same loaded game.
+function capture_route_target(line) {
+    return line ? {generation: game_generation, line: line, revision: line.slot_revision} : null;
+}
+
+function route_target_matches(target, line) {
+    return !!target && !!line && target.generation === game_generation &&
+        target.line === line && target.revision === line.slot_revision &&
+        N_lines[line.id] === line && line.name !== 'N/A';
+}
 var HEADLESS_MODE = false;
 var N_line_group_defaults = [];
 
@@ -161,12 +173,17 @@ function initialize_game_state() {
     reset_track_alignment_state();
     close_express_panel();
     close_edit_line_panel();
+    close_connector_panel();
+    close_delete_line_panel();
+    close_custom_line_color_pickers();
+    $('#custom-line-options').hide();
+    N_custom_line_shown = false;
+    cancel_pending_station_builds();
+    cancel_pending_transfer();
+    map.closePopup();
     station_layer.clearLayers();
     curve_layer.clearLayers();
     station_layer.bringToFront();
-    N_transfer_state = 0;
-    N_transfer_origin = -1;
-    N_transfer_end = -1;
 
     number_of_shuttles = 1;
 
@@ -305,6 +322,7 @@ var CUSTOM_CITY_NAME = "";
 $(function() {
 
     initialize_trip_trace();
+    initialize_transfer_selection();
     initialize_edit_line_controls();
     initialize_express_controls();
     initialize_custom_line_colors();

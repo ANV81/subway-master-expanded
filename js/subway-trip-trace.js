@@ -340,8 +340,7 @@ function trip_trace_open() {
     loop_close();
     close_track_alignment_panel();
     trip_trace.open = true;
-    N_transfer_state = 0;
-    N_transfer_origin = N_transfer_end = -1;
+    cancel_pending_transfer();
     map.closePopup();
     map_build_block_until=0;
     $('#trip-trace-panel').prop('hidden', false);

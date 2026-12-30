@@ -831,3 +831,42 @@ explicit travel paths are not removed. Any warnings newly discovered during
 the rebuild remain visible for review instead of being recursively deleted.
 The warning count and saved sections update immediately. The existing save
 format is unchanged; normal saving persists the remaining locks.
+
+## Deep audit stability repairs (December 30, 2026)
+
+The audit of main at `9559620e6678b73990b88d28074f0174bd1fa3a7`
+reproduced ten edge cases. This change addresses them without changing the
+starter maps or adding any persisted fields to the save format:
+
+- On loading a map, clear the Delete Line and Add Connector panels (including
+  pending confirmations/parent selections), custom line form and color-picker
+  visibility. Bind delete/connector operations and station lookup callbacks to
+  the game generation, actual Line object and its runtime slot revision, so
+  even deleting and recreating the same connector name cannot reuse a request.
+- Suppress repeated station-placement requests at the same coordinates for
+  the same service while geocoding is pending or an active served stop is
+  already present. Distinct nearby locations and other services remain eligible.
+- Validate station coordinates before changing the current map. Saved bullets
+  accept text/entity encodings and the known standard, long, diamond and
+  historical palette classes only; raw HTML and arbitrary class attributes
+  are rejected. This preserves legitimate legacy airport glyphs and custom
+  literal text. Waypoint coordinate range validation remains in place.
+- A loop draft is tied to the underlying service state. Network mutations that
+  invalidate it disable Apply/Restore automatic route and prompt the user to
+  discard/reload rather than silently replacing newer work. Preserve the
+  saved pass-through provenance on loop reapplication; preserve detour
+  provenance when its local visits are unchanged.
+- Reapplying the identical, healthy saved alignment is a no-op, including when
+  a later station insertion subdivided its geometry. Preview that lock using
+  its actual resolved path. Changed locks still undergo strict validation.
+- Redraw shared-track geometry immediately on category-only route edits.
+- Transfer selection now shows a persistent map prompt naming the origin and
+  a Cancel Transfer button. Escape also cancels. Empty-map clicks do not build
+  stations during pending selection; any completed/invalid selection, origin
+  deletion, save load, trip-trace or track/loop editor switch clears the prompt.
+  The classic station sign stays unchanged.
+
+`tools/test-stability.js` runs as part of `npm test`, exercising all ten
+original reproductions, same-name connector slot reuse, stale callbacks across
+map loads, invalid import atomicity, encoded symbols, and the transfer
+selection lifecycle with actual application handlers and a controlled geocoder.

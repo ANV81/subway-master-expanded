@@ -1,15 +1,38 @@
 /* BNS Drive 3D: immutable route snapshot / metric path model. No DOM or game globals. */
 (function (root, factory) {
-    var api = factory();
+    var api = factory(typeof module === 'object' && module.exports ? require('./station-structures') : root.BNSStationStructures || []);
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.BNSDriveRoute = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures) {
     'use strict';
     const RAD = Math.PI / 180, clamp = (n, a, b) => Math.min(b, Math.max(a, n));
     const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
     const coord = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
         Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
     const color = (value, fallback) => /^#[\da-f]{6}$/i.test(String(value)) ? value : fallback;
+
+    const STRUCTURE_HEIGHT = {'Subway':-8,'Elevated':9,'Viaduct':9,'Open Cut':-1.9,'At Grade':0,'Embankment':3.6};
+    const normalized = s => String(s).toLowerCase().replace(/avenue/g,'av').replace(/street/g,'st').replace(/[^a-z0-9]/g,'');
+    const structureIndex = new Map();
+    for (const record of stationStructures) {
+        for (const token of record[2].split(' ')) {
+            if (!structureIndex.has(token)) structureIndex.set(token,[]);
+            structureIndex.get(token).push(record);
+        }
+    }
+    function matchStructure(stop, token) {
+        const records=structureIndex.get(token)||[];
+        const name=normalized(stop.name);
+        let best=null,score=Infinity;
+        for(const record of records){
+            const metres=Math.hypot((stop.lat-record[4])*111132,(stop.lng-record[5])*111320*Math.cos(stop.lat*RAD));
+            const candidate=normalized(record[1]),same=name===candidate||name.length>=5&&candidate.length>=5&&(name.includes(candidate)||candidate.includes(name));
+            if(metres>(same?185:100))continue;
+            const rank=metres-(same?35:0);
+            if(rank<score){score=rank;best=record;}
+        }
+        return best;
+    }
 
     function build(snapshot) {
         if (!snapshot || snapshot.version !== 1 || !snapshot.service ||
@@ -61,20 +84,32 @@
             (category === 'commuter_rail' || category === 'light_rail' || /^SIRR?$/i.test(name)) ? 'surface' : 'tunnel';
         route.carCount = /^SIRR?$/i.test(name) ? 4 :
             category === 'airtrain' || category === 'light_rail' ? 2 : 5;
-        // Only the pilot corridors have approximate authored profiles. The
-        // map has no vertical geometry; avoid treating guessed elevations as
-        // surveyed infrastructure, especially on custom lines and connectors.
-        route.autoGrade = stops.map(st => {
-            if (route.defaultTerrain !== 'tunnel') return route.defaultTerrain === 'surface' ? -1 : 9;
-            if (category === 'subway' && name === '1' && st.lat >= 40.70 && st.lat <= 40.92 &&
-                st.lng > -74.05 && st.lng < -73.88) {
-                if ((/^125\s*St/i.test(st.name) && st.lat > 40.81 && st.lat < 40.82) ||
-                    st.lat >= 40.86) return 9;
+        // Match nearby station records by the service's actual bullet,
+        // allowing spelling differences but rejecting unrelated platforms.
+        // MTA describes station structure, not interstation elevations.
+        const token = /^SIRR?$/i.test(name) || route.line === 'SI' ? 'SIR' : route.line.trim().toUpperCase();
+        const eligible = category === 'subway' || token === 'SIR';
+        const fallback = route.defaultTerrain === 'surface' ? 0 : route.defaultTerrain === 'elevated' ? 9 : -8;
+        const matches = stops.map(st => eligible ? matchStructure(st, token) : null);
+        route.structureMatches = matches.filter(Boolean).length;
+        route.autoGrade = matches.map((m,i) => {
+            if(m) return STRUCTURE_HEIGHT[m[3]];
+            // Between nearby matched stops, use interpolation of reference
+            // anchors. Unmatched extensions keep a category-based fallback.
+            let a=i-1,b=i+1;
+            while(a>=0&&!matches[a])a--;
+            while(b<stops.length&&!matches[b])b++;
+            if(a>=0&&b<stops.length&&stops[b].s-stops[a].s<3500){
+                const t=(stops[i].s-stops[a].s)/(stops[b].s-stops[a].s);
+                return STRUCTURE_HEIGHT[matches[a][3]]*(1-t)+STRUCTURE_HEIGHT[matches[b][3]]*t;
             }
-            if (category === 'subway' && name === '7' && st.lat > 40.72 && st.lat < 40.78 &&
-                st.lng > -74.03 && st.lng < -73.80)
-                return st.lng < -73.9475 || /Flushing\s*[-–]?\s*Main\s*St/i.test(st.name) ? -8 : 9;
-            return -8;
+            const near=a>=0&&stops[i].s-stops[a].s<650?a:b<stops.length&&stops[b].s-stops[i].s<650?b:-1;
+            return near>=0?STRUCTURE_HEIGHT[matches[near][3]]:fallback;
+        });
+        stops.forEach((stop,i)=>{
+            const match=matches[i];
+            stop.structure=match?match[3]:null;
+            stop.structureId=match?match[0]:null;
         });
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
         samples.forEach(p => { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z);
@@ -115,7 +150,7 @@
     }
 
     function elevation(route, s) {
-        if (route.terrain !== 'auto') return {tunnel: -8, elevated: 9, surface: -1}[route.terrain] ?? -8;
+        if (route.terrain !== 'auto') return {tunnel: -8, elevated: 9, surface: 0}[route.terrain] ?? -8;
         const d = route.stopD, y = route.autoGrade, i = upperStop(route, s);
         if (i === 0) return y[0];
         if (i === d.length) return y.at(-1);
@@ -123,8 +158,10 @@
         return y[i-1] + (y[i] - y[i-1]) * smooth((s - d[i-1] - buffer) / (length - 2 * buffer));
     }
 
-    function surfaceMode(route) {
-        return route.terrain === 'surface' || (route.terrain === 'auto' && route.defaultTerrain === 'surface');
+    function surfaceMode(route,s) {
+        if(route.terrain!=='auto')return route.terrain==='surface';
+        if(s===undefined)return route.defaultTerrain==='surface';
+        const y=elevation(route,s);return y>=-2.3&&y<4.1;
     }
     return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode};
 });

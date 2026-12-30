@@ -1,11 +1,12 @@
 'use strict';
 const assert = require('node:assert/strict');
 const model = require('../drive3d/route.js');
+const opsModel = require('../drive3d/operations.js');
 
 module.exports = function testDriveNetwork(run, window, label) {
     const json = source => JSON.parse(run('JSON.stringify('+source+')'));
     const before = json('serialize_game()');
-    let runs = 0, loops = 0, connectors = 0, express = 0;
+    let runs = 0, loops = 0, connectors = 0, express = 0, matched=0, eligible=0;
     for (const line of before.lines.filter(l=>l.stations.length>=2)) {
         for (const reverse of [false,true]) {
             const args = 'N_lines['+line.id+'],'+reverse;
@@ -19,6 +20,15 @@ module.exports = function testDriveNetwork(run, window, label) {
             assert.equal(snapshot.service.reverse,reverse);
             assert.equal(snapshot.service.diamond,run('is_diamond_bullet(N_lines['+line.id+'].css)'));
             const route = model.build(snapshot);
+            if(route.category==='subway'||route.name==='SIRR'){matched+=route.structureMatches;eligible+=route.stops.length;}
+            const ops=opsModel.build(route);
+            assert(ops.limits.every(v=>Number.isFinite(v)&&v>0));
+            assert(ops.envelope.every((v,i)=>Number.isFinite(v)&&v<=ops.limits[i]+1e-5));
+            if(!reverse && (route.name==='1'||route.name==='7')){
+                assert(route.structureMatches>route.stops.length*.7,route.name+' MTA coverage');
+                assert(route.stops.some(st=>st.structure==='Subway'),route.name+' underground');
+                assert(route.stops.some(st=>st.structure==='Elevated'||st.structure==='Viaduct'),route.name+' elevated');
+            }
             assert(route.total>0 && route.stopD.every((s,i)=>i===0||s>route.stopD[i-1]),line.name+' route distances');
             for (const stop of snapshot.stops) {
                 const p=snapshot.path[stop.pointIndex];
@@ -77,4 +87,5 @@ module.exports = function testDriveNetwork(run, window, label) {
     run('trip_trace_close()');
     assert.deepEqual(json('serialize_game()'),before,'Driving must not alter the save');
     console.log(label+' 3D: '+runs+' directional services ('+connectors+' connectors, '+express+' express, '+loops+' loop runs), modal and read-only save verified');
+    console.log(label+' structure matching: '+matched+' / '+eligible+' subway/SIR directional station visits');
 };

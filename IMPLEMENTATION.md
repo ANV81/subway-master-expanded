@@ -905,3 +905,43 @@ controller and door interlocks, emergency brake, automatic stop completion,
 terrain overrides, long-loop scenery eviction and malformed snapshots.
 The GPU/browser experience still requires a manual Chrome/Edge smoke test;
 the mocked renderer does not certify live device performance.
+
+
+## Drive 3D v0.4: automatic scenery and simulated operations
+
+The next version uses an offline snapshot of MTA's public station structure
+reference, [39hk-dx4f](https://data.ny.gov/Transportation/MTA-Subway-Stations/39hk-dx4f),
+retrieved December 30, 2026. `tools/build-drive3d-structures.py` refreshes
+just the factual stop identifier, name, services, structure and coordinates.
+Reference matching combines service bullet, geographic distance and name
+similarity. The 2027 NYC starter matched 1,554/1,586 subway/SIR directional
+station visits; the regional starter matched 1,542/1,630. These are computed
+visit matches, not unique stations or an independent validation of every
+geographic assignment. Unmatched points use nearby matched anchors or the
+category fallback. The viewer interpolates illustrative grades; true
+interstation elevation, platforms, track-level survey data and structures
+between stations are not available in the save schema. Manual terrain
+overrides still work and no live API request is required.
+
+`drive3d/operations.js` adds category-specific game speed/acceleration/braking
+profiles, curve/approach restrictions derived only from the selected route,
+anticipatory braking envelopes, grade and acceleration dynamics, automatic
+station dwell, and one independent simulated leading train. Fixed synthetic
+signal blocks display live occupancy-based Clear, Caution and Stop aspects.
+An authority envelope protects against excess speed and rear-end contact
+during manual or automatic driving. A train cannot be dispatched too close
+to the player or on a route too short for safe simulated separation. A
+terminated leading train leaves the simulation after its final dwell.
+Dynamic signal/train meshes are separate from bounded scenery chunks;
+the cab reports speed limit, next signal, distance, traffic and dwell/drive
+state. A tunnel headlight cone illuminates forward scenery. Optional local
+procedural electric traction/rail noise uses Web Audio only after a user
+enables it; no recordings or external assets are loaded.
+
+No 2D builder, saves, starter map, service routing or scoring data are
+changed. This is illustrative simulator logic, not actual NYC operating or
+signalling rules. Tests cover the reference, speed limits, direction and loop
+snapshots, both starter maps, automatic runs, a held-red manual-power test,
+signal clearance and automatic resumption, traffic toggle and renderer
+geometry. A real Windows/browser performance and audio smoke test is still
+needed.

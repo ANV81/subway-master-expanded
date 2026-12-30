@@ -29,7 +29,10 @@ const sandbox={console,document:{getElementById:elem,documentElement:{style:{set
     window:{parent,location:{origin:'http://localhost:8001'},addEventListener(k,v){events[k]=v}},
     performance:{now:()=>0},devicePixelRatio:1,requestAnimationFrame(){},Option:class{constructor(text,value){this.text=text;this.value=value}},Math,Error,Float32Array,Uint8Array};
 vm.createContext(sandbox);
+vm.runInContext(read('station-structures.js'),sandbox);
 vm.runInContext(read('route.js'),sandbox);
+vm.runInContext(read('operations.js'),sandbox);
+vm.runInContext(read('sound.js'),sandbox);
 vm.runInContext(read('engine.js'),sandbox);
 const run=code=>vm.runInContext(code,sandbox);
 const fixture={
@@ -67,6 +70,20 @@ for (const terrain of ['tunnel','elevated','surface','auto']){
     assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
     assert.equal(run('route.terrain'),terrain);
 }
+// Enable mixed traffic and force a stationary leading train in the next
+// block. The player must not pass its red signal even with power held.
+run('resetState(0); let boundary=ops.spacing; lead={active:true,s:boundary+route.carCount*16.65+9,speed:0,accel:0,doors:true,doorAnim:1,dwell:1000,target:1,finishing:false};state.s=boundary-30;state.speed=8;setNotch(3)');
+assert.equal(run('BNSDriveOps.nextSignal(ops,state.s,lead).aspect'),'stop');
+run('for(let i=0;i<1600;i++)update(.025);updateUI();render()');
+assert(run('state.s<boundary && state.speed===0 && state.protected'));
+assert.equal(elem('signal-aspect').attributes['data-aspect'],'stop');
+assert.equal(elem('limit').textContent.endsWith(' MPH'),true);
+run('lead.active=false;let beforeClear=state.s;for(let i=0;i<450;i++)update(.025)');
+assert(run('state.s>beforeClear+15 && !state.protected'));
+run('resetState(0)');
+assert(run('!!lead && lead.active'),'lead generated for normal route');
+elem('traffic').onclick();assert(run('!trafficEnabled && !lead'));
+elem('traffic').onclick();assert(run('trafficEnabled && !!lead'));
 for(const start of [0,1]){
     run('resetState('+start+');state.auto=true;for(let i=0;i<50000&&!state.ended;i++)update(.025);updateUI()');
     assert(run('state.ended && state.missed===0 && state.accuracy<8 && state.message[0]==="Run complete"'));
@@ -94,4 +111,4 @@ assert.throws(()=>model.build({...fixture,path:[[40.75,-73.98],[40.75,-73.98]]})
 assert.equal(model.build({...fixture,service:{...fixture.service,name:'SIRR',category:'light_rail'}}).carCount,4);
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming and invalid snapshot checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming and invalid snapshot checks passed.');

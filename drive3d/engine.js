@@ -7,12 +7,12 @@ function view(eye,target){let z=norm(vsub(eye,target)),x=norm(cross([0,1,0],z)),
 function perspective(f,aspect,n,fa){let t=1/Math.tan(f/2);return [t/aspect,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0]}
 function mm(a,b){let c=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)c[i*4+j]+=a[k*4+j]*b[i*4+k];return c}
 const canvas=$('world'),gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:false});
-let program,skyProgram,dynamicBuffer,skyBuffer,signTexture,loc={},skyLoc={};
+let program,skyProgram,dynamicBuffer,trafficBuffer,signalBuffer,skyBuffer,signTexture,loc={},skyLoc={};
 const STRIDE=12;
 const WORLD_VS=`attribute vec3 aPos;attribute vec3 aColor;attribute vec3 aNormal;attribute float aMat;attribute vec2 aUV;uniform mat4 uVP;uniform vec3 uEye;varying vec3 vColor;varying vec3 vP;varying vec3 vN;varying vec2 vUV;varying float vMat;varying float vDistance;void main(){gl_Position=uVP*vec4(aPos,1.);vColor=aColor;vP=aPos;vN=aNormal;vUV=aUV;vMat=aMat;vDistance=distance(aPos,uEye);}`;
 const WORLD_FS=`precision highp float;
 varying vec3 vColor;varying vec3 vP;varying vec3 vN;varying vec2 vUV;varying float vMat;varying float vDistance;
-uniform vec3 uEye;uniform vec3 uFog;uniform float uFar;uniform float uDay;uniform sampler2D uSigns;
+uniform vec3 uEye;uniform vec3 uFog;uniform vec3 uHead;uniform vec3 uHeadDir;uniform float uFar;uniform float uDay;uniform sampler2D uSigns;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
 float grain(vec2 p,float scale){return n2(p*scale);}
@@ -31,20 +31,23 @@ else if(m<11.5&&m>10.5){vec2 p=fract(vUV/.095)-.5;float dotShade=1.-smoothstep(.
 else if(m<12.5&&m>11.5){vec2 a=fract(vUV/vec2(2.4,1.1));float seam=step(.009,a.x)*step(.014,a.y);c*=mix(.65,.84+.16*n2(vUV*1.8)+.12*g,seam);}
 else if(m<13.5&&m>12.5){c*=.91+.045*abs(sin(vUV.y*25.))+.035*g;}
 else if(m<14.5&&m>13.5){c*=.73+.25*n2(vUV*11.)+.15*g;}
-c*=lit;float f=smoothstep(uFar*.15,uFar,vDistance);gl_FragColor=vec4(mix(c,uFog,f),1.);}`;
+vec3 ray=vP-uHead;float dist=length(ray);
+float cone=smoothstep(.83,.98,dot(normalize(ray+vec3(.0001)),uHeadDir));
+float head=(1.-uDay)*cone*(1.-smoothstep(10.,98.,dist))*.65;
+c*=lit+head;float f=smoothstep(uFar*.15,uFar,vDistance);gl_FragColor=vec4(mix(c,uFog,f),1.);}`;
 const SKY_VS=`attribute vec2 aSky;varying vec2 vSky;void main(){vSky=aSky*.5+.5;gl_Position=vec4(aSky,0.,1.);}`;
 const SKY_FS=`precision mediump float;varying vec2 vSky;uniform float uDay;uniform float uHeading;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),u.x),mix(h(i+vec2(0,1)),h(i+1.),u.x),u.y);}void main(){vec2 p=vSky;vec3 low=vec3(.80,.78,.69),hi=vec3(.34,.56,.73);vec3 sky=mix(low,hi,smoothstep(.05,.98,p.y));vec2 c=p*vec2(5.0,2.5)+vec2(uHeading*.22,0.);float cloud=.62*n(c)+.25*n(c*2.)+.13*n(c*5.);cloud=smoothstep(.55,.76,cloud)*smoothstep(.25,.8,p.y);sky=mix(sky,vec3(.92,.92,.88),cloud*.82);vec2 sunpos=vec2(.85,.64);float ds=length((p-sunpos)*vec2(1.65,1.));sky=mix(sky,vec3(.99,.89,.61),.18*exp(-ds*6.));gl_FragColor=vec4(mix(vec3(.075,.09,.10),sky,uDay),1.);}`;
 function shader(type,source){let sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh}
 function makeProgram(v,f){let p=gl.createProgram();gl.attachShader(p,shader(gl.VERTEX_SHADER,v));gl.attachShader(p,shader(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p}
-function setup(){program=makeProgram(WORLD_VS,WORLD_FS);skyProgram=makeProgram(SKY_VS,SKY_FS);for(const k of ['aPos','aColor','aNormal','aMat','aUV'])loc[k]=gl.getAttribLocation(program,k);for(const k of ['uVP','uEye','uFog','uFar','uDay','uSigns'])loc[k]=gl.getUniformLocation(program,k);skyLoc.aSky=gl.getAttribLocation(skyProgram,'aSky');skyLoc.uDay=gl.getUniformLocation(skyProgram,'uDay');skyLoc.uHeading=gl.getUniformLocation(skyProgram,'uHeading');dynamicBuffer=gl.createBuffer();skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+function setup(){program=makeProgram(WORLD_VS,WORLD_FS);skyProgram=makeProgram(SKY_VS,SKY_FS);for(const k of ['aPos','aColor','aNormal','aMat','aUV'])loc[k]=gl.getAttribLocation(program,k);for(const k of ['uVP','uEye','uFog','uHead','uHeadDir','uFar','uDay','uSigns'])loc[k]=gl.getUniformLocation(program,k);skyLoc.aSky=gl.getAttribLocation(skyProgram,'aSky');skyLoc.uDay=gl.getUniformLocation(skyProgram,'uDay');skyLoc.uHeading=gl.getUniformLocation(skyProgram,'uHeading');dynamicBuffer=gl.createBuffer();trafficBuffer=gl.createBuffer();signalBuffer=gl.createBuffer();skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 signTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 gl.enable(gl.DEPTH_TEST);}
-let route,points=[],total=0,stopD=[],samples=[],state,scene=[],camera='cab';
+let route,ops,lead=null,trafficEnabled=true,points=[],total=0,stopD=[],samples=[],state,scene=[],camera='cab';
 // The ordered sample path is copied from Trip Trace (not re-splined through stations).
-function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.points;total=route.total;stopD=route.stopD;samples=route.samples}
+function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;ops=BNSDriveOps.build(route)}
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
-function surfaceMode(){return BNSDriveRoute.surfaceMode(route)}
+function surfaceMode(s){return BNSDriveRoute.surfaceMode(route,s)}
 function pose(s){let p=horizontal(s),a=horizontal(s-2),b=horizontal(s+2),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2])){f=norm([b[0]-p[0],0,b[1]-p[1]]);if(!Math.hypot(f[0],f[2]))f=[0,0,-1]}return {p:[p[0],elevation(s),p[1]],f,r:[-f[2],0,f[0]]}}
 function point(s,x,y,absolute=false){let p=pose(s);return [p.p[0]+p.r[0]*x,absolute?y:p.p[1]+y,p.p[2]+p.r[2]*x]}
 function shade(c,s){return c.map(v=>clamp(v*s,0,1))}
@@ -110,7 +113,7 @@ function nearStation(s,dist=78){return BNSDriveRoute.nearStop(route,s,dist)}
 const SCENE_START=-144,CHUNK_METRES=120,MAX_SCENE_CHUNKS=18;
 const chunkCache=new Map();
 let staticCount=0;
-function clearChunks(){for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN}
+function clearChunks(){for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN;leadAt=NaN;signalKey=null}
 function chunkIndex(s){return Math.max(0,Math.floor((s-SCENE_START)/CHUNK_METRES))}
 function neededChunks(s,day){
     const range=mix(240,570,day),backward=camera==='nose',around=camera==='side'||camera==='orbit';
@@ -150,7 +153,9 @@ for(let s=start;s<end;s+=4){
  if(station){prism(s,e,left-.01,left+.04,1.22,3.26,[.76,.75,.67],false,5);prism(s,e,right-.04,right+.01,1.22,3.26,[.76,.75,.67],false,5);prism(s,e,left-.02,left+.07,3.23,3.43,[.18,.33,.34]);prism(s,e,right-.07,right+.02,3.23,3.43,[.18,.33,.34]);}
  }else{
  flat(s,e,-70,-6,-1.4,[.37,.41,.32],true,14);flat(s,e,2.3,70,-1.4,[.36,.40,.31],true,14);flat(s,e,-6,2.3,-1.4,[.28,.3,.27],true,10);
- if(surfaceMode()){prism(s,e,-6,2.4,-.48,-.14,ballast,false,2);for(let x of [2.65,-6.2])prism(s,e,x-.055,x+.055,.18,.95,[.33,.37,.31]);}
+ if(surfaceMode(s+2)){prism(s,e,-6,2.4,-.48,-.14,ballast,false,2);
+ if(y<-0.75){const lx=station?-10.9:-6.4,rx=station?6.8:3.1;for(const x of [lx,rx]){prism(s,e,x-.17,x+.17,-.35,Math.max(.55,-y),concrete,false,12);prism(s,e,x-.25,x+.25,Math.max(.55,-y),Math.max(.55,-y)+.13,steelDark);}}
+ for(let x of [2.65,-6.2])prism(s,e,x-.055,x+.055,.18,.95,[.33,.37,.31]);}
  else{prism(s,e,-6.15,2.7,-1.12,-.12,steelDark);prism(s,e,-6.18,-5.8,-.1,.72,steel);prism(s,e,2.36,2.74,-.1,.72,steel);prism(s,e,-6.22,-5.76,.66,.77,steel);prism(s,e,2.32,2.78,.66,.77,steel);
  flat(s,e,-9.1,5.0,-1.32,[.23,.26,.27],true,10);flat(s,e,-2.1,-2.02,-1.29,[.76,.67,.29],true);
  for(let x of [-10.4,6.15]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
@@ -163,7 +168,7 @@ for(let s=start;s<end;s+=4){
 }
 for(let s=start;s<end;s+=8){let y=elevation(s),under=y<-2.3,station=nearStation(s,88);
  if(under){box(s,-2,5.23,.62,.16,2.9,[.20,.23,.22]);box(s,-2,5.19,.49,.07,2.65,lamp,false,8);for(let x of [2.66,-6.1]){box(s,x,-.08,.18,5.68,.28,steel);box(s,x,.03,.35,.15,.48,steelDark);}}
- else if(!surfaceMode()&&y>1){box(s,-2,-1.4,.69,y+.67,.79,steelDark,true);box(s,-2,-1.4,.94,.6,1.12,concrete,true,12);box(s,-2,-.93,8.96,.55,.63,steel);for(let x of [-5.9,2.5]){beam(point(s,x,-.95),point(s,-2,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}}
+ else if(!surfaceMode(s)&&y>1){box(s,-2,-1.4,.69,y+.67,.79,steelDark,true);box(s,-2,-1.4,.94,.6,1.12,concrete,true,12);box(s,-2,-.93,8.96,.55,.63,steel);for(let x of [-5.9,2.5]){beam(point(s,x,-.95),point(s,-2,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}}
  if(station){for(let x of [5.17,-9.17]){let outward=x>0?1:-1,inside=x-outward*2.5;
  box(s,x,1.13,.23,3.45,.23,steel);box(s,x,1.13,.5,.12,.5,steelDark);box(s,x,1.29,.29,.12,.29,steel);box(s,x,4.12,.37,.24,.38,steel);
  if(!under){box(s,x-outward*1.2,4.2,2.6,.14,.17,steel);beam(point(s,x,3.15),point(s,inside,4.33),.12,steel);beam(point(s,x,4.2),point(s+3,inside,4.44),.075,steel);box(s,x,1.15,.06,1.05,.12,steel);box(s,x+outward*.45,1.15,.08,1.05,.08,steelDark);}
@@ -176,7 +181,7 @@ for(let s=start;s<end;s+=8){let y=elevation(s),under=y<-2.3,station=nearStation(
  }
 }
 for(let s=start;s<end;s+=24){if(elevation(s)<-2.3)continue;
- for(let side of [-1,1]){let n=s+side*31,isSurface=surfaceMode();let x=side*(isSurface?18:17)+(side===-1?-3:0),h=isSurface?4+noise(n)*9:10+noise(n)*29,w=10+noise(n+1)*5,l=17+noise(n+2)*5;let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
+ for(let side of [-1,1]){let n=s+side*31,isSurface=surfaceMode(s);let x=side*(isSurface?18:17)+(side===-1?-3:0),h=isSurface?4+noise(n)*9:10+noise(n)*29,w=10+noise(n+1)*5,l=17+noise(n+2)*5;let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
  if((Math.floor(s/24)+side+90)%6===0){flat(s-10,s+10,side>0?4:-58,side>0?58:-8,-1.29,[.26,.28,.27],true,10);for(let j=0;j<6;j++)flat(s-9+j*1.6,s-8.4+j*1.6,side>0?4.5:-13,side>0?9.8:-7.9,-1.27,[.76,.75,.68],true);continue;}
  box(s,x,-1.4,w,h,l,color,true,brick?4:12);
  box(s,x,h-1.4,w+.45,.32,l+.45,shade(color,.82),true);box(s,x,h-1.07,w*.7,.13,l*.78,[.32,.33,.32],true,12);box(s+3,x,h-1.0,2.2,1.5,3.1,[.38,.38,.34],true,12);
@@ -192,7 +197,8 @@ for(let i=0;i<stopD.length;i++){let s=stopD[i],st=route.stops[i];if(s<start||s>=
  let x=side>0?4.95:-8.95;for(let q of [-48,-16,16,48]){signAt(s+q,x,st,side)}
  for(let j=0;j<5;j++){let z=s-42+19*j,xx=(side>0?3.65:-7.65)+.5*noise(s+j+side);if(noise(s+j*3+side)>.23)person(z,xx,j+3*side);}
  }
- for(let x of [-5.3,1.67]){box(s+7,x,.12,.15,2.55,.15,steelDark);box(s+7,x,2.53,.4,.82,.35,[.09,.13,.13]);cylBetween(point(s+6.80,x,2.95),point(s+6.66,x,2.95),.10,[.25,.91,.55],8,10);cylBetween(point(s+6.8,x,2.68),point(s+6.68,x,2.68),.085,[.14,.19,.15],0,10);}
+ for(let x of [-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+
 }
     const data=new Float32Array(scene),buffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
@@ -206,7 +212,7 @@ function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38
  cylBetween(point(s+.02,x,y+1.28),point(s+.02,x,y+1.38),.055,skin,0,8);
  let cen=point(s+.02,x,y+1.47),radx=.114;for(let i=0;i<6;i++){let t0=-Math.PI/2+i*Math.PI/6,t1=t0+Math.PI/6;for(let j=0;j<10;j++){let a=j*2*Math.PI/10,b=a+2*Math.PI/10;let p=(t,theta)=>vadd(cen,[radx*Math.cos(t)*Math.cos(theta),.151*Math.sin(t),radx*Math.cos(t)*Math.sin(theta)]);quad(p(t0,a),p(t0,b),p(t1,b),p(t1,a),i>=4?[.19,.15,.12]:skin);}}
 }
-function trainMesh(s){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73],door=state.doorAnim??0;
+function trainMesh(s,door=0){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
 let count=route.carCount;
 
 for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=pose(mid),a=horizontal(mid-6.7),b=horizontal(mid+6.7),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
@@ -263,18 +269,57 @@ function cameraPose(s){let under=elevation(s)<-2.3,eye,target;
  else {eye=point(s+.16,0,camera==='cab'?2.48:2.10);target=point(s+28,0,camera==='cab'?2.26:2.08)}
  return {eye,target}
 }
+let signalKey=null,signalCount=0,leadAt=NaN,leadDoor=NaN,leadCount=0;
+const signalColors={stop:[1,.075,.045],caution:[1,.72,.07],clear:[.11,1,.49]};
+function drawOperationalSignals(s,day){
+    const range=mix(210,570,day),blocks=[];
+    for(let b=Math.max(ops.spacing,Math.floor((s-100)/ops.spacing)*ops.spacing);b<total&&b<s+range;b+=ops.spacing)
+        blocks.push([b,BNSDriveOps.signalAspect(ops,b,lead)]);
+    const key=blocks.map(b=>b.join(':')).join('|');
+    if(key!==signalKey){
+        signalKey=key;scene=[];
+        for(const [b,aspect] of blocks){
+            const x=1.85;
+            box(b,x,.05,.24,.18,.25,[.26,.30,.30]);box(b,x,.17,.115,2.55,.115,[.20,.25,.26]);
+            box(b,x,2.46,.42,1.08,.35,[.07,.105,.11]);
+            for(const [name,y] of [['stop',3.32],['caution',2.99],['clear',2.66]]){
+                cylBetween(point(b-.18,x,y),point(b-.25,x,y),.122,[.04,.055,.055],0,12);
+                cylBetween(point(b-.26,x,y),point(b-.29,x,y),.085,name===aspect?signalColors[name]:[.095,.12,.12],name===aspect?8:0,12);
+            }
+        }
+        const mesh=new Float32Array(scene);signalCount=mesh.length/STRIDE;
+        gl.bindBuffer(gl.ARRAY_BUFFER,signalBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);
+    }
+    if(signalCount)drawBuffer(signalBuffer,signalCount);
+}
+function drawLeadTrain(s,day){
+    if(!lead||!lead.active||lead.s-route.carCount*16.65>s+mix(200,565,day)||lead.s<s-110)return;
+    if(!Number.isFinite(leadAt)||Math.abs(lead.s-leadAt)>.65||Math.abs(lead.doorAnim-leadDoor)>.035){
+        const mesh=trainMesh(lead.s,lead.doorAnim);gl.bindBuffer(gl.ARRAY_BUFFER,trafficBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);
+        leadCount=mesh.length/STRIDE;leadAt=lead.s;leadDoor=lead.doorAnim;
+    }
+    if(leadCount)drawBuffer(trafficBuffer,leadCount);
+}
 function render(){if(!gl||!state)return;let width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5)),height=Math.round(canvas.clientHeight*Math.min(devicePixelRatio,1.5));if(width===0||height===0)return;if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);let s=state.s,{eye,target}=cameraPose(s);let day=smooth((eye[1]+2)/4.7),fog=[mix(.075,.69,day),mix(.095,.73,day),mix(.105,.72,day)];gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.disable(gl.DEPTH_TEST);gl.useProgram(skyProgram);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc.aSky);gl.vertexAttribPointer(skyLoc.aSky,2,gl.FLOAT,false,8,0);gl.uniform1f(skyLoc.uDay,day);gl.uniform1f(skyLoc.uHeading,Math.atan2(target[0]-eye[0],target[2]-eye[2]));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
- gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='side'?67:66)*rad,width/height,.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(s,day);
- if(camera!=='cab'&&camera!=='front'){let d=state.doorAnim??0;if(meshRoute!==route||!Number.isFinite(meshAt)||Math.abs(s-meshAt)>.09||Math.abs(d-meshDoor)>.018){let mesh=trainMesh(s);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);meshCount=mesh.length/STRIDE;meshAt=s;meshDoor=d;meshRoute=route}drawBuffer(dynamicBuffer,meshCount)}
+ gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='side'?67:66)*rad,width/height,.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uHead,point(s+.2,0,.95));gl.uniform3fv(loc.uHeadDir,pose(s).f);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(s,day);drawOperationalSignals(s,day);drawLeadTrain(s,day);
+ if(camera!=='cab'&&camera!=='front'){let d=state.doorAnim??0;if(meshRoute!==route||!Number.isFinite(meshAt)||Math.abs(s-meshAt)>.28||Math.abs(d-meshDoor)>.018){let mesh=trainMesh(s,d);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);meshCount=mesh.length/STRIDE;meshAt=s;meshDoor=d;meshRoute=route}drawBuffer(dynamicBuffer,meshCount)}
 }
 let meshRoute=null;
-const SPEED_LIMIT=35*0.44704,notchLabels=['Full service','Service brake','Light brake','Coast','Power 1','Power 2','Power 3'];
+const notchLabels=['Full service','Service brake','Light brake','Coast','Power 1','Power 2','Power 3'];
 function setMessage(title,desc){state.message=[title,desc]}
 function setNotch(n,manual=true){if(state.ended)return;if(state.emergency){setMessage('Emergency brake active','Bring the train to a full stop and release the emergency brake first.');return}if(manual){state.auto=false}if(n>0&&(state.doors||state.doorAnim>.025)){setMessage('Door interlock','Close the doors before applying power.');return}state.notch=clamp(n,-3,3)}
-function handleDoors(manual=true){if(state.ended)return;if(manual)state.auto=false;if(state.doors){state.doors=false;state.dwell=0;if(state.departPending){state.departPending=false;state.served++;state.target++;if(state.target>=stopD.length){state.ended=true;state.notch=0;setMessage('Run complete','All driving stops finished. Restart or return to the map to select another service.');return}setMessage('Ready to depart','Doors secured. Apply power when ready.')}return}if(state.speed>.12){setMessage('Door interlock','Stop the train before attempting to open the doors.');return}let dist=stopD[state.target]-state.s;if(Math.abs(dist)>8){setMessage('Not at a platform','Stop within 26 ft of the next station marker to open the doors.');return}state.doors=true;state.notch=0;state.speed=0;state.accuracy=Math.abs(dist);state.departPending=true;state.dwell=2.5;setMessage('Platform stop served','Doors open. Close them before departing.')}
+function handleDoors(manual=true){if(state.ended)return;if(manual)state.auto=false;if(state.doors){state.doors=false;state.dwell=0;if(state.departPending){state.departPending=false;state.served++;state.target++;if(state.target>=stopD.length){state.ended=true;state.notch=0;setMessage('Run complete','All driving stops finished. Restart or return to the map to select another service.');return}setMessage('Ready to depart','Doors secured. Apply power when ready.')}return}if(state.speed>.12){setMessage('Door interlock','Stop the train before attempting to open the doors.');return}let dist=stopD[state.target]-state.s;if(Math.abs(dist)>8){setMessage('Not at a platform','Stop within 26 ft of the next station marker to open the doors.');return}state.doors=true;state.notch=0;state.speed=0;state.accel=0;state.accuracy=Math.abs(dist);state.departPending=true;state.dwell=ops.profile.dwell;setMessage('Platform stop served','Doors open. Close them before departing.')}
 function setEmergency(){if(state.ended)return;if(state.emergency&&state.speed<.1){state.emergency=false;state.notch=0;setMessage('Emergency released','Train secure. Resume when ready.');return}state.auto=false;state.emergency=true;state.notch=-3;setMessage('Emergency brake','Full emergency braking applied. Release when stopped.')}
-function resetState(startIndex){state={s:stopD[startIndex],speed:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,accuracy:null,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']}}
+function resetState(startIndex){
+    state={s:stopD[startIndex],speed:0,accel:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,accuracy:null,protected:false,elapsed:0,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']};
+    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
+}
+function toggleTraffic(){
+    trafficEnabled=!trafficEnabled;
+    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
+    updateUI();render();
+}
 function configureRoute(snapshot){
     buildPath(snapshot);
     document.documentElement.style.setProperty('--route',route.color);
@@ -288,33 +333,68 @@ function configureRoute(snapshot){
     const visits=new Map();route.stops.forEach(st=>visits.set(st.name,(visits.get(st.name)||0)+1));
     $('start').replaceChildren(...route.stops.slice(0,-1).map((st,i)=>new Option(st.name+(visits.get(st.name)>1?' (visit '+(i+1)+')':''),i)));
     $('start').value='0';$('terrain').value='auto';
+    $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station visits matched to MTA structures':'Category-based scenery';
     resetState(0);
 }
 function cameraMode(c){camera=c;document.body.classList.toggle('cab-mode',c==='cab');$('cab').classList.toggle('show',c==='cab');for(let name of CAMERAS){$(name+'-button').classList.toggle('selected',c===name);$(name+'-button').setAttribute('aria-pressed',c===name)} canvas.style.cursor=c==='orbit'?'grab':'default';}
 function toggleAuto(){if(state.ended)return;if(state.emergency){setMessage('Emergency brake active','Release the emergency brake when stopped before enabling auto drive.');return}state.auto=!state.auto;if(state.auto){setMessage('Automatic driving','The controller will accelerate, brake for stops and cycle the doors.')}else{state.notch=0;setMessage('Manual operation','Automatic driving released. You have the controller.')}updateUI()}
-function update(dt){let a=state;if(a.paused)return;let goal=a.doors?1:0;a.doorAnim=clamp((a.doorAnim||0)+Math.sign(goal-(a.doorAnim||0))*Math.min(Math.abs(goal-(a.doorAnim||0)),dt*1.8),0,1);if(a.ended)return;let target=stopD[a.target],dist=target-a.s;
- if(a.auto){if(a.doors){a.dwell-=dt;if(a.dwell<=0)handleDoors(false);return}let desired=Math.min(SPEED_LIMIT-.35,Math.sqrt(Math.max(0,2*.8*Math.max(0,dist-1.5))));if(dist<=5&&a.speed<.12){a.speed=0;handleDoors(false);return}if(a.speed>desired+.25)a.notch=-3;else if(a.speed>desired-.25)a.notch=0;else if(a.speed<desired-1.2)a.notch=3;else a.notch=1}
- if(a.doors||a.doorAnim>.025){a.speed=0;return}
- let force=a.emergency?-2.1:a.notch<0?a.notch*.43:a.notch>0?a.notch*.38:0;let drag=a.speed>0?.04+0.0015*a.speed*a.speed:0;let old=a.speed;a.speed=clamp(a.speed+(force-drag)*dt,0,23);let increment=(old+a.speed)/2*dt;a.s+=increment;
- if(a.s>=total+8){a.s=total+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return}
- if(a.s>target+8&&a.target<stopD.length-1){a.missed++;a.target++;setMessage('Station missed','Continue to the next stop. Restart to practice this station.')}
- else if(a.s>target+8&&a.target===stopD.length-1){a.speed=0;a.notch=0;a.ended=true;setMessage('Terminal overrun','You passed the stopping marker. Restart to improve your braking.')}
+function update(dt){
+    let a=state;if(a.paused)return;
+    let goal=a.doors?1:0;
+    a.doorAnim=clamp((a.doorAnim||0)+Math.sign(goal-(a.doorAnim||0))*Math.min(Math.abs(goal-(a.doorAnim||0)),dt*1.8),0,1);
+    if(a.ended)return;
+    a.elapsed+=dt;
+    BNSDriveOps.updateLead(ops,lead,dt);
+    let target=stopD[a.target],dist=target-a.s;
+    const auth=BNSDriveOps.authority(ops,a.s,lead);
+    if(a.doors){a.dwell=Math.max(0,a.dwell-dt);if(a.auto&&a.dwell<=0)handleDoors(false);a.speed=0;a.accel=0;a.protected=false;return;}
+    if(a.doorAnim>.025){a.speed=0;a.accel=0;return;}
+    if(a.auto){
+        if(dist<=1.3&&dist>=-1.3&&a.speed<.28){
+            // Final low-speed positioning avoids stopping centimetres short
+            // forever on very short authored segments.
+            a.s=target;a.speed=0;a.accel=0;handleDoors(false);return;
+        }
+        const desired=BNSDriveOps.targetSpeed(ops,a.s,target,lead);
+        a.notch=BNSDriveOps.autoNotch(a.speed,desired);
+    }
+    const protection=Math.min(BNSDriveOps.permittedAt(ops,a.s)+.75,BNSDriveOps.stopSpeed(auth.remaining,1.2));
+    a.protected=!a.emergency&&(a.speed>protection+.30||protection<.05&&a.notch>0);
+    const old=a.s;
+    BNSDriveOps.stepMotion(ops,a,a.protected?-3:a.notch,dt,a.emergency);
+    // Training simulator's fail-safe: never cross a red authority or collide
+    // with the leading train, even if manual power is held at a red signal.
+    if(Number.isFinite(auth.stop)&&a.s>auth.stop){a.s=Math.max(old,auth.stop-.1);a.speed=0;a.accel=0;a.protected=true;}
+    if(a.auto&&a.s>=target&&target<=auth.stop){
+        a.s=target;a.speed=0;a.accel=0;
+    }
+    if(a.s>=total+8){a.s=total+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return;}
+    if(a.s>target+8&&a.target<stopD.length-1){a.missed++;a.target++;setMessage('Station missed','Continue to the next stop. Restart to practice this station.');}
+    else if(a.s>target+8&&a.target===stopD.length-1){a.speed=0;a.notch=0;a.ended=true;setMessage('Terminal overrun','You passed the stopping marker. Restart to improve your braking.');}
 }
 function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stopD[a.target]-a.s:0,mph=Math.round(a.speed/0.44704),notch=a.emergency?'EMERG':notchLabels[a.notch+3];
- $('speed').textContent=mph;$('speed').style.color=mph>35?'#ff9385':'';$('desk-speed').textContent=String(mph).padStart(2,'0')+' MPH';$('desk-notch').textContent=a.emergency?'E':a.notch===0?'N':a.notch>0?'P'+a.notch:'B'+(-a.notch);$('controller-name').textContent=notch;
+ const limit=Math.round(BNSDriveOps.limitAt(ops,a.s)/BNSDriveOps.MPH),auth=BNSDriveOps.authority(ops,a.s,lead);
+ $('limit').textContent=limit+' MPH';$('speed').textContent=mph;$('speed').style.color=mph>limit+1?'#ff9385':'';$('desk-speed').textContent=String(mph).padStart(2,'0')+' MPH';$('desk-notch').textContent=a.emergency?'E':a.notch===0?'N':a.notch>0?'P'+a.notch:'B'+(-a.notch);$('controller-name').textContent=notch;
  for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
  $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
  let name=a.ended?'Run ended':route.stops[a.target].name; $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
- let y=elevation(a.s);$('env').textContent=(surfaceMode()?'Surface / open cut':y<-2.3?'Underground':y>4?'Elevated viaduct':'Portal / grade transition')+' · approx.';
+ let y=elevation(a.s);$('env').textContent=(y<-2.3?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ const signal=auth.next,aspect=signal.s===null?'end':signal.aspect;
+ $('signal-aspect').textContent=({clear:'CLEAR',caution:'CAUTION',stop:'STOP',end:'TERMINAL'})[aspect];
+ $('signal-aspect').setAttribute('data-aspect',aspect);
+ $('signal-distance').textContent=signal.s===null?'End of route':Math.round(signal.distance*3.28084)+' ft ahead';
+ $('traffic').textContent=trafficEnabled?'Traffic on':'Traffic off';$('traffic').setAttribute('aria-pressed',String(trafficEnabled));
+ $('traffic-state').textContent=lead&&lead.active?Math.max(0,Math.round((lead.s-route.carCount*16.65-a.s)*3.28084))+' ft to train ahead':trafficEnabled?'Track clear':'Traffic disabled';
+ $('dwell-time').textContent=a.doors?Math.ceil(a.dwell)+' s':a.protected?'Brake protection':a.auto?'Auto driving':'Manual';
  let percent=clamp(Math.round((a.s-stopD[a.startIndex])/(total-stopD[a.startIndex])*100),0,100);$('progress').style.width=percent+'%';$('progress-label').textContent=percent+'% of run · '+(Math.max(0,total-stopD[a.startIndex])/1000).toFixed(1)+' km';
- $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.message[1];updateLever();updateDial(mph);drawMini();}
+ $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.protected?'Brake protection':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Waiting for signal':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.protected?'Speed or signal protection is applying braking.':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Automatic driving will resume when the block clears.':a.message[1];updateLever();updateDial(mph);drawMini();}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function pause(){if(!state.ended)state.paused=!state.paused}
 function restart(){resetState(+$('start').value);buildScene();updateUI();render()}
-function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('terrain').onchange=()=>{route.terrain=$('terrain').value;buildScene();updateUI();render()};$('start').onchange=restart;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
+function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{route.terrain=$('terrain').value;ops=BNSDriveOps.build(route);buildScene();updateUI();render()};$('start').onchange=restart;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
 let last=performance.now(),lastUI=0;
-function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));render();if(now-lastUI>75){updateUI();lastUI=now}requestAnimationFrame(tick)}
+function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}
 function setupControls(){
  const lever=$('lever'),dial=$('dial');
  for(let i=0;i<=12;i++){let a=(-135+i*22.5)*rad,t=document.createElement('span');t.className='tick'+(i%2===0?' major':'')+(i>=9?' red':'');t.style.left=(50+40*Math.sin(a))+'%';t.style.top=(50-40*Math.cos(a))+'%';t.style.transform='translate(-50%,-50%) rotate('+(-135+i*22.5)+'deg)';t.style.transformOrigin='center';dial.appendChild(t)}
@@ -331,11 +411,12 @@ function setupControls(){
  const releaseOrbit=()=>{orbitDrag=null;canvas.style.cursor=camera==='orbit'?'grab':'default'};canvas.addEventListener('pointerup',releaseOrbit);canvas.addEventListener('pointercancel',releaseOrbit);canvas.addEventListener('lostpointercapture',releaseOrbit);
 }
 function updateLever(){let a=state,lever=$('lever'),text=a.emergency?'Emergency':notchLabels[a.notch+3];$('lever-grip').style.top=(9+(3-a.notch)*82/6)+'%';lever.setAttribute('aria-valuenow',a.notch);lever.setAttribute('aria-valuetext',text);lever.setAttribute('aria-disabled',a.ended||a.emergency);lever.classList.toggle('locked',a.ended||a.emergency)}
-function updateDial(mph){$('dial-needle').style.transform='translate(-50%,0) rotate('+(45+clamp(mph,0,60)/60*270)+'deg)'}
+function updateDial(mph){$('dial-needle').style.transform='translate(-50%,0) rotate('+(45+clamp(mph,0,80)/80*270)+'deg)'}
 function drawMini(){let mini=$('mini'),ctx=mini.getContext('2d');if(!ctx)return;let w=mini.width,h=mini.height,margin=27;ctx.clearRect(0,0,w,h);ctx.fillStyle='#0e1e24';ctx.fillRect(0,0,w,h);
  let {minX:minx,maxX:maxx,minZ:minz,maxZ:maxz}=route.bounds,dx=Math.max(maxx-minx,10),dz=Math.max(maxz-minz,10),scale=Math.min((w-2*margin)/dx,(h-2*margin)/dz),cx=(minx+maxx)/2,cz=(minz+maxz)/2,px=p=>[w/2+(p[0]-cx)*scale,h/2+(p[1]-cz)*scale];ctx.strokeStyle='#263a41';ctx.lineWidth=1;for(let x=20;x<w;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}for(let y=20;y<h;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
  ctx.strokeStyle=route.color;ctx.lineWidth=8;ctx.lineJoin='round';ctx.beginPath();for(let i=0,step=Math.max(1,Math.ceil(samples.length/500));i<samples.length;i+=step){let p=px([samples[i].x,samples[i].z]);if(i===0)ctx.moveTo(...p);else ctx.lineTo(...p)}ctx.lineTo(...px([samples.at(-1).x,samples.at(-1).z]));ctx.stroke();
  for(let i=0;i<points.length;i++){if(i!==0&&i!==points.length-1&&i!==state.target&&i%Math.max(1,Math.ceil(points.length/150))!==0)continue;let [x,y]=px(points[i]);ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fillStyle=i<state.target?'#a1d7ba':'#f0e6d2';ctx.fill();ctx.strokeStyle='#101e24';ctx.lineWidth=3;ctx.stroke()}
+ if(lead&&lead.active){let [lx,ly]=px(horizontal(clamp(lead.s,0,total)));ctx.fillStyle='#f88e82';ctx.fillRect(lx-4,ly-4,8,8)}
  let [x,y]=px(horizontal(clamp(state.s,0,total)));ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fillStyle='#e9c578';ctx.fill();ctx.strokeStyle='#0b1a1f';ctx.lineWidth=4;ctx.stroke();
 }
 

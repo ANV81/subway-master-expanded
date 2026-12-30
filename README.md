@@ -236,17 +236,40 @@ The speedometer, stop distance, route position and stopping accuracy update
 as you drive. **Back to map** or Escape closes the viewer without changing
 your network, save, demand, ridership or rating.
 
-Scenery is procedural and illustrative. The network currently stores
-horizontal geometry, not elevations, building footprints, platform lengths,
-trackside signals, traffic or fleet assignments. Auto scenery approximates
-the 1 and 7 pilot corridors and uses category-based defaults elsewhere;
-choose Underground, Elevated or Surface to preview any service. Generic
-train geometry and a common 35 mph driving limit are used, not an exact
-model of NYC stock or operations. This first network-backed release is
-single-player with no other moving trains, junction switching or collision
-simulation. It runs locally through the existing launcher with WebGL;
-no extra download, account, API key, map service or asset server is needed.
-If WebGL is unavailable or interrupted, return to the map and relaunch.
+### Automatic operation and scenery
+
+Drive 3D automatically selects landscapes from a bundled factual reference
+of 496 MTA subway/SIR station structure records, retrieved December 30, 2026,
+from [MTA Subway Stations (NY State Open Data)](https://data.ny.gov/Transportation/MTA-Subway-Stations/39hk-dx4f).
+Station proximity, service bullet and name similarity match the selected
+network to reference records; custom and unmatched stations use nearby
+matched anchors or category-based defaults. Subway, elevated, viaduct,
+open-cut, embankment and at-grade stations influence the generated scene.
+The MTA data describes structures at stations, not surveyed rail elevations,
+so the interstation grades, portals, streets, buildings and platforms remain
+illustrative. Underground, Elevated and Surface overrides remain available.
+The data is local and no API requests are needed during driving. To update the
+reference, optionally run `python tools/build-drive3d-structures.py` with
+internet access.
+
+The cab's speed limit changes with the transit category, served-station
+approaches and track curvature. Auto drive anticipates restrictions and
+braking distances, automatically opens doors, waits for a category-based
+boarding dwell, then closes them and proceeds to the next stop. A simulated
+leading train drives the same service; block signals respond to its occupancy.
+Clear, Caution and Stop aspects appear in the scene and instrument display.
+Automatic protection brakes for excessive speed or unsafe authority, even
+under manual control; it releases when the obstruction clears. Traffic can
+be switched off for independent practice. There is no leading train on runs
+too short to provide separation. The optional Sound button enables original
+procedural traction and rolling noise; sound is off by default.
+
+Train geometry and operation remain generic, not exact MTA fleet or signal
+logic. The simulation has one leading train and synthetic blocks, not live
+positions, dispatch timetables, junction switching or real-world operating
+instructions. The existing Windows/local launcher is sufficient; WebGL is
+required and no account or external asset server is needed. If graphics or
+sound are unavailable, the 2D game remains usable.
 
 ## Validate and test
 

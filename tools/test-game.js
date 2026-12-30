@@ -2131,14 +2131,16 @@ function assertNoInactiveLinks(run) {
     run('trip_trace_advance(1000);trip_trace_tick(0);trip_trace_cancel_frame();');
     assert.equal(run('trip_trace.elapsed'),0);
     run('trip_trace_close()');
-    // An added stop on a shared stem is inserted at both traversals. Removing
-    // the stop converts its point to pass-through geometry without losing the loop.
+    // An added stop on a shared stem is inserted at both traversals. Deleting
+    // it must undo those insertions in BOTH explicit itineraries.
+    var stemBefore=run('JSON.stringify([loopB.loop_path,loopD.loop_path])');
     run('loopB.insert_station(9);redraw_all_lines()');
     assert.equal(run('loopB.draw_map.filter(p=>p===9).length'),2);
     assert(run('loopB.stations.filter(p=>p===9).length===1'));
     assert(run('loopD.draw_map.filter(p=>p===9).length===2 && !loopD.stations.includes(9)'));
     run('loopB.remove_station(9);redraw_all_lines();regenerate_popups()');
     assert(run('loopB.loop_path&&loop_is_closed(loopB)&&!loopB.draw_map.includes(9)&&!N_stations[9].active'));
+    assert.equal(run('JSON.stringify([loopB.loop_path,loopD.loop_path])'),stemBefore);
     assert(run('loopB.control_points.every(pair=>pair.flat().every(Number.isFinite))'));
     const loopSave=snapshot(run);
     assert(loopSave.lines.some(l=>l.loop_path&&l.loop_path.points.some(p=>typeof p==='object')));
@@ -2274,10 +2276,10 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('JSON.stringify(trimLine.loop_path.terminals)'),'[2]');
     assert.equal(run('trip_trace_service_route(trimLine,true)'),null);
     assert(run('trip_trace_service_route(trimLine,false).length===4 && trimLine.tracks.length===4'));
-    // A deleted ordinary stop between surviving stops must remain useful
-    // geometry, rather than destroying an active shared route or circuit.
+    // A deleted ordinary stop between surviving stops reconnects the
+    // circuit, rather than leaving an invisible station-shaped kink.
     run("delete_station_event.call($('<div id=delete-1>')[0])");
-    assert(run('trimLine.loop_path.points.some(p=>p.lat===40.76&&p.lng===-73.97)'));
+    assert.equal(run('JSON.stringify(trimLine.loop_path.points)'),'[0,2,3,0]');
     assert.equal(run('JSON.stringify(loop_visit_stops(trimLine))'),'[0,2,3,0]');
     var trimmedSave=snapshot(run);
     load(run,trimmedSave);
@@ -2326,6 +2328,119 @@ function assertNoInactiveLinks(run) {
     assert(run('!trimLine.loop_path.points.some(p=>loop_points_equal(p,emptyPoint)) && trimLine.loop_path.direction==="reverse"'));
     assert.equal(run('trip_trace_service_route(trimLine,false)'),null);
     assert(run('trip_trace_service_route(trimLine,true).length>0'));
+
+    // Build beyond both ends of a directional loop, starting with a
+    // retraced seam and a separately marked turnaround on the circuit.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var growLine=find_line_by_name('A'), growShared=find_line_by_name('C'), growOther=find_line_by_name('D');
+      [[40.72,-74],[40.73,-74],[40.745,-73.997],[40.745,-74.003],[40.76,-74]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Grow '+i,'Test'));
+      });
+      [0,1,2,3,4].forEach(id=>growLine.insert_station_at_pos(id,growLine.stations.length));
+      [0,1].forEach(id=>growShared.insert_station_at_pos(id,growShared.stations.length));
+      set_loop_path(growLine,{direction:'forward',points:[0,1,2,4,3,1,0],terminals:[4]});
+      set_loop_path(growShared,{direction:'both',points:[0,1]});
+      N_active_line=growLine;
+      function testBuild(route,lat,lng){geocode_to_station({latlng:L.latLng(lat,lng),name:'Added stop',info:'Test'},route,'None','None');}
+      testBuild(growLine,40.71,-74);
+      testBuild(growLine,40.70,-74);`);
+    assert.equal(run('JSON.stringify(growLine.loop_path.points)'),'[6,5,0,1,2,4,3,1,0,5,6]');
+    assert(run('loop_station_is_terminal(growLine,6)&&!loop_station_is_terminal(growLine,0)&&!loop_station_is_terminal(growLine,5)'));
+    assert(run('growLine.tracks[0]===growLine.tracks.at(-1)&&growLine.track_reversed.at(-1)'));
+    assert.equal(run('JSON.stringify(growShared.loop_path.points)'),'[0,1]');
+    // Beyond a designated internal turnaround, retain BOTH approaches,
+    // build one common out-and-back stem, and move the terminal indicator.
+    run(`testBuild(growLine,40.77,-74);
+      testBuild(growOther,40.78,-74);
+      build_to_station_event.call($('<div id="build-8" class="line-'+growLine.id+'">')[0]);`);
+    assert.equal(run('JSON.stringify(growLine.loop_path.points)'),'[6,5,0,1,2,4,7,8,7,4,3,1,0,5,6]');
+    assert.equal(run('JSON.stringify(growLine.loop_path.terminals)'),'[8]');
+    assert(run('loop_station_is_terminal(growLine,8)&&!loop_station_is_terminal(growLine,4)&&!loop_station_is_terminal(growLine,7)'));
+    assert(run('growLine.tracks[6]===growLine.tracks[7] && growLine.track_reversed[7]!==growLine.track_reversed[6]'));
+    assert(run('growOther.has_station(8)&&growOther.stations.length===1'));
+    assert(run('trip_trace_service_route(growLine,true)===null&&trip_trace_service_route(growLine,false).length===14'));
+    // Building in the middle of existing track still subdivides all
+    // traversals and shared geometry, without changing any other stops.
+    run('testBuild(growLine,40.725,-74)');
+    assert.equal(run('JSON.stringify(growShared.loop_path.points)'),'[0,9,1]');
+    assert(run('!growShared.has_station(9)&&growLine.stations.filter(id=>id===9).length===1'));
+    assert.equal(run('JSON.stringify(growLine.loop_path.points)'),'[6,5,0,9,1,2,4,7,8,7,4,3,1,9,0,5,6]');
+    var grownSave=snapshot(run);
+    load(run,grownSave);
+    run("growLine=find_line_by_name('A');growShared=find_line_by_name('C');growOther=find_line_by_name('D');");
+    assert.deepEqual(snapshot(run).lines,grownSave.lines);
+    assert(run('growLine.control_points.every(pair=>pair.flat().every(Number.isFinite))'));
+    // Shrinking again restores the previous marked turnaround, even when
+    // the removed stop continues serving another route.
+    run(`remove_line_from_station_event.call($('<div id="8:'+growLine.id+'">')[0]);`);
+    assert.equal(run('JSON.stringify(growLine.loop_path.terminals)'),'[7]');
+    assert(run('growOther.has_station(8)&&N_stations[8].active'));
+    run("delete_station_event.call($('<div id=delete-7>')[0])");
+    assert.equal(run('JSON.stringify(growLine.loop_path.terminals)'),'[4]');
+    assert.equal(run('JSON.stringify(growLine.loop_path.points)'),'[6,5,0,9,1,2,4,3,1,9,0,5,6]');
+    // Open itineraries extend without adding a return leg. A pure
+    // unmarked circuit, by contrast, still inserts new stops in its ring.
+    run(`var growCircle=find_line_by_name('E');
+      [1,2,3,4].forEach(id=>growCircle.insert_station_at_pos(id,growCircle.stations.length));
+      set_loop_path(growCircle,{direction:'reverse',points:[1,2,4,3,1]});
+      testBuild(growShared,40.71,-74.004);testBuild(growShared,40.74,-74);
+      testBuild(growCircle,40.77,-74);`);
+    assert.equal(run('JSON.stringify(growShared.loop_path.points)'),'[10,0,9,1,11]');
+    assert(run('!loop_is_closed(growShared)&&loop_station_is_terminal(growShared,10)&&loop_station_is_terminal(growShared,11)'));
+    assert(run('loop_simple_circuit(growCircle)&&growCircle.loop_path.direction==="reverse"&&!loop_station_is_terminal(growCircle,12)'));
+
+    // Off-edge infill on a ring shared by two one-way services must undo
+    // both physical subdivisions when the new station is deleted.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var insideA=find_line_by_name('A'),insideB=find_line_by_name('B'),insideC=find_line_by_name('C');
+      [[40.75,-74],[40.76,-74],[40.76,-73.98],[40.75,-73.98],[40.74,-74],[40.77,-73.99]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Inside '+i,'Test'));
+      });
+      [0,1,2,3].forEach(id=>insideA.insert_station_at_pos(id,insideA.stations.length));
+      [4,0,1,2,3].forEach(id=>insideB.insert_station_at_pos(id,insideB.stations.length));
+      set_loop_path(insideA,{direction:'forward',points:[0,1,2,3,0]});
+      set_loop_path(insideB,{direction:'forward',points:[4,0,3,2,1,0,4]});
+      function insideGeometry(){return JSON.stringify([insideA,insideB].map(l=>[l.loop_path,l.draw_map,l.tracks.map(t=>t.getPath())]));}`);
+    var insideOriginal=run('insideGeometry()');
+    run('testBuild(insideA,40.762,-73.99)');
+    assert.equal(run('JSON.stringify(insideA.loop_path.points)'),'[0,1,6,2,3,0]');
+    assert.equal(run('JSON.stringify(insideB.loop_path.points)'),'[4,0,3,2,6,1,0,4]');
+    assert(run('insideA.has_station(6)&&!insideB.has_station(6)'));
+    var insideBuilt=snapshot(run);
+    // If the other service begins serving the new stop, removing only the
+    // first service must preserve the still-shared physical track.
+    run(`build_to_station_event.call($('<div id="build-6" class="line-'+insideB.id+'">')[0]);
+      remove_line_from_station_event.call($('<div id="6:'+insideA.id+'">')[0]);`);
+    assert(run('!insideA.has_station(6)&&insideA.draw_map.includes(6)&&insideB.has_station(6)'));
+    run("delete_station_event.call($('<div id=delete-6>')[0])");
+    assert.equal(run('insideGeometry()'),insideOriginal);
+    // Reproduce the ghost in an older save: a deleted infill stop was
+    // serialized at its coordinates in both explicit itineraries.
+    var oldGhost=JSON.parse(JSON.stringify(insideBuilt));
+    var ghost=oldGhost.stations[6];ghost.active=false;
+    oldGhost.lines.forEach(l=>{
+      l.stations=l.stations.filter(id=>id!==6);
+      if(l.loop_path)l.loop_path.points=l.loop_path.points.map(p=>p===6?{lat:ghost.lat,lng:ghost.lng}:p);
+    });
+    load(run,oldGhost);
+    run("insideA=find_line_by_name('A');insideB=find_line_by_name('B');insideC=find_line_by_name('C');");
+    assert.equal(run('insideGeometry()'),insideOriginal);
+    // A still-active stop on an unrelated route need not bend this loop.
+    run(`insideC.insert_station(5);insideC.insert_station(1);
+      var insideD=find_line_by_name('D');
+      [4,5,3].forEach(id=>insideD.insert_station_at_pos(id,insideD.stations.length));
+      set_loop_path(insideD,{direction:'both',points:[4,5,3,4]});
+      remove_line_from_station_event.call($('<div id="5:'+insideD.id+'">')[0]);`);
+    assert(run('insideC.has_station(5)&&N_stations[5].active&&!insideD.draw_map.includes(5)'));
+    assert.equal(run('JSON.stringify(insideD.loop_path.points)'),'[4,3,4]');
+    // A genuinely shared junction with three remaining approaches must
+    // survive physical station deletion as geometry, not a passenger stop.
+    run(`
+      remove_line_from_station_event.call($('<div id="1:'+insideA.id+'">')[0]);`);
+    assert(run('insideB.has_station(1)&&insideC.has_station(1)&&insideA.draw_map.includes(1)'));
+    run("delete_station_event.call($('<div id=delete-0>')[0])");
+    assert(run('insideB.loop_path.points.some(p=>!Number.isInteger(p)&&p.lat===40.75&&p.lng===-74)'));
+    assert(run('insideA.loop_path&&insideB.loop_path&&!insideB.has_station(0)&&loop_is_closed(insideB)'));
 
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);

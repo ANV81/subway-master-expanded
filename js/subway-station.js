@@ -202,7 +202,7 @@ class Station {
         }
 
         // Set the station to "inactive".
-        loop_station_deleted(this);
+        var deleted_loop_points=loop_station_deleted(this);
         this.active = false;
         if (N_transfer_origin === this.id || N_transfer_end === this.id) {
             N_transfer_state = 0;
@@ -215,7 +215,8 @@ class Station {
         for (var i = 0; i < N_lines.length; i++) {
 
             // Remove from station array.
-            if (is_in_array(this.id, N_lines[i].stations)) {
+            var was_served=is_in_array(this.id, N_lines[i].stations);
+            if (was_served) {
                 if (!is_in_array(i, impacted_lines)) {
                     impacted_lines.push(i);
                 }
@@ -223,7 +224,7 @@ class Station {
                 N_lines[i].stations.splice(station_id_index, 1);
             }
 
-            loop_repair_path(N_lines[i]);
+            loop_repair_path(N_lines[i],was_served ? deleted_loop_points : undefined);
 
             // Remove from drawmap.
             if (is_in_array(this.id, N_lines[i].draw_map)) {

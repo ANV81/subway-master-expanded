@@ -216,13 +216,54 @@ function clear_loop_path(line) {
     regenerate_popups();
     generate_route_diagram(N_active_line);
 }
-// A removed stop can remain a geometric pass-through. A deleted station is
-// converted to a geometry-only point by the station deletion handler.
-function loop_repair_path(line) {
+// Remove a closed excursion only when it serves no remaining stop in
+// its interior. A prior deletion must occur inside that excursion for
+// automatic pruning; an explicit editor action can trim any empty branch.
+// Keeping the longest qualifying span removes an entire abandoned stem,
+// not merely the innermost reversal. All other visits and geometry survive.
+function loop_trim_empty_excursions(points, served, removed_keys, retraced_only) {
+    if (removed_keys && !removed_keys.size) return points;
+    var result = points;
+    for (;;) {
+        var seen = new Map(), latest_removed = -1, best = null;
+        for (var i=0;i<result.length;i++) {
+            var point=result[i], key=loop_point_key(point), first=seen.get(key);
+            if (first!==undefined && i-first>1 &&
+                (!removed_keys || latest_removed>first) &&
+                (!best || i-first>best.end-best.start) &&
+                (!retraced_only || loop_is_retraced_excursion(result,first,i))) {
+                best={start:first,end:i};
+            }
+            // A served visit is a boundary. An excursion may begin and end
+            // there, but may never swallow a surviving passenger stop.
+            if (served.has(point)) {
+                seen.clear();latest_removed=-1;
+            } else if (removed_keys && removed_keys.has(key)) {
+                latest_removed=i;
+            }
+            // Use the latest visit to separate independent empty lobes
+            // that happen to start at the same non-station junction.
+            seen.set(key,i);
+        }
+        if (!best) return result;
+        result=result.slice(0,best.start+1).concat(result.slice(best.end+1));
+    }
+}
+
+function loop_is_retraced_excursion(points,first,last) {
+    while (first<last) {
+        if (!loop_points_equal(points[first++],points[last--])) return false;
+    }
+    return true;
+}
+
+// Keep useful pass-through track between surviving stops, but prune an
+// abandoned branch when its former stop was removed. For closed routes,
+// move the seam to a surviving stop before inspecting repeated excursions.
+function loop_repair_path(line, removed_keys) {
     if (!line.loop_path) return;
     var points = line.loop_path.points, served = new Set(line.stations);
     if (served.size < 2) {line.loop_path = null; return;}
-    // If a circular route loses its chosen start, rotate rather than open it.
     if (loop_points_equal(points[0],points[points.length-1]) && !served.has(points[0])) {
         var cycle = points.slice(0,-1);
         var first = cycle.findIndex(function(p){return served.has(p);});
@@ -231,7 +272,9 @@ function loop_repair_path(line) {
         while (points.length && !served.has(points[0])) points.shift();
         while (points.length && !served.has(points[points.length-1])) points.pop();
     }
-    line.loop_path.points = points.filter(function(p,i){return !i || !loop_points_equal(p,points[i-1]);});
+    points=points.filter(function(p,i){return !i || !loop_points_equal(p,points[i-1]);});
+    if (removed_keys && removed_keys.size) points=loop_trim_empty_excursions(points,served,removed_keys);
+    line.loop_path.points = points;
     if(line.loop_path.terminals)line.loop_path.terminals=line.loop_path.terminals.filter(function(id){return served.has(id);});
     if (loop_validate(line,line.loop_path,N_stations)) line.loop_path = null;
 }
@@ -240,6 +283,27 @@ function loop_station_deleted(station) {
     N_lines.forEach(function(line) {
         if (!line.loop_path) return;
         line.loop_path.points = line.loop_path.points.map(function(p){return p === station.id ? coord : p;});
+    });
+    return new Set([loop_point_key(coord)]);
+}
+
+// Older saves retain inactive station records and the coordinates that
+// replaced their stops. Repair only empty out-and-back excursions with
+// that evidence of deletion; leave separately routed no-stop loops alone.
+function loop_repair_legacy_deleted_branches() {
+    var removed_keys = new Set(), active_keys = new Set();
+    N_stations.forEach(function(station) {
+        var key=loop_point_key(station.marker.getLatLng());
+        (station.active ? active_keys : removed_keys).add(key);
+    });
+    active_keys.forEach(function(key){removed_keys.delete(key);});
+    if (!removed_keys.size) return;
+    N_lines.forEach(function(line) {
+        if (!line.loop_path) return;
+        var points=line.loop_path.points;
+        if (!points.some(function(p){return !Number.isInteger(p)&&removed_keys.has(loop_point_key(p));})) return;
+        var trimmed=loop_trim_empty_excursions(points,new Set(line.stations),removed_keys,true);
+        if (trimmed!==points) line.loop_path.points=trimmed;
     });
 }
 function loop_insert_station(line, station_id) {
@@ -321,7 +385,7 @@ function loop_preview() {
 function loop_refresh() {
     var line=loop_selected_line(), points=loop_editor.points, list=$('#loop-points'), reuse=$('#loop-reuse');
     list.empty();reuse.empty();
-    if (!line) {loop_clear_preview();$('#loop-apply,#loop-clear,#loop-close-circle,#loop-return,#loop-revisit,#loop-remove,#loop-up,#loop-down,#loop-split,#loop-move,#loop-terminal').prop('disabled',true);return;}
+    if (!line) {loop_clear_preview();$('#loop-apply,#loop-clear,#loop-close-circle,#loop-return,#loop-revisit,#loop-remove,#loop-up,#loop-down,#loop-split,#loop-move,#loop-terminal,#loop-trim-empty').prop('disabled',true);return;}
     points.forEach(function(p,i){
         var label=(i+1)+'. '+loop_point_label(p,line)+(loop_editor.terminals.includes(p)?' (designated terminus)':'');
         list.append($('<option>').val(i).text(label));
@@ -334,7 +398,9 @@ function loop_refresh() {
     $('#loop-return,#loop-revisit,#loop-remove,#loop-up,#loop-down,#loop-split,#loop-move').prop('disabled',!points.length);
     $('#loop-close-circle').prop('disabled',points.length<2);
     $('#loop-clear').prop('disabled',!line.loop_path);
-    $('#loop-apply').prop('disabled',!!loop_validate(line,{points:points,direction:$('#loop-direction').val(),terminals:loop_editor.terminals},N_stations));
+    var valid=!loop_validate(line,{points:points,direction:$('#loop-direction').val(),terminals:loop_editor.terminals},N_stations);
+    $('#loop-apply').prop('disabled',!valid);
+    $('#loop-trim-empty').prop('disabled',!valid || loop_trim_empty_excursions(points,new Set(line.stations)).length===points.length);
     $('#loop-count').text(points.length+' travel points · '+line.stations.length+' unique stops');
     loop_preview();
 }
@@ -458,6 +524,14 @@ $(function(){
     $('#loop-return').on('click',function(){loop_append_return(loop_editor.selected);});
     $('#loop-revisit').on('click',function(){var p=loop_editor.points[Number($('#loop-reuse').val())];if(p!==undefined)loop_insert_points([loop_copy(p)]);});
     $('#loop-remove').on('click',function(){loop_editor.points.splice(loop_editor.selected,1);loop_refresh();});
+    $('#loop-trim-empty').on('click',function(){
+        var line=loop_selected_line();
+        if(!line || $(this).prop('disabled'))return;
+        var points=loop_editor.points;
+        loop_editor.points=loop_trim_empty_excursions(points,new Set(line.stations));
+        loop_refresh();
+        loop_status('Empty branches trimmed from the draft. Apply path to save, or Discard draft to undo.');
+    });
     $('#loop-up,#loop-down').on('click',function(){
         var i=loop_editor.selected,j=i+(this.id==='loop-up'?-1:1),p=loop_editor.points;
         if(j<0||j>=p.length)return;

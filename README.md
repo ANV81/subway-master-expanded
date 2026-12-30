@@ -312,6 +312,21 @@ owner-only actions. All-mode rating constants remain unchanged; identical
 networks produce the same scores every time. The OMNY fare is separately
 calibrated to the 2027 subway baseline.
 
+### Automatic station edits on aligned services
+
+Custom lines, connectors, and other services using **Follow Existing Tracks**
+can add a stop inside a saved follow, branch, chained, or custom alignment
+without discarding the alignment. Stops are ordered along the drawn route,
+then inserted into the appropriate section while preserving its references
+and authored waypoints, including pass-through anchors at the ends of
+express bypass sections. New physical infill stations subdivide the same
+shared edge on other services as pass-through geometry, not passenger stops.
+Removing the new stop reconnects the original track; another service still
+serving it keeps that physical subdivision. These edits survive save/reload.
+Adding a service to an existing off-route station affects only that service.
+Removing an original alignment anchor or reference junction still produces
+the existing fallback warning instead of guessing a new anchor.
+
 ### Loop / Travel Path
 
 Build your service stops normally, then use **Loop / Travel Path** in the
@@ -358,9 +373,14 @@ unambiguous terminal, away from its existing approaches, extends the route
 instead of diverting an existing edge. A closed itinerary adds a retraced
 stem, including at a marked internal turnaround; an open itinerary extends
 its endpoint. The terminal indication moves to the new stop, and the
-remaining itinerary and travel direction stay intact. Adding a stop between
-existing track points still subdivides the edge in other explicit
-itineraries without adding a stop to those services. Unmarked circular
+remaining itinerary and travel direction stay intact. A newly created stop
+between existing track points still subdivides the edge in other explicit
+itineraries without adding a stop to those services. Adding service to an
+already-existing station instead adjusts only the selected service; it
+never inserts extra visits into other routes. Automatic service edits
+remember whether the station was already a pass-through or a newly
+introduced detour, so removing the service restores the appropriate geometry
+even after saving and reloading. Unmarked circular
 routes continue inserting stops into their ring. Deleting a station removes
 its ordinary track point from all affected itineraries, reconnecting the
 neighboring stops rather than leaving an invisible bend. An emptied return
@@ -373,7 +393,12 @@ ordinary track sections or abandoned retraced branches are cleaned up
 automatically. For other
 legacy cases (such as a stop removed from just one shared service), select
 **Trim empty branches** in the Loop / Travel Path editor, preview the draft,
-and choose **Apply path** or **Discard draft**. A line with fewer than two
+and choose **Apply path** or **Discard draft**. For an old accidental shared
+detour to an active station (rather than a deleted station), select its
+non-served visit in the travel sequence and choose **Reconnect shared detour**.
+Applying reconnects that exact approach/visit/departure sequence on other
+explicit paths too, only when every served stop can be retained. Discarding
+the draft leaves all paths unchanged. A line with fewer than two
 stops reverts to automatic routing.
 
 The track-copy tool captures the currently drawn reference point sequence,

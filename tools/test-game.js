@@ -2350,8 +2350,10 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('JSON.stringify(growShared.loop_path.points)'),'[0,1]');
     // Beyond a designated internal turnaround, retain BOTH approaches,
     // build one common out-and-back stem, and move the terminal indicator.
-    run(`testBuild(growLine,40.77,-74);
-      testBuild(growOther,40.78,-74);
+    run('testBuild(growLine,40.77,-74)');
+    assert(run('N_stations[7].lines.length===1&&N_stations[7].marker.options.fillColor==="black"&&N_stations[7].marker.options.color==="white"'));
+    assert(run('N_stations[6].marker.options.fillColor==="black"'));
+    run(`testBuild(growOther,40.78,-74);
       build_to_station_event.call($('<div id="build-8" class="line-'+growLine.id+'">')[0]);`);
     assert.equal(run('JSON.stringify(growLine.loop_path.points)'),'[6,5,0,1,2,4,7,8,7,4,3,1,0,5,6]');
     assert.equal(run('JSON.stringify(growLine.loop_path.terminals)'),'[8]');
@@ -2441,6 +2443,163 @@ function assertNoInactiveLinks(run) {
     run("delete_station_event.call($('<div id=delete-0>')[0])");
     assert(run('insideB.loop_path.points.some(p=>!Number.isInteger(p)&&p.lat===40.75&&p.lng===-74)'));
     assert(run('insideA.loop_path&&insideB.loop_path&&!insideB.has_station(0)&&loop_is_closed(insideB)'));
+
+    // Adding a route to a station outside its ring must not subdivide
+    // OTHER services' shared edges, especially when they visit that
+    // station elsewhere on the itinerary (e.g. an airport approach stem).
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var existingA=find_line_by_name('A'),existingB=find_line_by_name('B'),existingC=find_line_by_name('C'),
+        existingD=find_line_by_name('D'),existingE=find_line_by_name('E');
+      [[40.75,-74],[40.76,-74],[40.76,-73.98],[40.75,-73.98],[40.78,-73.99],
+       [40.79,-74],[40.79,-73.98],[40.74,-73.97],[40.73,-73.97]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Existing '+i,'Test'));
+      });
+      [0,1,2,3].forEach(id=>existingA.insert_station_at_pos(id,existingA.stations.length));
+      [5,4,1,0,3,2].forEach(id=>existingB.insert_station_at_pos(id,existingB.stations.length));
+      [6,4,1,0,3,2].forEach(id=>existingC.insert_station_at_pos(id,existingC.stations.length));
+      [1,4,2].forEach(id=>existingD.insert_station_at_pos(id,existingD.stations.length));
+      [7,8].forEach(id=>existingE.insert_station_at_pos(id,existingE.stations.length));
+      set_loop_path(existingA,{direction:'forward',points:[0,1,2,3,0]});
+      set_loop_path(existingB,{direction:'forward',points:[5,4,1,0,3,2,1,4,5]});
+      set_loop_path(existingC,{direction:'forward',points:[6,4,1,0,3,2,1,4,6]});
+      set_loop_path(existingD,{direction:'both',points:[1,4,2]});
+      function existingPaths(){return JSON.stringify([existingA,existingB,existingC,existingD].map(l=>l.loop_path));}
+      function existingOthers(){return JSON.stringify([existingB,existingC,existingD].map(l=>l.loop_path));}`);
+    var existingBefore=run('existingPaths()'),existingOtherBefore=run('existingOthers()');
+    run(`build_to_station_event.call($('<div id="build-4" class="line-'+existingA.id+'">')[0]);`);
+    assert.equal(run('JSON.stringify(existingA.loop_path.points)'),'[0,1,4,2,3,0]');
+    assert.equal(run('JSON.stringify(existingA.loop_path.service_edits)'),'[{"station":4,"kind":"detour"}]');
+    assert.equal(run('existingOthers()'),existingOtherBefore);
+    var existingSave=snapshot(run);
+    load(run,existingSave);
+    run("existingA=find_line_by_name('A');existingB=find_line_by_name('B');existingC=find_line_by_name('C');existingD=find_line_by_name('D');existingE=find_line_by_name('E');");
+    assert.equal(run('JSON.stringify(existingA.loop_path.service_edits)'),'[{"station":4,"kind":"detour"}]');
+    // D genuinely serves this same pair of edges; even so, the temporary
+    // route-specific connection on A must be undone independently.
+    run(`remove_line_from_station_event.call($('<div id="4:'+existingA.id+'">')[0]);`);
+    assert.equal(run('existingPaths()'),existingBefore);
+    assert(run('N_stations[4].active&&existingB.has_station(4)&&existingC.has_station(4)&&existingD.has_station(4)'));
+    // A stop added to an already-authored pass-through visit changes
+    // boarding only. Removing that service leaves the intentional visit.
+    run(`set_loop_path(existingA,{direction:'forward',points:[0,1,2,7,3,0]});
+      build_to_station_event.call($('<div id="build-7" class="line-'+existingA.id+'">')[0]);`);
+    assert.equal(run('JSON.stringify(existingA.loop_path.service_edits)'),'[{"station":7,"kind":"pass_through"}]');
+    run(`remove_line_from_station_event.call($('<div id="7:'+existingA.id+'">')[0]);`);
+    assert(run('!existingA.has_station(7)&&existingA.draw_map.includes(7)&&existingE.has_station(7)'));
+    // An older contaminated save has the extra detour in all three
+    // shared paths; there is no reliable provenance in that save.
+    // Explicit draft repair removes only matching visits, preserving the
+    // correct stem visits and D's only genuine boarding visit at station 4.
+    run(`set_loop_path(existingA,{direction:'forward',points:[0,1,4,2,3,0]});
+      set_loop_path(existingB,{direction:'forward',points:[5,4,1,0,3,2,4,1,4,5]});
+      set_loop_path(existingC,{direction:'forward',points:[6,4,1,0,3,2,4,1,4,6]});
+      N_active_line=existingA;$('#loop-btn').trigger('click');$('#loop-points').val('2').trigger('change');`);
+    var contaminated=run('existingPaths()');
+    assert(run('!$("#loop-reconnect-shared").prop("disabled")'));
+    run("$('#loop-reconnect-shared').trigger('click')");
+    assert.equal(run('JSON.stringify(loop_editor.points)'),'[0,1,2,3,0]');
+    assert.equal(run('existingPaths()'),contaminated);
+    assert.match(run("$('#loop-status').text()"),/2 other service/);
+    run("$('#loop-reload').trigger('click')");
+    assert(run('loop_editor.points.includes(4)&&loop_editor.shared_repairs.length===0'));
+    run("$('#loop-points').val('2').trigger('change');$('#loop-reconnect-shared').trigger('click');$('#loop-apply').trigger('click');$('#loop-close').trigger('click')");
+    assert.equal(run('existingPaths()'),existingBefore);
+    assert(run('trip_trace_service_route(existingA,true)===null && existingB.has_station(4) && existingC.has_station(4) && existingD.has_station(4)'));
+
+    // Infill on saved follow, branch, chain and custom alignments must
+    // keep the authored lock active. New physical stops subdivide shared
+    // edges, while other services continue to pass through without boarding.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var infillDonor=add_custom_line('Infill donor','subway-line-long','#123456','#FFFFFF','commuter_rail'),
+        infillMain=add_custom_line('Infill main','subway-line-long','#234567','#FFFFFF','commuter_rail'),
+        infillChain=add_custom_line('Infill chain','subway-line-long','#345678','#FFFFFF','commuter_rail'),
+        infillCustom=add_custom_line('Infill custom','subway-line-long','#456789','#FFFFFF','commuter_rail');
+      make_connector(infillMain,'Branch');var infillBranch=find_line_by_name('Infill main-Branch');
+      [[40.70,-74],[40.71,-74],[40.72,-74],[40.73,-74],[40.735,-73.99],[40.735,-74.01],[40.72,-73.95],[40.75,-73.95]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Alignment infill '+i,'Test'));
+      });
+      [0,1,2,3].forEach(id=>infillDonor.insert_station_at_pos(id,infillDonor.stations.length));
+      [0,4].forEach(id=>infillMain.insert_station_at_pos(id,infillMain.stations.length));
+      [0,5].forEach(id=>infillBranch.insert_station_at_pos(id,infillBranch.stations.length));
+      [0,4].forEach(id=>infillChain.insert_station_at_pos(id,infillChain.stations.length));
+      [6,7].forEach(id=>infillCustom.insert_station_at_pos(id,infillCustom.stations.length));
+      sync_line_color_groups();redraw_all_lines();
+      [infillMain,infillBranch].forEach(function(l){set_track_alignment(l,{from:0,to:l.stations[1],mode:'follow',
+        reference_id:infillDonor.id,reference_name:infillDonor.name,reference_from:0,reference_to:3,entry_waypoints:[],exit_waypoints:[]});});
+      set_track_alignment(infillChain,{from:0,to:4,mode:'chain',sections:[
+        {reference_id:infillDonor.id,reference_name:infillDonor.name,reference_from:0,reference_to:2},
+        {reference_id:infillDonor.id,reference_name:infillDonor.name,reference_from:2,reference_to:3}],connectors:[[],[],[]]});
+      set_track_alignment(infillCustom,{from:6,to:7,mode:'custom',waypoints:[{lat:40.735,lng:-73.94}]});
+      function infillState(){return JSON.stringify([infillDonor,infillMain,infillBranch,infillChain,infillCustom].map(l=>[l.draw_map,l.track_alignments,l.tracks.map(t=>[t.getPath(),t.options.offset])]))}`);
+    assert(run('[infillMain,infillBranch,infillChain,infillCustom].every(l=>l.track_alignments.length===1&&l.track_alignment_status[0]===null)'));
+    var initialInfill=run('infillState()');
+    run(`testBuild(infillMain,40.715,-74);
+      testBuild(infillBranch,40.718,-74);
+      testBuild(infillChain,40.725,-74);
+      testBuild(infillCustom,40.739,-73.94);`);
+    assert.equal(run('JSON.stringify(infillDonor.draw_map)'),'[0,1,8,9,2,10,3]');
+    assert.equal(run('JSON.stringify(infillMain.draw_map)'),'[0,1,8,9,2,10,3,4]');
+    assert.equal(run('JSON.stringify(infillBranch.draw_map)'),'[0,1,8,9,2,10,3,5]');
+    assert.equal(run('JSON.stringify(infillChain.draw_map)'),'[0,1,8,9,2,10,3,4]');
+    assert(run('infillCustom.draw_map.includes(11)&&infillCustom.draw_map.includes("@track:40.735,-73.94")'));
+    assert(run('[infillMain,infillBranch,infillChain,infillCustom].every(l=>l.track_alignment_status[0]===null)'));
+    assert(run('infillMain.has_station(8)&&!infillDonor.has_station(8)&&!infillChain.has_station(8)&&!infillBranch.has_station(8)'));
+    assert(run('N_stations[8].marker.options.fillColor==="black"'));
+    var infillSave=snapshot(run),expandedInfill=run('infillState()');
+    load(run,infillSave);
+    run(`infillDonor=find_line_by_name('Infill donor');infillMain=find_line_by_name('Infill main');
+      infillBranch=find_line_by_name('Infill main-Branch');infillChain=find_line_by_name('Infill chain');infillCustom=find_line_by_name('Infill custom');`);
+    assert.equal(run('infillState()'),expandedInfill);
+    assert.deepEqual(snapshot(run).lines,infillSave.lines);
+    // When another aligned service begins serving an actual infill stop,
+    // leaving the first service must keep that physical subdivision intact.
+    run(`build_to_station_event.call($('<div id="build-8" class="line-'+infillBranch.id+'">')[0]);
+      remove_line_from_station_event.call($('<div id="8:'+infillMain.id+'">')[0]);`);
+    assert(run('infillBranch.has_station(8)&&!infillMain.has_station(8)&&infillDonor.draw_map.includes(8)&&infillMain.draw_map.includes(8)'));
+    run(`[8,9,10,11].forEach(id=>delete_station_event.call($('<div id="delete-'+id+'">')[0]));`);
+    assert.equal(run('infillState()'),initialInfill);
+    assert(run('[infillMain,infillBranch,infillChain,infillCustom].every(l=>l.track_alignment_status[0]===null&&!l.alignment_infill.length)'));
+
+    // E/F-style bypass: the express lock has non-served target anchors,
+    // and a second express service explicitly follows it. Splitting the
+    // original served-stop interval must not discard those anchors.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var bypassLocal=add_custom_line('Bypass local','subway-line-long','#123456','#FFFFFF','subway'),
+        bypassE=add_custom_line('Bypass E','subway-line-long','#234567','#FFFFFF','subway'),
+        bypassF=add_custom_line('Bypass F','subway-line-long','#234567','#FFFFFF','subway');
+      [[40.70,-74],[40.71,-74],[40.72,-73.997],[40.73,-73.997],[40.74,-74],[40.75,-74]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Bypass anchor '+i,'None<br />None'));
+      });
+      [0,1,2,3,4,5].forEach(id=>bypassLocal.insert_station_at_pos(id,bypassLocal.stations.length));
+      [bypassE,bypassF].forEach(l=>[0,5].forEach(id=>l.insert_station_at_pos(id,l.stations.length)));
+      sync_line_color_groups();redraw_all_lines();
+      var bypassError=set_track_alignment(bypassE,{from:4,to:1,mode:'custom',waypoints:[]});
+      var bypassFollowError=set_track_alignment(bypassF,{from:5,to:0,mode:'follow',reference_id:bypassE.id,reference_name:bypassE.name});
+      function bypassState(){return JSON.stringify([bypassLocal,bypassE,bypassF].map(l=>[l.stations,l.draw_map,l.track_alignments,l.track_alignment_status,l.tracks.map(t=>[t.getPath(),t.options.offset])]))}
+      function refreshBypass(){bypassLocal=find_line_by_name('Bypass local');bypassE=find_line_by_name('Bypass E');bypassF=find_line_by_name('Bypass F');}`);
+    assert.equal(run('bypassError'),null);
+    assert.equal(run('bypassFollowError'),null);
+    assert.equal(run('JSON.stringify(bypassE.draw_map)'),'[0,1,4,5]');
+    assert.equal(run('JSON.stringify(bypassF.draw_map)'),'[0,1,4,5]');
+    var bypassOriginal=snapshot(run),bypassBefore=run('bypassState()');
+    for(var firstService of ['bypassE','bypassF']){
+      var secondService=firstService==='bypassE'?'bypassF':'bypassE';
+      load(run,bypassOriginal);run('refreshBypass()');
+      run(`testBuild(${firstService},40.725,-74);`);
+      assert(run(`${firstService}.has_station(6)&&!${secondService}.has_station(6)`));
+      assert(run('[bypassE,bypassF].every(l=>JSON.stringify(l.draw_map)==="[0,1,6,4,5]"&&l.track_alignment_status[0]===null)'));
+      assert.equal(run('JSON.stringify(bypassLocal.draw_map)'),'[0,1,2,3,4,5]');
+      var bypassAdded=run('bypassState()'),bypassSave=snapshot(run);
+      load(run,bypassSave);run('refreshBypass()');
+      assert.equal(run('bypassState()'),bypassAdded);
+      run(`build_to_station_event.call($('<div id="build-6" class="line-'+${secondService}.id+'">')[0]);
+        remove_line_from_station_event.call($('<div id="6:'+${firstService}.id+'">')[0]);`);
+      assert(run(`!${firstService}.has_station(6)&&${secondService}.has_station(6)`));
+      assert(run('[bypassE,bypassF].every(l=>JSON.stringify(l.draw_map)==="[0,1,6,4,5]"&&l.track_alignment_status[0]===null)'));
+      run(`remove_line_from_station_event.call($('<div id="6:'+${secondService}.id+'">')[0]);`);
+      assert.equal(run('bypassState()'),bypassBefore);
+      assert(run('!N_stations[6].active'));
+    }
 
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);

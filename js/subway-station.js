@@ -222,6 +222,7 @@ class Station {
                 }
                 var station_id_index = N_lines[i].stations.indexOf(this.id);
                 N_lines[i].stations.splice(station_id_index, 1);
+                N_lines[i].alignment_infill=N_lines[i].alignment_infill.filter(id=>id!==this.id);
             }
 
             loop_repair_path(N_lines[i],was_served ? deleted_loop_points : undefined);
@@ -257,17 +258,18 @@ class Station {
     }
 
     set_marker_style() {
-
-        if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_SCALE_THRESHOLD) {
-            this.marker.setRadius(lines_to_groups(this.drawmaps()).length * TRACK_WIDTH / 2.0);
-        } else if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_HUGE_THRESHOLD || this.lines.length > 12) {
+        var drawn=this.drawmaps(), served=drawn.filter(id=>N_lines[id].has_station(this.id)).length;
+        var groups=lines_to_groups(drawn).length;
+        if (groups >= STATION_MARKER_SCALE_THRESHOLD) {
+            this.marker.setRadius(groups * TRACK_WIDTH / 2.0);
+        } else if (groups >= STATION_MARKER_HUGE_THRESHOLD || served > 12) {
             this.marker.setRadius(MARKER_RADIUS_HUGE);
-        } else if (lines_to_groups(this.drawmaps()).length >= STATION_MARKER_LARGE_THRESHOLD || this.lines.length > 8) {
+        } else if (groups >= STATION_MARKER_LARGE_THRESHOLD || served > 8) {
             this.marker.setRadius(MARKER_RADIUS_LARGE);
         } else {
             this.marker.setRadius(MARKER_RADIUS_DEFAULT);
         }
-        if (this.drawmaps().length > this.lines.length || this.lines.length == 1) {
+        if (drawn.length > served || served === 1) {
             this.marker.setStyle({color: "white", fillColor: "black", weight: 2});
         } else {
             this.marker.setStyle({color: "black", fillColor: "white", weight: 3});

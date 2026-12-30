@@ -1,6 +1,6 @@
 // Ordered service itineraries. Passenger stops stay unique in line.stations;
 // a service may traverse a physical point/edge any number of times.
-var loop_editor = {open: false, points: [], terminals: [], selected: -1, preview: null};
+var loop_editor = {open: false, points: [], terminals: [], shared_repairs: [], selected: -1, preview: null};
 var LOOP_DIRECTIONS = ['both', 'forward', 'reverse'];
 
 function loop_point_key(point) {
@@ -33,6 +33,11 @@ function loop_validate(line, value, stations) {
         new Set(value.terminals).size!==value.terminals.length ||
         !value.terminals.every(function(id){return Number.isInteger(id)&&served.has(id)&&stations[id].active;})))
         return 'Designated terminals must be unique served stations.';
+    if(value.service_edits!==undefined && (!Array.isArray(value.service_edits) ||
+        !value.service_edits.every(function(edit){return edit && Number.isInteger(edit.station) &&
+            served.has(edit.station) && ['detour','pass_through'].includes(edit.kind);}) ||
+        new Set(value.service_edits.map(function(edit){return edit.station;})).size!==value.service_edits.length))
+        return 'Invalid automatic service edits.';
     return null;
 }
 function loop_is_closed(line) {
@@ -200,10 +205,14 @@ function loop_wye_limit_outer_handle(id,neighbor,handle) {
     return [p.lat+y*limit/length,p.lng+x*limit/length];
 }
 
-function set_loop_path(line, value) {
+function set_loop_path(line, value, shared_repairs) {
     var error = !line || line.name === 'N/A' ? 'Choose a service.' : loop_validate(line,value,N_stations);
     if (error) return error;
+    // A shared-detour repair is explicitly queued in the editor. Reconnect
+    // only the matching visits of other paths that can keep every stop.
+    var updates=loop_shared_repair_updates(line,value.points,shared_repairs||[]);
     line.loop_path = loop_copy(value);
+    updates.forEach(function(update){update.line.loop_path.points=update.points;});
     redraw_all_lines();
     regenerate_popups();
     generate_route_diagram(N_active_line);
@@ -266,6 +275,10 @@ function loop_repair_path(line, removed_keys) {
     var removed_terminal=(line.loop_path.terminals||[]).some(function(id){return !served.has(id);});
     var restored_terminals=new Set();
     if (served.size < 2) {line.loop_path = null; return;}
+    if (line.loop_path.service_edits) {
+        line.loop_path.service_edits=line.loop_path.service_edits.filter(function(edit){return served.has(edit.station);});
+        if (!line.loop_path.service_edits.length) delete line.loop_path.service_edits;
+    }
     if (loop_points_equal(points[0],points[points.length-1]) && !served.has(points[0])) {
         var cycle = points.slice(0,-1);
         var first = cycle.findIndex(function(p){return served.has(p);});
@@ -338,7 +351,7 @@ function loop_cleanup_deleted_points(removed_keys) {
 // from deleting the physical station. Preserve its point if the itinerary
 // shares an adjacent track with another service or needs it as a junction;
 // otherwise this service can reconnect its own neighboring stops.
-function loop_cleanup_removed_service_stop(line,station_id) {
+function loop_cleanup_removed_service_stop(line,station_id,undo_detour) {
     if (!line.loop_path || line.has_station(station_id)) return;
     var key=loop_point_key(station_id),links=new Set(),points=line.loop_path.points;
     for(var i=1;i<points.length;i++){
@@ -354,9 +367,17 @@ function loop_cleanup_removed_service_stop(line,station_id) {
         }
         return false;
     });
-    if (shared) return;
+    if (shared && !undo_detour) return;
     var candidate=Object.assign({},line.loop_path,{points:loop_without_points(points,new Set([key]))});
     if (!loop_validate(line,candidate,N_stations)) line.loop_path.points=candidate.points;
+}
+
+function loop_service_edit(line,station_id) {
+    return line.loop_path && (line.loop_path.service_edits||[]).find(function(edit){return edit.station===station_id;});
+}
+function loop_record_service_edit(line,station_id,kind) {
+    if (!line.loop_path.service_edits) line.loop_path.service_edits=[];
+    line.loop_path.service_edits.push({station:station_id,kind:kind});
 }
 
 // Older saves retain inactive station records and the coordinates that
@@ -432,9 +453,21 @@ function loop_extend_terminal(line, station_id, pos) {
 function loop_insert_station(line, station_id) {
     if (!line.loop_path) return;
     var points = line.loop_path.points;
-    if (points.includes(station_id)) return;
+    if (points.includes(station_id)) {
+        // Adding service to a pre-existing pass-through changes only
+        // boarding, not track. Removing that service must restore it.
+        loop_record_service_edit(line,station_id,'pass_through');
+        return;
+    }
+    // Adding a route to an existing station is not the same as creating a
+    // new physical station. Other itineraries must not be diverted (or
+    // receive a duplicate visit to a station they already serve).
+    var existing=N_stations[station_id].lines.some(function(id){return id!==line.id;});
     var pos = N_stations[station_id].marker.getLatLng(), best = Infinity, index = 0;
-    if (loop_extend_terminal(line,station_id,pos)) return;
+    if (loop_extend_terminal(line,station_id,pos)) {
+        if(existing)loop_record_service_edit(line,station_id,'detour');
+        return;
+    }
     // Select a physical edge, not a visit. All traversals of the same edge
     // receive the new stop, including the reverse traversal of a balloon stem.
     for (var i=1;i<points.length;i++) {
@@ -447,7 +480,7 @@ function loop_insert_station(line, station_id) {
     // A station built on an explicitly shared edge also subdivides that
     // geometry on other explicit itineraries, without adding a service stop.
     N_lines.forEach(function(other){
-        if(!other.loop_path)return;
+        if(!other.loop_path || existing && other!==line)return;
         var path=other.loop_path.points,updated=[path[0]];
         for(var j=1;j<path.length;j++){
             if(loop_same_edge(path[j-1],path[j],u,v))updated.push(station_id);
@@ -455,6 +488,7 @@ function loop_insert_station(line, station_id) {
         }
         other.loop_path.points=updated;
     });
+    if(existing)loop_record_service_edit(line,station_id,'detour');
 }
 // A cyclic service does not turn at an arbitrary starting stop. A balloon
 // terminus has one incident physical edge and no intermediate visits there.
@@ -470,6 +504,38 @@ function loop_station_is_terminal(line,sid) {
     var first=points[0]===sid,last=points[points.length-1]===sid;
     if (first&&last) return loop_points_equal(points[1],points[points.length-2]);
     return first||last;
+}
+
+// Repair an older shared-edge diversion without deleting its physical
+// station or other visits. A repair names a particular undirected triple
+// (approach, unwanted visit, departure), not every occurrence of the station.
+function loop_selected_detour(line,points,index) {
+    if (!line || index<=0 || index>=points.length-1 || !Number.isInteger(points[index]) ||
+        line.has_station(points[index]) || loop_points_equal(points[index-1],points[index+1])) return null;
+    return {from:points[index-1],station:points[index],to:points[index+1]};
+}
+function loop_without_detour(points,repair) {
+    return points.filter(function(point,i){
+        return !(point===repair.station && i>0 && i<points.length-1 &&
+            loop_same_edge(points[i-1],points[i+1],repair.from,repair.to));
+    });
+}
+function loop_shared_repair_updates(line,draft,repairs) {
+    var updates=[];
+    N_lines.forEach(function(other){
+        if (other===line || !other.loop_path) return;
+        var original=other.loop_path.points,points=original;
+        repairs.forEach(function(repair){
+            // If the selected service reintroduced the visit in its draft,
+            // discard the corresponding repair rather than affecting others.
+            if (loop_without_detour(draft,repair).length!==draft.length) return;
+            var candidate=loop_without_detour(points,repair);
+            if (candidate.length!==points.length &&
+                !loop_validate(other,Object.assign({},other.loop_path,{points:candidate}),N_stations)) points=candidate;
+        });
+        if (points!==original) updates.push({line:other,points:points});
+    });
+    return updates;
 }
 
 // ---- Editor ----
@@ -508,7 +574,7 @@ function loop_preview() {
 function loop_refresh() {
     var line=loop_selected_line(), points=loop_editor.points, list=$('#loop-points'), reuse=$('#loop-reuse');
     list.empty();reuse.empty();
-    if (!line) {loop_clear_preview();$('#loop-apply,#loop-clear,#loop-close-circle,#loop-return,#loop-revisit,#loop-remove,#loop-up,#loop-down,#loop-split,#loop-move,#loop-terminal,#loop-trim-empty').prop('disabled',true);return;}
+    if (!line) {loop_clear_preview();$('#loop-apply,#loop-clear,#loop-close-circle,#loop-return,#loop-revisit,#loop-remove,#loop-up,#loop-down,#loop-split,#loop-move,#loop-terminal,#loop-trim-empty,#loop-reconnect-shared').prop('disabled',true);return;}
     points.forEach(function(p,i){
         var label=(i+1)+'. '+loop_point_label(p,line)+(loop_editor.terminals.includes(p)?' (designated terminus)':'');
         list.append($('<option>').val(i).text(label));
@@ -524,6 +590,7 @@ function loop_refresh() {
     var valid=!loop_validate(line,{points:points,direction:$('#loop-direction').val(),terminals:loop_editor.terminals},N_stations);
     $('#loop-apply').prop('disabled',!valid);
     $('#loop-trim-empty').prop('disabled',!valid || loop_trim_empty_excursions(points,new Set(line.stations)).length===points.length);
+    $('#loop-reconnect-shared').prop('disabled',!valid || !loop_selected_detour(line,points,loop_editor.selected));
     $('#loop-count').text(points.length+' travel points · '+line.stations.length+' unique stops');
     loop_preview();
 }
@@ -532,6 +599,7 @@ function loop_load_draft() {
     loop_editor.points=line?(line.loop_path?loop_copy(line.loop_path.points):loop_reference_draw_map(line).map(loop_point_from_id)):[];
     loop_editor.selected=loop_editor.points.length-1;
     loop_editor.terminals=line&&line.loop_path?loop_copy(line.loop_path.terminals||[]):[];
+    loop_editor.shared_repairs=[];
     $('#loop-direction').val(line&&line.loop_path?line.loop_path.direction:'both');
     $('#loop-map-mode').val('insert');
     loop_refresh();loop_fill_reference();
@@ -555,7 +623,7 @@ function loop_open() {
     if(!loop_selected_line())loop_status('Build at least two stations on a line or connector first.');
 }
 function loop_close() {
-    loop_clear_preview();loop_editor.open=false;loop_editor.points=[];loop_editor.terminals=[];loop_editor.selected=-1;
+    loop_clear_preview();loop_editor.open=false;loop_editor.points=[];loop_editor.terminals=[];loop_editor.shared_repairs=[];loop_editor.selected=-1;
     $('#loop-panel').hide();$('#loop-btn').attr('aria-expanded','false');
 }
 function loop_insert_points(points) {
@@ -655,6 +723,16 @@ $(function(){
         loop_refresh();
         loop_status('Empty branches trimmed from the draft. Apply path to save, or Discard draft to undo.');
     });
+    $('#loop-reconnect-shared').on('click',function(){
+        var line=loop_selected_line(),repair=loop_selected_detour(line,loop_editor.points,loop_editor.selected);
+        if (!repair || $(this).prop('disabled')) return;
+        loop_editor.points=loop_without_detour(loop_editor.points,repair);
+        loop_editor.shared_repairs.push(loop_copy(repair));
+        var count=loop_shared_repair_updates(line,loop_editor.points,loop_editor.shared_repairs).length;
+        loop_refresh();
+        loop_status('Detour removed from the draft. Apply path to reconnect matching visits on '+count+
+            ' other service(s) without losing any served stops; Discard draft to undo.');
+    });
     $('#loop-up,#loop-down').on('click',function(){
         var i=loop_editor.selected,j=i+(this.id==='loop-up'?-1:1),p=loop_editor.points;
         if(j<0||j>=p.length)return;
@@ -683,8 +761,9 @@ $(function(){
     $('#loop-apply').on('click',function(){
         var line=loop_selected_line(), value={direction:$('#loop-direction').val(),points:loop_editor.points};
         if(loop_editor.terminals.length)value.terminals=loop_editor.terminals;
-        var error=set_loop_path(line,value);
+        var count=loop_shared_repair_updates(line,value.points,loop_editor.shared_repairs).length;
+        var error=set_loop_path(line,value,loop_editor.shared_repairs);
         if(error){loop_status(error);return;}
-        loop_load_draft();loop_status('Travel path saved. Served stations and transfers are unchanged.');
+        loop_load_draft();loop_status('Travel path saved.'+(count?' Reconnected matching visits on '+count+' other service(s).':'')+' Served stations and transfers are unchanged.');
     });
 });

@@ -147,6 +147,153 @@ function alignment_span(path, from, to) {
     return {start: start, end: end, reverse: a > b, points: path.slice(start,end+1)};
 }
 
+function alignment_edge_cost(a,b,pos) {
+    var p=get_track_point(a).marker.getLatLng(),q=get_track_point(b).marker.getLatLng();
+    return p.distanceTo(pos)+pos.distanceTo(q)-p.distanceTo(q);
+}
+
+// Insert into the served-stop order along the actual aligned route rather
+// than a straight chord between its sparse endpoints.
+function alignment_station_insertion_index(line,sid) {
+    if (line.loop_path || !line.track_alignments.length || line.draw_map.length<2 ||
+        line.draw_map.some(function(id){return !get_track_point(id);})) return null;
+    var path=line.draw_map, index=path.indexOf(sid);
+    if(index<0) {
+        var pos=N_stations[sid].marker.getLatLng(), best=get_track_point(path[0]).marker.getLatLng().distanceTo(pos);
+        index=0;
+        for(var i=1;i<path.length;i++){
+            var cost=alignment_edge_cost(path[i-1],path[i],pos);
+            if(cost<best){best=cost;index=i;}
+        }
+        if(get_track_point(path[path.length-1]).marker.getLatLng().distanceTo(pos)<best)index=path.length;
+    }
+    return index;
+}
+
+function alignment_station_insertion_pos(line,sid) {
+    var index=alignment_station_insertion_index(line,sid);
+    if(index===null)return null;
+    var path=line.draw_map;
+    for(var i=index;i<path.length;i++){
+        var served=line.stations.indexOf(path[i]);
+        if(served>=0)return served;
+    }
+    return line.stations.length;
+}
+
+// Remember the order of active target anchors, including pass-through
+// stations. An infill stop can split the automatic donor stretch that
+// originally contributed those anchors; the authored alignment must survive.
+function alignment_remember_anchor_order(line,path) {
+    if(line.loop_path || !line.track_alignments.length || !Array.isArray(path))return;
+    var anchors=new Set(line.track_alignments.flatMap(function(lock){return [lock.from,lock.to];}));
+    var served=new Set(line.stations);
+    var order=path.filter(function(id){return Number.isInteger(id)&&(served.has(id)||anchors.has(id));});
+    var stops=order.filter(function(id){return served.has(id);});
+    if(stops.length!==line.stations.length||stops.some(function(id,i){return id!==line.stations[i];}))return;
+    if(Array.from(anchors).some(function(id){return !order.includes(id);}))return;
+    line.alignment_anchor_order=order;
+}
+
+// Recover only missing, still-active authored anchors between surviving
+// neighbors. Never resurrect a deleted station or extend past the termini.
+function alignment_restore_anchors(line) {
+    if(line.loop_path || !line.track_alignments.length)return;
+    var path=line.draw_map,order=line.alignment_anchor_order;
+    var anchors=new Set(line.track_alignments.flatMap(function(lock){return [lock.from,lock.to];}));
+    for(var i=0;i<order.length;i++){
+        var id=order[i];
+        if(!anchors.has(id)||path.includes(id)||!N_stations[id]||!N_stations[id].active)continue;
+        var left=-1,right=-1;
+        for(var j=i-1;j>=0;j--){left=path.indexOf(order[j]);if(left>=0)break;}
+        for(var j=i+1;j<order.length;j++){right=path.indexOf(order[j]);if(right>=0)break;}
+        if(left<0||right<=left)continue;
+        var pos=N_stations[id].marker.getLatLng(),best=Infinity,index=-1;
+        for(var j=left+1;j<=right;j++){
+            var cost=alignment_edge_cost(path[j-1],path[j],pos);
+            if(cost<best){best=cost;index=j;}
+        }
+        if(index>=0)path.splice(index,0,id);
+    }
+}
+
+// Keep the reference corridor/waypoints and subdivide only the edges that
+// need newly served stops. Existing ordered visits may never be reordered.
+function alignment_insert_stops(line,points,before,after) {
+    var cursor=0;
+    for(var id of after) {
+        cursor=before.indexOf(id,cursor);
+        if(cursor<0)return null;
+        cursor++;
+    }
+    points=points.slice();
+    var roots=points.slice(1).map(function(p,i){return {from:points[i],to:p};}),splits=[];
+    for(var i=0;i<before.length;i++){
+        var sid=before[i];
+        if(points.includes(sid))continue;
+        var left=i?points.indexOf(before[i-1]):0,right=points.length-1;
+        for(var j=i+1;j<before.length;j++){
+            var next=points.indexOf(before[j]);
+            if(next>=0){right=next;break;}
+        }
+        if(left<0||right<=left)return null;
+        var best=Infinity,index=-1,pos=N_stations[sid].marker.getLatLng();
+        for(var j=left+1;j<=right;j++){
+            var cost=alignment_edge_cost(points[j-1],points[j],pos);
+            if(cost<best){best=cost;index=j;}
+        }
+        if(index<0)return null;
+        var root=roots[index-1];
+        if(line.alignment_infill.includes(sid)){
+            splits.push({from:root.from,to:root.to,station:sid});
+            roots.splice(index-1,1,root,root);
+        }else{
+            // An existing-station diversion belongs only to this service.
+            roots.splice(index-1,1,{from:points[index-1],to:sid},{from:sid,to:points[index]});
+        }
+        points.splice(index,0,sid);
+    }
+    return {points:points,splits:splits};
+}
+
+// New physical infill stops also subdivide the same edge on paths sharing
+// it, without giving those services a new passenger stop. Group proposals
+// by the original edge so independent additions can coexist.
+function alignment_share_infill(results,splits) {
+    var groups=new Map();
+    splits.forEach(function(split){
+        var key=track_edge_key(split.from,split.to);
+        if(!groups.has(key))groups.set(key,{from:split.from,to:split.to,stations:new Set()});
+        groups.get(key).stations.add(split.station);
+    });
+    groups.forEach(function(group){
+        var a=get_track_point(group.from).marker.getLatLng(),b=get_track_point(group.to).marker.getLatLng();
+        var scale=Math.cos(a.lat*Math.PI/180),dy=b.lat-a.lat,dx=(b.lng-a.lng)*scale;
+        function progress(id){
+            var p=N_stations[id].marker.getLatLng();
+            return (p.lat-a.lat)*dy+(p.lng-a.lng)*scale*dx;
+        }
+        var ordered=Array.from(group.stations).sort(function(a,b){return progress(a)-progress(b)||a-b;});
+        results.forEach(function(path,id){
+            var points=path.slice();
+            for(var i=0;i<points.length-1;i++){
+                var forward=points[i]===group.from;
+                if(!forward&&points[i]!==group.to)continue;
+                var end=forward?group.to:group.from,j=i+1;
+                while(j<points.length&&group.stations.has(points[j]))j++;
+                if(points[j]!==end)continue;
+                var middle=points.slice(i+1,j),outside=new Set(path.filter(function(p){return !middle.includes(p);}));
+                var candidate=(forward?ordered:ordered.slice().reverse()).filter(function(sid){return !outside.has(sid)||middle.includes(sid);});
+                var current=candidate.filter(function(sid){return middle.includes(sid);});
+                if(current.length!==middle.length||current.some(function(sid,k){return sid!==middle[k];}))continue;
+                points.splice(i+1,middle.length,...candidate);
+                i+=candidate.length;
+            }
+            results.set(id,points);
+        });
+    });
+}
+
 function alignment_dependency_reaches(start, target) {
     var pending = [start], visited = new Set();
     while (pending.length) {
@@ -167,7 +314,7 @@ function alignment_dependency_reaches(start, target) {
 
 // Produce a replacement in target drawing order. A lock may begin or end at
 // an existing pass-through station; it may not erase or reorder served stops.
-function alignment_replacement(line, path, lock, reference_paths) {
+function alignment_replacement(line, path, lock, reference_paths, strict) {
     var span = alignment_span(path, lock.from, lock.to);
     if (!span || !N_stations[lock.from] || !N_stations[lock.to] ||
         !N_stations[lock.from].active || !N_stations[lock.to].active) {
@@ -199,15 +346,18 @@ function alignment_replacement(line, path, lock, reference_paths) {
     var served = new Set(line.stations);
     var before = span.points.filter(function (id) { return served.has(id); });
     var after = points.filter(function (id) { return served.has(id); });
+    var splits=[];
     if (before.length !== after.length || before.some(function (id,i) { return id !== after[i]; })) {
-        return {error:'This path would skip or reorder a served station. Split the alignment at that stop.'};
+        var infill=!strict&&alignment_insert_stops(line,points,before,after);
+        if (!infill) return {error:'This path would skip or reorder a served station. Split the alignment at that stop.'};
+        points=infill.points;splits=infill.splits;
     }
     var outside = new Set(path.slice(0,span.start).concat(path.slice(span.end+1)));
     if (new Set(points).size !== points.length || points.some(function (id) {
         var p = get_track_point(id);
         return outside.has(id) || !p || !p.active;
     })) return {error:'This path repeats a point or crosses the same route out of order.'};
-    return {span:span, points:points};
+    return {span:span, points:points, splits:splits};
 }
 
 function alignment_overlaps(a,b) {
@@ -217,10 +367,11 @@ function alignment_overlaps(a,b) {
 // Resolve manually selected references after automatic inheritance, so a
 // divergent custom path affects only its author and explicit followers.
 // The unmodified automatic maps remain available for anchor selection.
-function apply_manual_track_alignments() {
+function apply_manual_track_alignments(strict_line,strict_lock) {
     N_track_points = new Map();
+    N_lines.forEach(alignment_restore_anchors);
     track_alignment_base_maps = N_lines.map(function (line) { return line.draw_map.slice(); });
-    var results = new Map();
+    var results = new Map(),splits=[];
     function resolve(line) {
         if (results.has(line.id)) return results.get(line.id);
         var explicit=loop_resolve_path(line);
@@ -244,9 +395,10 @@ function apply_manual_track_alignments() {
                 failure('Circular route references are not allowed.'); return;
             }
             var reference_paths=references.map(resolve);
-            var replacement = alignment_replacement(line,path,lock,reference_paths);
+            var replacement = alignment_replacement(line,path,lock,reference_paths,line===strict_line&&lock===strict_lock);
             if (replacement.error) { failure(replacement.error); return; }
             path.splice(replacement.span.start,replacement.span.points.length,...replacement.points);
+            splits=splits.concat(replacement.splits);
             occupied.push(interval);
             line.track_alignment_status.push(null);
         });
@@ -254,7 +406,11 @@ function apply_manual_track_alignments() {
         return path;
     }
     N_lines.forEach(function (line) { resolve(line); });
-    N_lines.forEach(function (line) { line.draw_map = results.get(line.id); });
+    alignment_share_infill(results,splits);
+    N_lines.forEach(function (line) {
+        line.draw_map = results.get(line.id);
+        alignment_remember_anchor_order(line,line.draw_map);
+    });
     // A deleted reference never silently reconnects to a reused route slot.
     refresh_track_alignment_indicator();
 }
@@ -299,7 +455,7 @@ function set_track_alignment(line, lock) {
     }
     // Rebuild through the same engine used for live edits and loading. Never
     // commit a lock that fails its own validation.
-    generate_all_draw_maps();
+    generate_all_draw_maps(line,updated[updated.length-1]);
     var error = line.track_alignment_status[updated.length-1];
     if (error) {
         line.track_alignments = previous;
@@ -313,6 +469,7 @@ function set_track_alignment(line, lock) {
 function remove_track_alignment(line,index) {
     if (!line || !line.track_alignments || !line.track_alignments[index]) return;
     line.track_alignments.splice(index,1);
+    if(!line.track_alignments.length){line.alignment_infill=[];line.alignment_anchor_order=[];}
     redraw_all_lines();
 }
 

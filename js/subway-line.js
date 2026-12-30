@@ -11,6 +11,8 @@ class Line {
         this.stations = [];
         this.draw_map = [];
         this.track_alignments = [];
+        this.alignment_infill = [];
+        this.alignment_anchor_order = [];
         this.loop_path = null;
         this.track_reversed = [];
         this.track_alignment_status = [];
@@ -35,6 +37,7 @@ class Line {
             "category": get_route_category(this)
         };
         if (this.track_alignments.length) json.track_alignments = this.track_alignments;
+        if (this.track_alignments.length && this.alignment_infill.length) json.alignment_infill = this.alignment_infill;
         if (this.loop_path) json.loop_path = this.loop_path;
         if (this.appearance_customized === true) json.appearance_customized = true;
         if (is_retired_builtin_slot(this.id) && this.name !== 'N/A') json.restored_retired_builtin = true;
@@ -50,6 +53,8 @@ class Line {
     }
 
     insert_station(station_id) {
+        var aligned_pos=alignment_station_insertion_pos(this,station_id);
+        if (aligned_pos!==null) return this.insert_station_at_pos(station_id,aligned_pos);
 
         var line_insertion_pos = 0;
         var line_insertion_best = -1;
@@ -87,7 +92,15 @@ class Line {
     insert_station_at_pos(station_id, line_insertion_pos) {
 
         if (this.has_station(station_id)) return this.stations.indexOf(station_id);
+        if (!this.loop_path && this.track_alignments.length &&
+            (!N_stations[station_id].lines.length ||
+             this.draw_map.includes(station_id) && N_lines.some(function(other){return other.alignment_infill.includes(station_id);})))
+            this.alignment_infill.push(station_id);
+        var anchor_path=this.draw_map.slice();
+        var anchor_index=alignment_station_insertion_index(this,station_id);
+        if(anchor_index!==null&&!anchor_path.includes(station_id))anchor_path.splice(anchor_index,0,station_id);
         this.stations.splice(line_insertion_pos, 0, station_id);
+        alignment_remember_anchor_order(this,anchor_path);
         loop_insert_station(this,station_id);
 
         // Add this line to the station's array of lines.
@@ -109,16 +122,19 @@ class Line {
             N_stations[station_id].del();
         } else {
             var station_pos = this.stations.indexOf(station_id);
+            var service_edit=loop_service_edit(this,station_id);
             if (station_pos > -1) {
                 this.stations.splice(station_pos, 1);
+                this.alignment_infill=this.alignment_infill.filter(function(id){return id!==station_id;});
             }
 
             var line_pos = N_stations[station_id].lines.indexOf(this.id);
             if (line_pos > -1) {
                 N_stations[station_id].lines.splice(line_pos, 1);
             }
-            loop_repair_path(this,station_pos>-1 ? new Set([loop_point_key(station_id)]) : undefined);
-            if (station_pos>-1) loop_cleanup_removed_service_stop(this,station_id);
+            var was_pass_through=service_edit && service_edit.kind==='pass_through';
+            loop_repair_path(this,station_pos>-1 && !was_pass_through ? new Set([loop_point_key(station_id)]) : undefined);
+            if (station_pos>-1 && !was_pass_through) loop_cleanup_removed_service_stop(this,station_id,service_edit && service_edit.kind==='detour');
         }
 
     }
@@ -321,13 +337,11 @@ class Line {
                     this.track_reversed.push(false);
                     rendered_edges.set(edge_key,{track:track,from:station_prev.id});
 
-                    // Adjust marker styles.
-                    station_prev.set_marker_style();
+
                 }
 
 
-                // Adjust marker style for the station outside the loop.
-                get_track_point(this.draw_map[this.draw_map.length-1]).set_marker_style();
+
 
             }
 
@@ -368,11 +382,6 @@ class Line {
                     curve_options["offset"] = 0.0;
                 }
 
-                // Set the marker size based on number of tracks.
-                if (lines_to_groups(station_prev.drawmaps()).length >= STATION_MARKER_LARGE_THRESHOLD || station_prev.lines.length > 8) {
-                    station_prev.marker.setRadius(MARKER_RADIUS_LARGE);
-                }
-
                 var track = L.polyline([station_prev.marker.getLatLng(), station_next.marker.getLatLng()], curve_options);
 
                 curve_layer.addLayer(track);
@@ -382,6 +391,12 @@ class Line {
 
             }
         }
+
+        // Reusing a reverse edge must never skip a station's marker style.
+        // Refresh unique real stops independently of track rendering.
+        new Set(this.draw_map).forEach(function(id){
+            if(Number.isInteger(id)&&N_stations[id]&&N_stations[id].active)N_stations[id].set_marker_style();
+        });
 
     }
 
@@ -605,8 +620,11 @@ function inherited_path_fits(anchors, path) {
 // as before. Subsequent passes inherit those references' *drawing paths*.
 // Every successful pass adds only new points, in order, so even circular
 // reference relationships converge without recursing or relying on ID order.
-function generate_all_draw_maps() {
-    N_lines.forEach(function (line) { line.generate_draw_map(); });
+function generate_all_draw_maps(strict_line,strict_lock) {
+    N_lines.forEach(function (line) {
+        alignment_remember_anchor_order(line,line.draw_map);
+        line.generate_draw_map();
+    });
     var base_maps = N_lines.map(function (line) { return line.draw_map; });
     var maps = base_maps;
     var changed;
@@ -660,7 +678,7 @@ function generate_all_draw_maps() {
         maps = next_maps;
     } while (changed);
     N_lines.forEach(function (line) { line.draw_map = maps[line.id]; });
-    apply_manual_track_alignments();
+    apply_manual_track_alignments(strict_line,strict_lock);
     loop_expand_wyes();
 }
 

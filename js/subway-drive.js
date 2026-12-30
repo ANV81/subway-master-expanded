@@ -35,7 +35,7 @@ function drive3d_part_sampler(part) {
 function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
-    var path = [], stops = [];
+    var path = [], stops = [], landmarks = [];
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
@@ -67,6 +67,16 @@ function drive3d_snapshot(line, reverse, loopStart) {
                     var index = pushPosition(sampler.position(k / samples));
                     if (i === 0 && j === 0 && k === 0) addStop(edge.from, index);
                 }
+                // Only actual active station endpoints, never virtual track
+                // points. These are visual-only visits; not boarding stops.
+                if (j < edge.parts.length - 1 && Number.isInteger(part.to)) {
+                    var pass = trip_trace_station(part.to);
+                    if (pass) {
+                        var pos = pass.marker.getLatLng();
+                        landmarks.push({id: part.to, name: String(pass.name),
+                            pointIndex: path.length - 1, lat: Number(pos.lat), lng: Number(pos.lng)});
+                    }
+                }
             });
             addStop(edge.to, path.length - 1);
         });
@@ -94,7 +104,8 @@ function drive3d_snapshot(line, reverse, loopStart) {
             reverse: !!reverse
         },
         path: path,
-        stops: stops
+        stops: stops,
+        landmarks: landmarks
     };
 }
 

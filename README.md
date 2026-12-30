@@ -252,6 +252,27 @@ The data is local and no API requests are needed during driving. To update the
 reference, optionally run `python tools/build-drive3d-structures.py` with
 internet access.
 
+**A-line scenery (v0.5).** In Auto scenery mode, the A and its Rockaway
+corridor use approximate, station-anchored environments: low-rise coastal
+neighborhoods, Jamaica Bay crossings with water, marsh, railings and guard
+rails, open right-of-way near Aqueduct, three-track elevated sections around
+Liberty Avenue, and illustrative express/local and stacked subway sections.
+The viewer also displays actual active pass-through station visits from the
+selected network geometry (marked LCL), without adding stops or opening doors
+there. Underground scenery has more structural framing, conduit, tile bands
+and interval tunnel lights. This uses the existing BNS route, not downloaded
+video, artwork or models. Select the A, choose a departure near Far Rockaway,
+Broad Channel, Aqueduct, 88 St or the Fulton Street subway, and try the
+front-window camera or Auto drive. Other services keep the generic automatic
+station-based scenery and also benefit from tunnel detail and pass-throughs.
+
+The bay boundaries, bridge structures, elevation, track cross-sections,
+buildings and platform configurations are approximate illustrations. They are
+not a surveyed track plan; station-level exceptions, detailed junctions and
+actual building footprints are not reconstructed. The scenery override
+disables corridor-specific layout/terrain but retains the visual stations.
+The starting map and timetable/stop logic are unchanged.
+
 The cab's speed limit changes with the transit category, served-station
 approaches and track curvature. Auto drive anticipates restrictions and
 braking distances, automatically opens doors, waits for a category-based

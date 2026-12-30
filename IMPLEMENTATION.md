@@ -945,3 +945,62 @@ snapshots, both starter maps, automatic runs, a held-red manual-power test,
 signal clearance and automatic resumption, traffic toggle and renderer
 geometry. A real Windows/browser performance and audio smoke test is still
 needed.
+
+## Drive 3D v0.5: A-line corridor scenery
+
+The public 2019 A-line front-window recording by DJ Hammers Transport
+(https://www.youtube.com/watch?v=pphgq49lslI) inspired this pass. Representative
+seek previews showed open right-of-way, water crossings, elevated platforms,
+dark concrete tunnels with structural columns, and contrasting station lighting.
+Continuous playback could not be reviewed; no footage, recorded sound or
+third-party game assets are incorporated. Real-world reference context:
+[MTA Capital Program Committee, January 2024](https://www.mta.info/document/131491)
+describes the Jamaica Bay bridges, causeway/viaduct and Rockaway corridor;
+[NYC DCP Broad Channel zoning report](https://www.nyc.gov/assets/planning/download/pdf/about/cpc/170256.pdf)
+describes the island's low-density residential development;
+[MTA transit corridor description](https://www.mta.info/document/22126)
+identifies A express / C local corridors. General track-layout references:
+[IND Fulton Street Line](https://en.wikipedia.org/wiki/IND_Fulton_Street_Line)
+and [IND Eighth Avenue Line](https://en.wikipedia.org/wiki/IND_Eighth_Avenue_Line).
+
+The optional v1 snapshot `landmarks` array captures active real station
+endpoints internal to each served edge. Virtual junctions are excluded.
+The route model validates these coordinates and indices, excludes served
+visits, sorts visual visits, and keeps the original `stopD` list untouched.
+A bypassed station gets a neutral LCL sign rather than falsely advertising
+the selected express service. A previous v1 snapshot without landmarks
+still works. This data does not enter the save schema.
+
+The scene model creates local, direction-aware corridor intervals between
+matched MTA stop structure IDs. The A in the NYC 2027 starter models both
+Jamaica Bay crossing spans, coastal houses, relative open terrain near
+Aqueduct, a three-track Queens elevated cross section, four-track sections
+along Fulton Street / Eighth Avenue and two side-by-side visible tracks on
+a representative level of the stacked Central Park West corridor. Bay
+deck grades taper away from station elevations. Manual terrain overrides
+disable specialized geography and cross sections. The primary drive path
+and served stop sequence are identical to the existing Trip Trace.
+No surveyed alignment, water polygons, actual building footprints,
+station-specific platform dimensions, complete junction topology or traffic
+on the decorative tracks are included. Individual stations may have
+exceptions to the illustrative corridor layouts.
+
+Original streamed WebGL meshes add water material with world-space ripples,
+marsh silhouettes, embankment shoulders, bridge walkways, piles, guard
+rails and railings; low-rise pitched-roof and brick buildings, faceted
+trees, trackside fencing; additional track beds, outer local platforms,
+island platform edge strips, cross-girders, steel columns, conduit,
+maintenance ledges, damp wall textures, small wall tiles, and intermittent
+tunnel fixtures. Chunks retain the existing eviction limit. The next-stop
+monitor, door eligibility, auto drive, signal and collision model do not
+treat scenery tracks or landmarks as service targets.
+
+Tests verify the 37 served visits and 22 pass-through visits of the A
+through the actual starter route geometry in both directions; both
+crossing spans, forced terrain override, three- and four-track profiles,
+stacked local-platform orientation, and no new boarding targets. The full
+game regression suite covers 233 directional runs across both 2027
+starters. The engine test renders each new scene type with finite mesh
+checks and tests the door interlock at a passed station. Offscreen GLES
+rendering also validates compilation and scene geometry. Real-browser
+performance and Windows testing remain to be done.

@@ -76,7 +76,7 @@
             name, line: String(service.bullet || name), color: color(service.color, '#476b87'),
             textColor: color(service.textColor, '#ffffff'), diamond: !!service.diamond,
             category, closed: !!service.closed, reverse: !!service.reverse,
-            stops, samples, stopD: stops.map(st => st.s), total: length,
+            stops, samples, origin: first.slice(), originCos, stopD: stops.map(st => st.s), total: length,
             terrain: 'auto'
         };
         route.points = stops.map(st => [samplesAt(route, st.s).x, samplesAt(route, st.s).z]);
@@ -111,6 +111,58 @@
             stop.structure=match?match[3]:null;
             stop.structureId=match?match[0]:null;
         });
+        // Landmarks preserve express pass-through station geometry without
+        // ever adding a dwell, boarding location or navigation target.
+        const servedIndices = new Set(stops.map(st=>st.pointIndex)), seen = new Set();
+        route.landmarks = (Array.isArray(snapshot.landmarks) ? snapshot.landmarks : [])
+            .filter(st => st && typeof st.name === 'string' && Number.isInteger(st.pointIndex) &&
+                st.pointIndex > 0 && st.pointIndex < atIndex.length-1 &&
+                !servedIndices.has(st.pointIndex) && coord([st.lat,st.lng]) &&
+                Math.abs(snapshot.path[st.pointIndex][0]-st.lat)<1e-6 &&
+                Math.abs(snapshot.path[st.pointIndex][1]-st.lng)<1e-6)
+            .filter(st=>{if(seen.has(st.pointIndex))return false;seen.add(st.pointIndex);return true;})
+            .map(st=>({id:st.id,name:st.name,lat:st.lat,lng:st.lng,s:atIndex[st.pointIndex],
+                pointIndex:st.pointIndex,served:false}));
+        route.visualStations = [...stops.map(st=>({...st,served:true})),...route.landmarks].sort((a,b)=>a.s-b.s);
+        route.sceneryZones = [];
+        // Anchor broad scenery types to matched public station IDs, not
+        // route length, drawing order or station name alone. Distances
+        // approaching shorelines are illustrative, not surveyed boundaries.
+        const addZone=(kind,a,b,from=0,to=0)=>{
+            const lo=Math.min(a.s,b.s)+from,hi=Math.max(a.s,b.s)-to;
+            if(hi>lo)route.sceneryZones.push({kind,lo,hi});
+        };
+        const hNum=st=>/^H\d+$/.test(st.structureId||'')?+st.structureId.slice(1):0;
+        const aNum=st=>/^A\d+$/.test(st.structureId||'')?+st.structureId.slice(1):0;
+        const referenced=stops.filter(st=>st.structureId);
+        for(let i=1;i<referenced.length;i++){
+            const a=referenced[i-1],b=referenced[i],ha=hNum(a),hb=hNum(b),aa=aNum(a),ab=aNum(b);
+            // Bridge a single unmatched nearby transfer record rather than
+            // punching a hole in the middle of a recognized corridor.
+            if(b.s-a.s>3500&&stops.some(st=>st.s>a.s&&st.s<b.s))continue;
+            if(ha&&hb){
+                const min=Math.min(ha,hb),max=Math.max(ha,hb);
+                if(min===4&&(max===6||max===12)||min===3&&max===4){
+                    const north=min===3, coastA=ha===4?235:north?275:500,
+                        coastB=hb===4?235:north?275:500;
+                    if(Math.abs(a.s-b.s)>coastA+coastB+250)addZone('water',a,b,coastA,coastB);
+                }
+                addZone(min>=6?'coastal':min<=3&&max<=3?'open':'coastal',a,b);
+            }else if((ha>=1&&ha<=3&&ab===61)||(hb>=1&&hb<=3&&aa===61))addZone('open',a,b);
+            if(token==='A'&&aa&&ab){
+                const min=Math.min(aa,ab),max=Math.max(aa,ab);
+                if(min>=42&&max<=55||min>=24&&max<=34||min>=12&&max<=15)
+                    addZone('four',a,b);
+                else if(min>=15&&max<=24){
+                    // Along Central Park West, the directions generally
+                    // occupy separate levels. Keep two tracks on the
+                    // visible level, with the local platform on the west.
+                    addZone('stacked',a,b,108,108);
+                }
+                else if(min>=59&&max<=65)addZone('elevatedQueens',a,b);
+            }
+        }
+        route.waterZones=route.sceneryZones.filter(z=>z.kind==='water');
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
         samples.forEach(p => { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z);
             maxX = Math.max(maxX, p.x); maxZ = Math.max(maxZ, p.z); });
@@ -155,7 +207,11 @@
         if (i === 0) return y[0];
         if (i === d.length) return y.at(-1);
         const length = d[i] - d[i-1], buffer = Math.min(90, length * .20);
-        return y[i-1] + (y[i] - y[i-1]) * smooth((s - d[i-1] - buffer) / (length - 2 * buffer));
+        const base = y[i-1] + (y[i] - y[i-1]) * smooth((s - d[i-1] - buffer) / (length - 2 * buffer));
+        const water=route.waterZones.find(z=>s>=z.lo-180&&s<=z.hi+180);
+        if(!water)return base;
+        const weight=smooth((s-water.lo+180)/300)*smooth((water.hi-s+180)/300);
+        return base+Math.max(0,4.8-base)*weight;
     }
 
     function surfaceMode(route,s) {
@@ -163,5 +219,43 @@
         if(s===undefined)return route.defaultTerrain==='surface';
         const y=elevation(route,s);return y>=-2.3&&y<4.1;
     }
-    return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode};
+    function sceneStationAt(route,s,radius=88){
+        const a=route.visualStations;
+        let lo=0,hi=a.length;
+        while(lo<hi){const m=(lo+hi)>>1;if(a[m].s<s)lo=m+1;else hi=m;}
+        const next=a[lo],prev=a[lo-1];
+        const st=!next?prev:!prev?next:next.s-s<s-prev.s?next:prev;
+        return st&&Math.abs(s-st.s)<radius?st:null;
+    }
+    function sceneAt(route,s) {
+        const station=sceneStationAt(route,s);
+        const zones=route.terrain==='auto'?route.sceneryZones.filter(z=>s>=z.lo&&s<=z.hi):[];
+        const under=elevation(route,s)<-2.3;
+        let kind=under?'tunnel':surfaceMode(route,s)?'surface':'urban';
+        let layout='double';
+        if(!under){
+            if(zones.some(z=>z.kind==='water'))kind='water';
+            else if(zones.some(z=>z.kind==='elevatedQueens')||route.terrain==='auto'&&station&&/^A(?:59|60|61|63|64|65)$/.test(station.structureId||'')&&elevation(route,s)>4.1){kind='queens';layout='three';}
+            else if(zones.some(z=>z.kind==='open'))kind='open';
+            else if(zones.some(z=>z.kind==='coastal'))kind='coastal';
+        }else if(zones.some(z=>z.kind==='four'))layout='four';
+        else if(zones.some(z=>z.kind==='stacked'))layout='stacked';
+        // Station approaches sit on the same illustrative cross section as
+        // their platform, including boundary stations of four-track zones.
+        if(under&&!zones.some(z=>z.kind==='stacked')&&station&&route.terrain==='auto'&&
+            route.sceneryZones.some(z=>(z.kind==='four'||z.kind==='stacked')&&
+                station.served&&station.s>=z.lo-110&&station.s<=z.hi+110))layout='four';
+        const northbound=samplesAt(route,s+4).z<samplesAt(route,s-4).z;
+        let tracks=layout==='four'?[-11.5,-4,0,7.5]:layout==='stacked'?[0,northbound?-4:4]:layout==='three'?[-8,-4,0]:[-4,0];
+        let platforms=[];
+        if(station){
+            if(layout==='four'&&!station.served)platforms=[-15.7,11.7];
+            else if(layout==='stacked'&&!station.served)platforms=[northbound?-8.12:8.12];
+            else if(layout==='three')platforms=[-12.12,4.12];
+            else platforms=[-8.12,4.12];
+        }
+        const left=Math.min(...tracks)-2.25,right=Math.max(...tracks)+2.25;
+        return {kind,layout,station,tracks,platforms,left,right};
+    }
+    return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode,sceneAt,sceneStationAt};
 });

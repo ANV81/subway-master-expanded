@@ -20,6 +20,41 @@ module.exports = function testDriveNetwork(run, window, label) {
             assert.equal(snapshot.service.reverse,reverse);
             assert.equal(snapshot.service.diamond,run('is_diamond_bullet(N_lines['+line.id+'].css)'));
             const route = model.build(snapshot);
+            assert.equal(route.stops.length,snapshot.stops.length);
+            assert.equal(route.visualStations.length,route.stops.length+route.landmarks.length);
+            for(const st of route.landmarks){
+                assert(!snapshot.stops.some(stop=>stop.pointIndex===st.pointIndex),'Landmark is not a served visit');
+                assert.equal(st.served,false);
+                assert(!route.stopD.includes(st.s),'No extra dwell target');
+            }
+            if(route.name==='A'){
+                const station=(name)=>route.visualStations.find(st=>st.name.trim()===name);
+                const waters=route.waterZones;
+                assert.equal(waters.length,2,'A has both Jamaica Bay crossing spans');
+                for(const z of waters){
+                    const at=(z.lo+z.hi)/2,view=model.sceneAt(route,at);
+                    assert.equal(view.kind,'water');
+                    assert(model.elevation(route,at)>=4.1);
+                    assert(!view.station);
+                }
+                const local=station('Shepherd Av'),cpw=station('72 St'),elevated=station('88 St'),midtown=station('23 St');
+                for(const st of [local,cpw,midtown])assert(st&&st.served===false);
+                assert.equal(model.sceneAt(route,local.s).layout,'four');
+                assert.deepEqual(model.sceneAt(route,local.s).platforms,[-15.7,11.7]);
+                assert.equal(model.sceneAt(route,midtown.s).layout,'four');
+                assert.equal(model.sceneAt(route,cpw.s).layout,'stacked');
+                const stacked=model.sceneAt(route,cpw.s);
+                assert.equal(stacked.platforms.length,1);
+                assert.equal(Math.sign(stacked.platforms[0]),Math.sign(stacked.tracks[1]));
+                assert.equal(model.sceneAt(route,elevated.s).layout,'three');
+                const broad=station('Broad Channel');
+                assert.equal(model.sceneAt(route,broad.s).kind,'coastal');
+                assert.equal(model.elevation(route,broad.s),0);
+                route.terrain='surface';
+                assert.equal(model.sceneAt(route,(waters[0].lo+waters[0].hi)/2).kind,'surface');
+                assert.equal(model.elevation(route,(waters[0].lo+waters[0].hi)/2),0);
+                route.terrain='auto';
+            }
             if(route.category==='subway'||route.name==='SIRR'){matched+=route.structureMatches;eligible+=route.stops.length;}
             const ops=opsModel.build(route);
             assert(ops.limits.every(v=>Number.isFinite(v)&&v>0));

@@ -221,7 +221,7 @@ function clear_loop_path(line) {
 // automatic pruning; an explicit editor action can trim any empty branch.
 // Keeping the longest qualifying span removes an entire abandoned stem,
 // not merely the innermost reversal. All other visits and geometry survive.
-function loop_trim_empty_excursions(points, served, removed_keys, retraced_only) {
+function loop_trim_empty_excursions(points, served, removed_keys, retraced_only, on_trim) {
     if (removed_keys && !removed_keys.size) return points;
     var result = points;
     for (;;) {
@@ -246,6 +246,7 @@ function loop_trim_empty_excursions(points, served, removed_keys, retraced_only)
             seen.set(key,i);
         }
         if (!best) return result;
+        if (on_trim) on_trim(result[best.start]);
         result=result.slice(0,best.start+1).concat(result.slice(best.end+1));
     }
 }
@@ -257,12 +258,13 @@ function loop_is_retraced_excursion(points,first,last) {
     return true;
 }
 
-// Keep useful pass-through track between surviving stops, but prune an
-// abandoned branch when its former stop was removed. For closed routes,
+// Prune an abandoned branch when its former stop was removed. For closed routes,
 // move the seam to a surviving stop before inspecting repeated excursions.
 function loop_repair_path(line, removed_keys) {
     if (!line.loop_path) return;
     var points = line.loop_path.points, served = new Set(line.stations);
+    var removed_terminal=(line.loop_path.terminals||[]).some(function(id){return !served.has(id);});
+    var restored_terminals=new Set();
     if (served.size < 2) {line.loop_path = null; return;}
     if (loop_points_equal(points[0],points[points.length-1]) && !served.has(points[0])) {
         var cycle = points.slice(0,-1);
@@ -273,9 +275,20 @@ function loop_repair_path(line, removed_keys) {
         while (points.length && !served.has(points[points.length-1])) points.pop();
     }
     points=points.filter(function(p,i){return !i || !loop_points_equal(p,points[i-1]);});
-    if (removed_keys && removed_keys.size) points=loop_trim_empty_excursions(points,served,removed_keys);
+    if (removed_keys && removed_keys.size) points=loop_trim_empty_excursions(points,served,removed_keys,false,function(anchor){
+        if (removed_terminal && served.has(anchor)) restored_terminals.add(anchor);
+    });
     line.loop_path.points = points;
     if(line.loop_path.terminals)line.loop_path.terminals=line.loop_path.terminals.filter(function(id){return served.has(id);});
+    // Extending a marked internal turnback moves its mark to the new tip.
+    // If that tip is deleted, restore the mark to the remaining turnback.
+    // The seam/open endpoints already have automatic terminal detection.
+    if (restored_terminals.size===1) {
+        var anchor=restored_terminals.values().next().value;
+        if (points[0]!==anchor && points[points.length-1]!==anchor &&
+            points.filter(function(p){return p===anchor;}).length===1 &&
+            !line.loop_path.terminals.includes(anchor)) line.loop_path.terminals.push(anchor);
+    }
     if (loop_validate(line,line.loop_path,N_stations)) line.loop_path = null;
 }
 function loop_station_deleted(station) {
@@ -287,9 +300,68 @@ function loop_station_deleted(station) {
     return new Set([loop_point_key(coord)]);
 }
 
+function loop_without_points(points, keys) {
+    return points.filter(function(p){return !keys.has(loop_point_key(p));})
+        .filter(function(p,i,path){return !i || !loop_points_equal(p,path[i-1]);});
+}
+
+// Once branch pruning has finished, a deleted station that was just an
+// ordinary track point must not leave an invisible kink. All itineraries
+// using the point reconnect, unless it is still a physical junction.
+// Independent authored coordinates are not affected.
+function loop_cleanup_deleted_points(removed_keys) {
+    if (!removed_keys || !removed_keys.size) return;
+    var neighbors=new Map();
+    N_lines.forEach(function(line){
+        if (!line.loop_path) return;
+        var path=line.loop_path.points;
+        for(var i=1;i<path.length;i++){
+            var a=loop_point_key(path[i-1]),b=loop_point_key(path[i]);
+            [[a,b],[b,a]].forEach(function(edge){
+                if (!removed_keys.has(edge[0])) return;
+                if (!neighbors.has(edge[0])) neighbors.set(edge[0],new Set());
+                neighbors.get(edge[0]).add(edge[1]);
+            });
+        }
+    });
+    var ordinary=new Set();
+    neighbors.forEach(function(links,key){if(links.size<=2)ordinary.add(key);});
+    if (!ordinary.size) return;
+    N_lines.forEach(function(line){
+        if (!line.loop_path || !line.loop_path.points.some(function(p){return ordinary.has(loop_point_key(p));})) return;
+        var candidate=Object.assign({},line.loop_path,{points:loop_without_points(line.loop_path.points,ordinary)});
+        if (!loop_validate(line,candidate,N_stations)) line.loop_path.points=candidate.points;
+    });
+}
+
+// Removing only this service from a still-active station is different
+// from deleting the physical station. Preserve its point if the itinerary
+// shares an adjacent track with another service or needs it as a junction;
+// otherwise this service can reconnect its own neighboring stops.
+function loop_cleanup_removed_service_stop(line,station_id) {
+    if (!line.loop_path || line.has_station(station_id)) return;
+    var key=loop_point_key(station_id),links=new Set(),points=line.loop_path.points;
+    for(var i=1;i<points.length;i++){
+        if (points[i-1]===station_id) links.add(loop_point_key(points[i]));
+        if (points[i]===station_id) links.add(loop_point_key(points[i-1]));
+    }
+    if (!links.size || links.size>2) return;
+    var shared=N_lines.some(function(other){
+        if (other===line) return false;
+        var path=other.loop_path?other.loop_path.points.map(loop_point_key):loop_reference_draw_map(other).map(String);
+        for(var i=1;i<path.length;i++){
+            if (path[i-1]===key && links.has(path[i]) || path[i]===key && links.has(path[i-1])) return true;
+        }
+        return false;
+    });
+    if (shared) return;
+    var candidate=Object.assign({},line.loop_path,{points:loop_without_points(points,new Set([key]))});
+    if (!loop_validate(line,candidate,N_stations)) line.loop_path.points=candidate.points;
+}
+
 // Older saves retain inactive station records and the coordinates that
-// replaced their stops. Repair only empty out-and-back excursions with
-// that evidence of deletion; leave separately routed no-stop loops alone.
+// replaced their stops. Repair empty retraced excursions and ordinary
+// invisible station points only with that evidence of deletion.
 function loop_repair_legacy_deleted_branches() {
     var removed_keys = new Set(), active_keys = new Set();
     N_stations.forEach(function(station) {
@@ -305,17 +377,68 @@ function loop_repair_legacy_deleted_branches() {
         var trimmed=loop_trim_empty_excursions(points,new Set(line.stations),removed_keys,true);
         if (trimmed!==points) line.loop_path.points=trimmed;
     });
+    loop_cleanup_deleted_points(removed_keys);
 }
+function loop_point_latlng(p) {
+    return Number.isInteger(p) ? N_stations[p].marker.getLatLng() : L.latLng(p);
+}
+
+// Extend a terminal rather than bending an existing edge around a new stop
+// beyond it. Use the closest authored track point and its local approaches
+// to distinguish an extension from an infill stop. A nearby unrelated edge
+// wins over a terminal if its interior lies closer to the new stop.
+function loop_extend_terminal(line, station_id, pos) {
+    var points=line.loop_path.points, closed=loop_is_closed(line);
+    var visits=closed ? points.slice(0,-1) : points;
+    var nearest=-1, distance=Infinity;
+    visits.forEach(function(p,i) {
+        var d=loop_point_latlng(p).distanceTo(pos);
+        if (d<distance) {nearest=i;distance=d;}
+    });
+    if (nearest<0 || distance<1e-3) return false;
+    var terminal=visits[nearest];
+    if (!line.has_station(terminal) || !loop_station_is_terminal(line,terminal) ||
+        visits.filter(function(p){return loop_points_equal(p,terminal);}).length!==1) return false;
+    var origin=loop_point_latlng(terminal), scale=Math.max(1e-6,Math.cos(origin.lat*Math.PI/180));
+    function vector(p) {return [p.lat-origin.lat,(p.lng-origin.lng)*scale];}
+    function dot(a,b) {return a[0]*b[0]+a[1]*b[1];}
+    var target=vector(pos), target_length2=dot(target,target), neighbors=[];
+    if (nearest>0) neighbors.push(visits[nearest-1]);
+    else if (closed) neighbors.push(visits[visits.length-1]);
+    if (nearest<visits.length-1) neighbors.push(visits[nearest+1]);
+    else if (closed) neighbors.push(visits[0]);
+    // Beyond the terminal means not back along either existing approach.
+    if (!neighbors.length || neighbors.some(function(p){
+        return dot(target,vector(loop_point_latlng(p)))>0;
+    })) return false;
+    for (var i=1;i<points.length;i++) {
+        var a=vector(loop_point_latlng(points[i-1])), b=vector(loop_point_latlng(points[i]));
+        var edge=[b[0]-a[0],b[1]-a[1]], length2=dot(edge,edge);
+        if (!length2) continue;
+        var t=Math.max(0,Math.min(1,dot([target[0]-a[0],target[1]-a[1]],edge)/length2));
+        var offset=[target[0]-a[0]-t*edge[0],target[1]-a[1]-t*edge[1]];
+        if (dot(offset,offset)<target_length2-1e-12) return false;
+    }
+    if (closed && nearest===0) line.loop_path.points=[station_id].concat(points,[station_id]);
+    else if (!closed && nearest===0) line.loop_path.points=[station_id].concat(points);
+    else if (!closed && nearest===points.length-1) line.loop_path.points=points.concat([station_id]);
+    else line.loop_path.points=points.slice(0,nearest+1).concat([station_id,terminal],points.slice(nearest+1));
+    if (line.loop_path.terminals) line.loop_path.terminals=line.loop_path.terminals.map(function(id){
+        return id===terminal ? station_id : id;
+    });
+    return true;
+}
+
 function loop_insert_station(line, station_id) {
     if (!line.loop_path) return;
     var points = line.loop_path.points;
     if (points.includes(station_id)) return;
     var pos = N_stations[station_id].marker.getLatLng(), best = Infinity, index = 0;
-    function latlng(p) {return Number.isInteger(p) ? N_stations[p].marker.getLatLng() : L.latLng(p);}
+    if (loop_extend_terminal(line,station_id,pos)) return;
     // Select a physical edge, not a visit. All traversals of the same edge
     // receive the new stop, including the reverse traversal of a balloon stem.
     for (var i=1;i<points.length;i++) {
-        var a=latlng(points[i-1]), b=latlng(points[i]);
+        var a=loop_point_latlng(points[i-1]), b=loop_point_latlng(points[i]);
         var cost=a.distanceTo(pos)+pos.distanceTo(b)-a.distanceTo(b);
         if (cost < best) {best=cost;index=i;}
     }

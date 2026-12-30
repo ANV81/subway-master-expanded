@@ -118,6 +118,7 @@ class Line {
                 N_stations[station_id].lines.splice(line_pos, 1);
             }
             loop_repair_path(this,station_pos>-1 ? new Set([loop_point_key(station_id)]) : undefined);
+            if (station_pos>-1) loop_cleanup_removed_service_stop(this,station_id);
         }
 
     }

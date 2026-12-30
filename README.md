@@ -353,14 +353,24 @@ applies to between-station route finding.
 
 Explicit itineraries save in the optional per-line `loop_path` field.
 Existing saves do not need migration. The station list remains unique and
-ridership and transfers stay station-based. Adding a stop on a shared
-explicit edge subdivides that edge in other explicit itineraries without
-adding a stop to those services. When a station is removed, any return
-excursion that contained that stop and now serves no remaining stations is
-trimmed automatically. Useful pass-through geometry between surviving stops
-is preserved, as are their travel order, direction, transfers, and intentional
-waypoints. On load, older saves with an abandoned retraced branch containing a
-deleted station's retained coordinates are repaired automatically. For other
+ridership and transfers stay station-based. Building beyond the nearest
+unambiguous terminal, away from its existing approaches, extends the route
+instead of diverting an existing edge. A closed itinerary adds a retraced
+stem, including at a marked internal turnaround; an open itinerary extends
+its endpoint. The terminal indication moves to the new stop, and the
+remaining itinerary and travel direction stay intact. Adding a stop between
+existing track points still subdivides the edge in other explicit
+itineraries without adding a stop to those services. Unmarked circular
+routes continue inserting stops into their ring. Deleting a station removes
+its ordinary track point from all affected itineraries, reconnecting the
+neighboring stops rather than leaving an invisible bend. An emptied return
+excursion is also trimmed automatically. Actual junctions and independent
+authored waypoints remain. Removing only one service preserves geometry
+where other services still use the same physical track, but reconnects an
+unshared ordinary stop. Travel order, direction and surviving transfers are
+preserved. On load, older saves with inactive-station coordinates left on
+ordinary track sections or abandoned retraced branches are cleaned up
+automatically. For other
 legacy cases (such as a stop removed from just one shared service), select
 **Trim empty branches** in the Loop / Travel Path editor, preview the draft,
 and choose **Apply path** or **Discard draft**. A line with fewer than two

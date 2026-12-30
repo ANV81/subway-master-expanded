@@ -237,6 +237,8 @@ class Station {
 
         }
 
+        loop_cleanup_deleted_points(deleted_loop_points);
+
         // Remove transfers and refresh the remaining endpoint popups.
         var transfer_ids = transfer_station_ids(this.id);
         for (var j = N_transfers.length - 1; j >= 0; j--) {

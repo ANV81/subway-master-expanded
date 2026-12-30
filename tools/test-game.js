@@ -2248,6 +2248,85 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run),normalizedCurveSave);
     run("ring=find_line_by_name('A');balloon=find_line_by_name('B');secondBalloon=find_line_by_name('C');clear_loop_path(balloon);clear_loop_path(secondBalloon)");
     assert(run('ring.unexpanded_draw_map===null && ring.draw_map.length===6 && !ring.draw_map.some(id=>get_track_point(id).wye_port)'));
+    // Removing a loop terminal must shorten its out-and-back tail instead
+    // of rotating the same invisible ghost spur around the storage seam.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var trimLine=find_line_by_name('A'), sharedLine=find_line_by_name('C');
+      [[40.75,-73.97],[40.76,-73.97],[40.765,-73.96],[40.76,-73.95],
+       [40.74,-73.97],[40.73,-73.97],[40.74,-73.95]].forEach(function(p,i){
+        N_stations.push(new Station(p[0],p[1],'Trim '+i,'Test'));
+      });
+      [5,4,0,1,2,3].forEach(id=>trimLine.insert_station_at_pos(id,trimLine.stations.length));
+      [4,6].forEach(id=>sharedLine.insert_station_at_pos(id,sharedLine.stations.length));
+      var stemPoint={lat:40.745,lng:-73.97};
+      set_loop_path(trimLine,{direction:'forward',points:[5,4,stemPoint,0,1,2,3,0,stemPoint,4,5],terminals:[5,2]});`);
+    var trimOriginal=snapshot(run);
+    run("delete_station_event.call($('<div id=delete-5>')[0])");
+    assert(run('!N_stations[5].active && loop_is_closed(trimLine)'));
+    assert.equal(run('JSON.stringify(loop_visit_stops(trimLine))'),'[4,0,1,2,3,0,4]');
+    assert.equal(run('JSON.stringify(trimLine.loop_path.points)'),'[4,{"lat":40.745,"lng":-73.97},0,1,2,3,0,{"lat":40.745,"lng":-73.97},4]');
+    assert(run('loop_station_is_terminal(trimLine,4) && !trimLine.loop_path.terminals.includes(5)'));
+    // Removing only this service from a shared terminal leaves the other
+    // service and the physical station intact, but prunes the emptied limb.
+    run(`remove_line_from_station_event.call($('<div id="4:'+trimLine.id+'">')[0])`);
+    assert(run('N_stations[4].active && sharedLine.has_station(4) && !trimLine.has_station(4)'));
+    assert.equal(run('JSON.stringify(trimLine.loop_path.points)'),'[0,1,2,3,0]');
+    assert.equal(run('JSON.stringify(trimLine.loop_path.terminals)'),'[2]');
+    assert.equal(run('trip_trace_service_route(trimLine,true)'),null);
+    assert(run('trip_trace_service_route(trimLine,false).length===4 && trimLine.tracks.length===4'));
+    // A deleted ordinary stop between surviving stops must remain useful
+    // geometry, rather than destroying an active shared route or circuit.
+    run("delete_station_event.call($('<div id=delete-1>')[0])");
+    assert(run('trimLine.loop_path.points.some(p=>p.lat===40.76&&p.lng===-73.97)'));
+    assert.equal(run('JSON.stringify(loop_visit_stops(trimLine))'),'[0,2,3,0]');
+    var trimmedSave=snapshot(run);
+    load(run,trimmedSave);
+    run("trimLine=find_line_by_name('A');sharedLine=find_line_by_name('C');");
+    assert.deepEqual(snapshot(run).lines,trimmedSave.lines);
+    assert(run('loop_is_closed(trimLine)&&sharedLine.has_station(4)'));
+
+    // An older save stores the now-deleted terminal as an invisible
+    // coordinate and rotates the path around it. Import trims the orphan
+    // retraced tail but respects still-needed custom geometry.
+    var legacyTrim=JSON.parse(JSON.stringify(trimOriginal));
+    var oldTerminal=legacyTrim.stations[5];
+    oldTerminal.active=false;
+    var legacyRoute=legacyTrim.lines.find(l=>l.name==='A');
+    legacyRoute.stations=legacyRoute.stations.filter(id=>id!==5);
+    legacyRoute.loop_path.terminals=[2];
+    legacyRoute.loop_path.points=[4,{lat:40.745,lng:-73.97},0,1,2,3,0,{lat:40.745,lng:-73.97},4,
+      {lat:oldTerminal.lat,lng:oldTerminal.lng},4];
+    load(run,legacyTrim);
+    run("trimLine=find_line_by_name('A');");
+    assert.equal(run('JSON.stringify(trimLine.loop_path.points)'),'[4,{"lat":40.745,"lng":-73.97},0,1,2,3,0,{"lat":40.745,"lng":-73.97},4]');
+    assert(run('loop_station_is_terminal(trimLine,4) && trip_trace_service_route(trimLine,false).length===6'));
+
+    // A non-station junction with adjacent independent excursions must
+    // retain the one unrelated to the station removal. Distinct paths in
+    // an emptied lobe can be trimmed when its actual passenger stop is lost.
+    assert.equal(run(`JSON.stringify(loop_trim_empty_excursions(
+      [0,{lat:40,lng:-74},{lat:41,lng:-74},{lat:40,lng:-74},4,{lat:41,lng:-75},{lat:40,lng:-74},2],
+      new Set([0,2]),new Set(['4'])))`),'[0,{"lat":40,"lng":-74},{"lat":41,"lng":-74},{"lat":40,"lng":-74},2]');
+    assert.equal(run(`JSON.stringify(loop_trim_empty_excursions([0,4,6,0,2,3,0],
+      new Set([0,2,3]),new Set(['4'])))`),'[0,2,3,0]');
+
+    // Purely authored empty loops are not auto-removed merely because
+    // a different station is deleted. The editor's manual action is
+    // draft-only and reversible until Apply.
+    run(`var emptyPoint={lat:40.751,lng:-73.96};
+      set_loop_path(trimLine,{direction:'reverse',points:[4,stemPoint,0,1,2,3,0,emptyPoint,0,stemPoint,4],terminals:[4,2]});
+      delete_station_event.call($('<div id=delete-1>')[0]);
+      N_active_line=trimLine;$('#loop-btn').trigger('click');`);
+    assert(run('trimLine.loop_path.points.some(p=>loop_points_equal(p,emptyPoint)) && !$("#loop-trim-empty").prop("disabled")'));
+    run("$('#loop-trim-empty').trigger('click')");
+    assert(run('!loop_editor.points.some(p=>loop_points_equal(p,emptyPoint)) && trimLine.loop_path.points.some(p=>loop_points_equal(p,emptyPoint))'));
+    run("$('#loop-reload').trigger('click')");
+    assert(run('loop_editor.points.some(p=>loop_points_equal(p,emptyPoint))'));
+    run("$('#loop-trim-empty').trigger('click');$('#loop-apply').trigger('click');$('#loop-close').trigger('click')");
+    assert(run('!trimLine.loop_path.points.some(p=>loop_points_equal(p,emptyPoint)) && trimLine.loop_path.direction==="reverse"'));
+    assert.equal(run('trip_trace_service_route(trimLine,false)'),null);
+    assert(run('trip_trace_service_route(trimLine,true).length>0'));
+
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);
     assert.deepEqual(errors, [], 'Unexpected runtime errors');

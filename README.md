@@ -355,9 +355,16 @@ Explicit itineraries save in the optional per-line `loop_path` field.
 Existing saves do not need migration. The station list remains unique and
 ridership and transfers stay station-based. Adding a stop on a shared
 explicit edge subdivides that edge in other explicit itineraries without
-adding a stop to those services. Deleted stations on an itinerary can remain
-geometry-only points. A line with fewer than two stops reverts to automatic
-routing.
+adding a stop to those services. When a station is removed, any return
+excursion that contained that stop and now serves no remaining stations is
+trimmed automatically. Useful pass-through geometry between surviving stops
+is preserved, as are their travel order, direction, transfers, and intentional
+waypoints. On load, older saves with an abandoned retraced branch containing a
+deleted station's retained coordinates are repaired automatically. For other
+legacy cases (such as a stop removed from just one shared service), select
+**Trim empty branches** in the Loop / Travel Path editor, preview the draft,
+and choose **Apply path** or **Discard draft**. A line with fewer than two
+stops reverts to automatic routing.
 
 The track-copy tool captures the currently drawn reference point sequence,
 rather than creating a continuously linked, editable dependency. For

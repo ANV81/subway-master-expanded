@@ -180,6 +180,7 @@ function load_game_json(data) {
     N_lines.forEach(function(line) {
         line.stations.forEach(function(sid) { N_stations[sid].lines.push(line.id); });
     });
+    loop_repair_legacy_deleted_branches();
     data.transfers.forEach(function(d) {
         // Legacy saves can contain transfers attached to deleted stations.
         var origin = Number(d.s), end = Number(d.e);

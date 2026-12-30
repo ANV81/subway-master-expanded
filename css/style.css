@@ -1064,6 +1064,16 @@ textarea.station-name-edit {
 .alignment-saved-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px 0; border-bottom:1px solid #555; }
 .alignment-saved-row span { flex:1 1 145px; overflow-wrap:anywhere; }
 .alignment-warning { color:#ffcc79; flex-basis:100%; }
+#alignment-maintenance { border:1px solid #777; border-radius:4px; padding:7px; margin-bottom:9px; }
+#alignment-maintenance summary { font-weight:bold; cursor:pointer; overflow-wrap:anywhere; }
+#alignment-maintenance.has-warnings summary { color:#ffcc79; }
+#alignment-maintenance-list { max-height:265px; overflow-y:auto; margin-top:6px; }
+#alignment-maintenance-list .alignment-saved-row { align-items:flex-start; }
+#alignment-maintenance-list .alignment-saved-row > strong { flex-basis:100%; overflow-wrap:anywhere; }
+#alignment-maintenance-list .alignment-warning { line-height:1.35; }
+#alignment-maintenance-message { color:#d5e8f8; line-height:1.35; }
+#alignment-remove-stale:not(:disabled) { background:#75451f; }
+
 
 /* Separate the reference junction controls from the service section controls. */
 #alignment-branch-row { border:1px solid #626262; border-radius:4px; padding:7px; margin:8px 0; }

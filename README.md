@@ -327,6 +327,17 @@ Adding a service to an existing off-route station affects only that service.
 Removing an original alignment anchor or reference junction still produces
 the existing fallback warning instead of guessing a new anchor.
 
+### Alignment maintenance
+
+Open **Follow Existing Tracks** and expand **Alignment maintenance** to see
+all currently stale saved sections across the network. The submenu opens
+automatically when warnings exist. **Review** loads the saved section when
+its service can still be edited. **Remove** deletes that stale section only;
+**Remove all stale** requires confirmation and clears the listed warnings
+without removing valid alignments, stations, service stops, or transfers.
+Save the game to keep the cleanup. A new warning after cleanup can be reviewed
+separately; the game does not automatically delete additional sections.
+
 ### Loop / Travel Path
 
 Build your service stops normally, then use **Loop / Travel Path** in the

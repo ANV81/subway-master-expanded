@@ -813,3 +813,21 @@ links remain unchanged. Existing save serialization persists only the
 remaining transfers. Adding links, renaming endpoints and deleting stations
 refresh the affected popup entries without introducing a separate transfer
 data store.
+
+### Network-wide alignment maintenance
+
+The Follow Existing Tracks panel includes an Alignment maintenance submenu
+which opens automatically when the resolver reports warnings. It enumerates
+the saved sections with nonempty resolver status across all services, even
+services with too few stops to appear in the normal editor. Each entry displays
+its service, target anchors, reference (or custom path), and the fallback reason.
+Review opens the saved section in the existing editor when possible.
+
+Remove deletes exactly the indicated stale lock. Remove all stale first
+requires explicit confirmation, then deletes only the still-warning lock
+objects in that snapshot and rebuilds tracks once. Recalculation invalidates
+a pending confirmation. Valid locks, station membership, transfers, and
+explicit travel paths are not removed. Any warnings newly discovered during
+the rebuild remain visible for review instead of being recursively deleted.
+The warning count and saved sections update immediately. The existing save
+format is unchanged; normal saving persists the remaining locks.

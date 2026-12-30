@@ -214,6 +214,40 @@ compressed animation, not real-time train movement or a timetable-based ETA.
 Trips do not modify saved games, ridership or ratings. Network changes clear the
 current trace. With reduced-motion enabled, select Play to start the animation.
 
+## Drive in 3D (experimental)
+
+After loading or building a network, choose **Drive 3D** near **Trace trip**.
+The existing full-service planner lists drivable lines and connectors. Choose
+a service and its permitted direction (and a starting visit for a closed
+loop), then select **Drive in 3D**. The viewer opens in the game and receives
+a temporary copy of that service's actual curved track and served stops.
+Express pass-through points, alignment waypoints and virtual junctions shape
+the railway but do not become stops. Closed loops run a single circuit;
+choose the loop origin in the planner before launching. For a shorter run,
+use the viewer's **Departure** selector to start at a later stop.
+
+Drag the master controller upward through P1–P3 for power, downward through
+B1–B3 for braking, and return to N to coast. Alternatively, use the arrow keys
+or notch buttons. Stop within 26 ft of the next station marker, open the doors
+with **D**, then close them to continue. **Space** applies or releases the
+emergency brake when stopped; **P** pauses, **C** cycles the six camera views,
+and **A** toggles Auto drive. **Restart** restarts at the chosen departure.
+The speedometer, stop distance, route position and stopping accuracy update
+as you drive. **Back to map** or Escape closes the viewer without changing
+your network, save, demand, ridership or rating.
+
+Scenery is procedural and illustrative. The network currently stores
+horizontal geometry, not elevations, building footprints, platform lengths,
+trackside signals, traffic or fleet assignments. Auto scenery approximates
+the 1 and 7 pilot corridors and uses category-based defaults elsewhere;
+choose Underground, Elevated or Surface to preview any service. Generic
+train geometry and a common 35 mph driving limit are used, not an exact
+model of NYC stock or operations. This first network-backed release is
+single-player with no other moving trains, junction switching or collision
+simulation. It runs locally through the existing launcher with WebGL;
+no extra download, account, API key, map service or asset server is needed.
+If WebGL is unavailable or interrupted, return to the map and relaunch.
+
 ## Validate and test
 
 From the repository root:

@@ -53,6 +53,7 @@
     <script src='js/subway-data.js'></script>
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
+    <script src="js/subway-drive.js"></script>
     <script src="js/subway-track-alignment.js"></script>
     <script src="js/subway-loop.js"></script>
 
@@ -68,6 +69,9 @@
     <div id="trip-trace-control">
         <button type="button" id="trip-trace-toggle" aria-expanded="false" aria-controls="trip-trace-panel" disabled>
             <i class="fa fa-map-marker" aria-hidden="true"></i> Trace trip
+        </button>
+        <button type="button" id="drive3d-toggle" aria-controls="trip-trace-panel" disabled>
+            <i class="fa fa-train" aria-hidden="true"></i> Drive 3D
         </button>
         <section id="trip-trace-panel" aria-label="Trip trace planner" hidden>
             <div class="trip-trace-heading"><strong>Trip trace</strong>
@@ -98,6 +102,7 @@
             </div>
             <div class="trip-trace-actions">
                 <button id="trip-trace-run" type="button">Trace route</button>
+                <button id="trip-trace-drive" type="button" hidden disabled>Drive in 3D</button>
                 <button id="trip-trace-reverse" type="button" disabled title="Reverse direction and trace the return trip">Reverse trip</button>
                 <button id="trip-trace-clear" type="button">Clear</button>
             </div>
@@ -116,9 +121,17 @@
                 <input id="trip-trace-follow" type="checkbox" checked> Follow trip marker
             </label>
             <ol id="trip-trace-summary" aria-label="Travel itinerary"></ol>
-            <p class="trip-trace-note">Simulated route through your network, not live travel times. Close to return to building.</p>
+            <p class="trip-trace-note">Simulated route through your network, not live travel times. Drive in 3D uses one circuit for loops. Scenery is illustrative.</p>
         </section>
     </div>
+    <dialog id="drive3d-dialog" aria-label="BNS Drive 3D">
+        <header id="drive3d-bar">
+            <button type="button" id="drive3d-back">← Back to map</button>
+            <strong>BNS Drive 3D</strong>
+            <span id="drive3d-load-status" role="status" aria-live="polite"></span>
+        </header>
+        <div id="drive3d-frame-host"></div>
+    </dialog>
     </div>
     <main id="starter" aria-labelledby="game-header">
         <div class="starter-art" aria-hidden="true"></div>

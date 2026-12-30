@@ -77,11 +77,14 @@ try {
   });
 
   const html = read('index.html');
-  for (const match of html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/gi)) {
-    const asset = match[1];
-    assert(!/^https?:/i.test(asset), 'External runtime library: ' + asset);
-    exists(asset);
+  for (const page of ['index.html', 'drive3d/index.html']) {
+    for (const match of read(page).matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/gi)) {
+      const asset = match[1];
+      assert(!/^https?:/i.test(asset), 'External runtime library: ' + asset);
+      exists(path.join(path.dirname(page), asset));
+    }
   }
+  exists('drive3d/index.html');
   for (const file of walk('vendor').filter(f => f.endsWith('.css'))) {
     for (const match of read(file).matchAll(/url\(["']?([^)"']+)/g)) {
       const asset = match[1].split(/[?#]/)[0];
@@ -139,7 +142,7 @@ try {
   const scripts = walk('tools').filter(f => f.endsWith('.py') && !f.includes('metro_cache'));
   const compile = spawnSync(exe, [...args, '-m', 'py_compile', ...scripts], { cwd: root, encoding: 'utf8' });
   assert.equal(compile.status, 0, compile.stderr || 'Python compilation failed');
-  for (const file of [...walk('js'), ...walk('tools'), ...walk('vendor')].filter(f => f.endsWith('.js'))) {
+  for (const file of [...walk('js'), ...walk('tools'), ...walk('vendor'), ...walk('drive3d')].filter(f => f.endsWith('.js'))) {
     const result = spawnSync(process.execPath, ['--check', file], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, file + ': ' + result.stderr);
   }

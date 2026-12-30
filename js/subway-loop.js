@@ -610,6 +610,7 @@ function loop_open() {
     trip_trace_close();close_track_alignment_panel();close_express_panel();close_edit_line_panel();close_connector_panel();close_delete_line_panel();
     $('#custom-line-options').hide();N_custom_line_shown=false;
     N_transfer_state=0;N_transfer_origin=N_transfer_end=-1;map.closePopup();
+    map_build_block_until=0;
     loop_editor.open=true;
     $('#loop-panel').show();$('#loop-btn').attr('aria-expanded','true');
     var select=$('#loop-line').empty();

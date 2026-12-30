@@ -221,6 +221,96 @@ function assertNoInactiveLinks(run) {
     starter.dom.window.close();
   }
 
+  // Isolate the click lifecycle from earlier map drags, zoom animations
+  // and synthetic pointer events in other regression tests.
+  const clickGame=await makeGame();
+  try {
+    const run=clickGame.run;
+    // A real map click must never create multiple stations after opening
+    // alignment tools. Leaflet 1.0 RC appends duplicate contextless handlers.
+    // Use its actual DOM dispatcher and the offline geocoder, not a direct
+    // call to handle_map_click or geocode_to_station.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`enter_game();Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+      var clickLine=find_line_by_name('E');N_active_line=clickLine;
+      map.setView([40.74,-73.93],13,{animate:false});
+      function mapClickListeners(){return (map._events.click||[]).filter(handler=>handler.fn===handle_map_click).length;}
+      function clickMapDom(x,y){map.getContainer().dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:x,clientY:y}));}
+      function clickStationDom(id){N_stations[id].marker.getElement().dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:400,clientY:400}));}`);
+    assert.equal(run('mapClickListeners()'),1);
+    run("clickMapDom(440,350);map.closePopup();map.stop();clickMapDom(570,380)");
+    assert.equal(run('N_stations.length'),2);
+    assert.equal(run('clickLine.stations.length'),2);
+    for(let cycle=0;cycle<6;cycle++){
+      run("$('#track-alignment-btn').trigger('click')");
+      assert(run('track_alignment_is_open()'));
+      assert.equal(run('mapClickListeners()'),1,'Opening alignment must not register another map callback');
+      if(cycle%3===0)run("$('#alignment-close').trigger('click')");
+      else if(cycle%3===1)run("$('#track-alignment-btn').trigger('click')");
+      else run("$('#track-alignment-panel').trigger($.Event('keydown',{key:'Escape'}))");
+      assert(!run('track_alignment_is_open()'));
+      assert.equal(run('mapClickListeners()'),1);
+    }
+    run("$('#track-alignment-btn').trigger('click');$('#alignment-line').val(String(clickLine.id)).trigger('change');"+
+      "$('#alignment-mode').val('custom').trigger('change');$('#alignment-pick-from').trigger('click');clickStationDom(0);"+
+      "$('#alignment-pick-to').trigger('click');clickStationDom(1);clickMapDom(510,330)");
+    assert.equal(run('track_alignment_editor.points.length'),1,'One background click adds exactly one via point');
+    assert.equal(run('N_stations.length'),2);
+    run("$('#alignment-close').trigger('click');clickMapDom(640,390)");
+    assert.equal(run('N_stations.length'),3,'First build after alignment closes creates exactly one station');
+    assert.equal(run('clickLine.stations.length'),3);
+    // Opening and closing from a regular popup must neither strand nor add
+    // a delayed listener. Clicking a marker is not a station build.
+    run("clickStationDom(0)");
+    assert.equal(run('N_stations.length'),3);
+    assert(run('N_stations[0].marker.isPopupOpen()'),'Normal marker popup still opens');
+    assert.equal(run('mapClickListeners()'),1);
+    run("$('#track-alignment-btn').trigger('click');$('#alignment-close').trigger('click');clickMapDom(690,410)");
+    assert.equal(run('N_stations.length'),4,'Editor closes the popup grace period without blocking a legitimate build');
+    await new Promise(resolve=>setTimeout(resolve,1100));
+    assert.equal(run('mapClickListeners()'),1,'No timeout re-registers the click handler');
+    run("clickMapDom(730,420)");
+    assert.equal(run('N_stations.length'),5);
+    // The ordinary popup grace period still exists. It must expire normally
+    // even when an invalid same-station transfer causes an early return.
+    run("N_transfer_origin=0;N_transfer_state=1;clickStationDom(0);clickMapDom(755,400)");
+    assert.equal(run('N_stations.length'),5,'Popup guard suppresses immediate accidental construction');
+    assert.equal(run('N_transfer_state'),0);
+    assert.equal(run('mapClickListeners()'),1);
+    await new Promise(resolve=>setTimeout(resolve,1100));
+    run("clickMapDom(755,400)");
+    assert.equal(run('N_stations.length'),6,'Invalid transfer cannot leave map building permanently disabled');
+    // Switching tools must keep the dispatcher singular. Loop editing receives
+    // one point; trip tracing does not build stations at all.
+    run("$('#track-alignment-btn').trigger('click');$('#loop-btn').trigger('click');"+
+      "var loopClickBefore=loop_editor.points.length;clickMapDom(580,330)");
+    assert(run('loop_is_open()&&!track_alignment_is_open()'));
+    assert.equal(run('loop_editor.points.length'),run('loopClickBefore')+1);
+    assert.equal(run('N_stations.length'),6);
+    run("$('#trip-trace-toggle').trigger('click');clickMapDom(580,330)");
+    assert(run('trip_trace_is_open()&&!loop_is_open()'));
+    assert.equal(run('N_stations.length'),6);
+    run("$('#trip-trace-close').trigger('click');clickMapDom(800,420)");
+    assert.equal(run('N_stations.length'),7);
+    assert.equal(run('mapClickListeners()'),1);
+    const clickSave=snapshot(run);
+    run("$('#track-alignment-btn').trigger('click')");
+    load(run,clickSave);
+    assert(!run('track_alignment_is_open()'),'Loading closes the editor');
+    assert.equal(run('mapClickListeners()'),1);
+    assert.deepEqual(snapshot(run),clickSave);
+    run("N_active_line=find_line_by_name('E');clickMapDom(840,420)");
+    assert.equal(run('N_stations.length'),8,'Map building recovers after loading without a page restart');
+    assert.equal(run('mapClickListeners()'),1);
+    run("N_active_line=null;clickMapDom(880,420)");
+    assert.equal(run('N_stations.length'),8,'No selected service means no new station');
+    console.log('Single map click dispatcher, station build/waypoint counts, popup cooldown, editor switching and load/reload passed.');
+
+    assert.deepEqual(clickGame.errors, [], 'Map click lifecycle runtime errors');
+  } finally {
+    clickGame.dom.window.close();
+  }
+
   const { dom, run, errors } = await makeGame();
   try {
     assert.equal(run('startup_ready'), true);

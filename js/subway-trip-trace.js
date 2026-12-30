@@ -343,6 +343,7 @@ function trip_trace_open() {
     N_transfer_state = 0;
     N_transfer_origin = N_transfer_end = -1;
     map.closePopup();
+    map_build_block_until=0;
     $('#trip-trace-panel').prop('hidden', false);
     $('#trip-trace-toggle').attr('aria-expanded', 'true');
     trip_trace_refresh_stations();

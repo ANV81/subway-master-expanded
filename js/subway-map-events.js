@@ -1,3 +1,7 @@
+// Keep one map click listener for the lifetime of the map. The normal
+// station-popup grace period blocks building, not editor map interactions.
+var map_build_block_until = 0;
+
 function create_station_marker(id, latlng_orig) {
     var station = L.circleMarker(latlng_orig, {color: "black", opacity: 1.0, fillColor: "white", fillOpacity: 1.0, zIndexOffset: 100}).setRadius(MARKER_RADIUS_DEFAULT);
 
@@ -9,18 +13,18 @@ function create_station_marker(id, latlng_orig) {
     };
 
     station.on('click', function(s_e) {
-        if (loop_pick_station(id) || track_alignment_pick_station(id) || trip_trace_pick_station(id)) {
-            // Leaflet already collected the map as a bubbling target. Stop both
-            // its internal event dispatch and the underlying DOM propagation.
-            if (s_e.originalEvent) {
-                L.DomEvent.stopPropagation(s_e);
-                L.DomEvent.stopPropagation(s_e.originalEvent);
-            }
-            return;
+        // A station click belongs to the station, not to the map's
+        // build/waypoint dispatcher. Stop Leaflet's internal propagation
+        // as well as native DOM bubbling, regardless of editor mode.
+        if (s_e.originalEvent) {
+            L.DomEvent.stopPropagation(s_e);
+            L.DomEvent.stopPropagation(s_e.originalEvent);
         }
+        if (loop_pick_station(id) || track_alignment_pick_station(id) || trip_trace_pick_station(id)) return;
 
-        // Disable new station creation.
-        map.off('click', handle_map_click);
+        // Preserve the original brief popup grace period without detaching
+        // the map listener or scheduling a delayed duplicate registration.
+        map_build_block_until = Date.now() + 1000;
 
         if (N_transfer_state == 1) {
 
@@ -62,11 +66,6 @@ function create_station_marker(id, latlng_orig) {
             generate_route_diagram(N_active_line);
 
         }
-
-        // Wait a second before you can create a new station.
-        setTimeout(function() {
-            map.on('click', handle_map_click);
-        }, 1000);
     });
 
     station.on('popupclose', function() {
@@ -85,6 +84,7 @@ function create_station_marker(id, latlng_orig) {
 function handle_map_click(e) {
     if (!can_start_game() || !N_game_started || trip_trace_is_open()) return;
     if (loop_map_click(e) || track_alignment_map_click(e)) return;
+    if (Date.now() < map_build_block_until) return;
 
     var latlng = e.latlng;
 

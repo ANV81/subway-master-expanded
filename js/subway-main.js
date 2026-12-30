@@ -155,6 +155,7 @@ function initialize_game_state() {
 
     // Clear old map layers in bulk without redistributing their demand.
     game_generation++;
+    map_build_block_until=0;
     trip_trace_close();
     loop_close();
     reset_track_alignment_state();

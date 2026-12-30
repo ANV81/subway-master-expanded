@@ -314,6 +314,8 @@ $(function() {
     map.on('click', handle_map_click);
     $(document).on('click', '.station-delete', delete_station_event);
     $(document).on('click', '.station-transfer', transfer_station_event);
+    $(document).on('click', '.station-transfer-toggle', toggle_transfer_removal_event);
+    $(document).on('click', '.station-transfer-remove', remove_transfer_station_event);
     $(document).on('click', '.station-build', build_to_station_event);
     $(document).on('click', '.subway-deletable', remove_line_from_station_event);
     $(document).on('click', '.station-name', function() {
@@ -330,6 +332,7 @@ $(function() {
             station.name = newText;
             trip_trace_network_changed();
             station.generate_popup();
+            refresh_transfer_popups(transfer_station_ids(station.id));
             generate_route_diagram(N_active_line);
         });
     });

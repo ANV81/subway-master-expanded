@@ -88,7 +88,7 @@ class Station {
         return json;
     }
 
-    generate_popup() {
+    generate_popup(show_transfers) {
 
         // Reuse the bound popup so changes also refresh an already-open popup.
         var station_popup = this.marker.getPopup() || L.popup({'className': 'station-popup'});
@@ -129,6 +129,14 @@ class Station {
 
         station_content += '<div class="station-buttons"><div class="station-content-button station-transfer" id="transfer-'+this.id.toString()+'">Transfer</div>';
 
+        // Preserve the classic sign above: only the existing controls change.
+        var transfer_ids = transfer_station_ids(this.id);
+        this.transfer_menu_open = !!show_transfers && transfer_ids.length > 0;
+        if (transfer_ids.length) {
+            station_content += '<button type="button" class="station-content-button station-transfer-toggle" id="remove-transfer-'+sid+'" data-station="'+sid+
+                '" aria-controls="transfer-list-'+sid+'" aria-expanded="'+this.transfer_menu_open+'">Remove Transfer</button>';
+        }
+
         // Build shows whenever the selected line isn't at this station.
         if (N_active_line && N_active_line.stations.indexOf(this.id) === -1) {
             station_content += '<div class="station-content-button station-build line-'+N_active_line.id.toString()+'" id="build-'+this.id.toString()+'">Build <div class="subway-line-mini '+N_active_line.css+'" style="'+route_bullet_color_style(N_active_line)+'"><div class="height_fix"></div><div class="content">'+N_active_line.html+'</div></div></div>';
@@ -141,6 +149,25 @@ class Station {
         }
         station_content += '" id="delete-'+this.id.toString()+'">Delete</div>';
         station_content += '</div><div style="clear: both;"></div>';
+
+        // Only reveal destination choices after the dedicated button is used.
+        if (transfer_ids.length) {
+            station_content += '<div class="station-transfer-list" id="transfer-list-'+sid+'"'+
+                (this.transfer_menu_open ? '' : ' hidden')+'>';
+            transfer_ids.forEach(function (id) {
+                var destination = N_stations[id];
+                var services = destination.lines.filter(function (line_id) {
+                    return N_lines[line_id] && N_lines[line_id].stations.indexOf(id) !== -1;
+                }).map(function (line_id) { return N_lines[line_id].name; });
+                station_content += '<div class="station-transfer-row"><div class="station-transfer-destination">'+
+                    encode_line_text(destination.name);
+                if (services.length) station_content += '<div class="station-transfer-services">'+
+                    encode_line_text(services.join(', '))+'</div>';
+                station_content += '</div><button type="button" class="station-content-button station-transfer-remove" data-origin="'+
+                    sid+'" data-end="'+id+'">Remove</button></div>';
+            });
+            station_content += '</div>';
+        }
 
         if (DEBUG_MODE) {
             station_content += '<div>'+this.id.toString()+'</div>';
@@ -209,7 +236,8 @@ class Station {
 
         }
 
-        // Remove transfers
+        // Remove transfers and refresh the remaining endpoint popups.
+        var transfer_ids = transfer_station_ids(this.id);
         for (var j = N_transfers.length - 1; j >= 0; j--) {
             var transfer = N_transfers[j];
             if (this.id == transfer.origin || this.id == transfer.end) {
@@ -217,6 +245,7 @@ class Station {
                 N_transfers.splice(j, 1);
             }
         }
+        refresh_transfer_popups(transfer_ids);
 
         // Trigger ridership recalculation for nearby stations
         this.lines = [];

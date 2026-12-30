@@ -1,0 +1,97 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const model=require('../drive3d/route.js');
+const read=name=>fs.readFileSync(path.join(__dirname,'../drive3d',name),'utf8');
+const capture={draws:[],deleted:0,uploads:0},els=new Map(),events={},messages=[];
+const gl=new Proxy({
+    getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:(p,n)=>['aPos','aColor','aNormal','aMat','aUV','aSky'].indexOf(n),
+    getUniformLocation:(p,n)=>n,createBuffer:()=>({}),bindBuffer:(t,b)=>capture.bound=b,
+    bufferData:(target,data)=>{assert(data.every(Number.isFinite),'finite mesh');capture.bound.data=data;capture.uploads++},
+    deleteBuffer:()=>capture.deleted++,
+    uniformMatrix4fv:(n,t,v)=>assert(v.every(Number.isFinite),'finite matrix'),uniform3fv:(n,v)=>assert(v.every(Number.isFinite),'finite vector'),
+    drawArrays:(t,st,count)=>{assert(capture.bound.data&&count>0);capture.draws.push(count)},clear:()=>{capture.draws=[]},
+    getParameter:()=>4096
+},{get:(o,k)=>k in o?o[k]:typeof k==='string'&&k.toUpperCase()===k?1:()=>{}});
+const ctx2=new Proxy({}, {get:(o,k)=>o[k]??(()=>{})});
+function elem(id){
+    if(els.has(id))return els.get(id);
+    let el={id,value:'',style:{setProperty(){}},classList:{toggle(){}},children:[],clientWidth:1100,clientHeight:600,width:360,height:168,hidden:false,
+        attributes:{},listeners:{},setAttribute(k,v){this.attributes[k]=String(v)},removeAttribute(k){delete this.attributes[k]},addEventListener(k,v){this.listeners[k]=v},
+        replaceChildren(...c){this.children=c},appendChild(e){this.children.push(e)},insertBefore(e){this.children.push(e)},getContext(t){return t==='2d'?ctx2:gl},
+        getBoundingClientRect(){return {top:0,height:160}},setPointerCapture(){},hasPointerCapture(){return true},releasePointerCapture(){},focus(){}};
+    els.set(id,el);return el;
+}
+elem('notches').children=Array.from({length:7},(_,i)=>({...elem('n'+i),dataset:{notch:String(i-3)}}));
+elem('cockpit').setAttribute('inert','');
+const parent={postMessage:(data,origin)=>messages.push({data,origin})};
+let created=0;
+const sandbox={console,document:{getElementById:elem,documentElement:{style:{setProperty(){}}},body:elem('body'),createElement:t=>({...elem('created'+created++),tagName:t})},
+    window:{parent,location:{origin:'http://localhost:8001'},addEventListener(k,v){events[k]=v}},
+    performance:{now:()=>0},devicePixelRatio:1,requestAnimationFrame(){},Option:class{constructor(text,value){this.text=text;this.value=value}},Math,Error,Float32Array,Uint8Array};
+vm.createContext(sandbox);
+vm.runInContext(read('route.js'),sandbox);
+vm.runInContext(read('engine.js'),sandbox);
+const run=code=>vm.runInContext(code,sandbox);
+const fixture={
+    version:1,service:{id:88,name:'Custom express',bullet:'CX',color:'#733aa1',textColor:'#ffffff',diamond:true,category:'subway',closed:false,reverse:false},
+    path:[[40.75,-73.98],[40.7509,-73.9798],[40.752,-73.9795],[40.753,-73.979],[40.754,-73.979],[40.7545,-73.977],[40.756,-73.975]],
+    stops:[{id:0,name:'Riverside',pointIndex:0,lat:40.75,lng:-73.98},{id:1,name:'Middle',pointIndex:3,lat:40.753,lng:-73.979},{id:2,name:'Terminus <test>',pointIndex:6,lat:40.756,lng:-73.975}]
+};
+const send=(origin,source,snapshot=fixture)=>events.message({origin,source,data:{type:'bns-drive3d-load',snapshot}});
+send('https://wrong.example',parent);send('http://localhost:8001',{});
+assert.equal(run('started'),false);
+send('http://localhost:8001',parent);
+assert.equal(elem('error').hidden,true,elem('error').textContent);
+assert.equal(messages.at(-1).data.type,'bns-drive3d-ready');
+assert.equal(messages.length,1);send('http://localhost:8001',parent);assert.equal(messages.length,1);
+assert.equal(elem('selected-service').textContent,'Custom express · Forward');
+assert.equal(elem('start').children.length,2);assert(!('inert' in elem('cockpit').attributes));
+assert.equal(run('route.diamond'),true);
+assert.equal(run('route.stops.length'),3);
+assert(run('chunkCache.size>0 && chunkCache.size<=MAX_SCENE_CHUNKS'));
+for(const c of ['nose','side','external','orbit','cab','front']){
+    run('cameraMode("'+c+'");render()');
+    assert(capture.draws.length>1,'render '+c);
+}
+const lever=elem('lever'),event=y=>({button:0,pointerId:5,clientY:y,preventDefault(){}});
+lever.listeners.pointerdown(event(80));lever.listeners.pointermove(event(11));assert.equal(run('state.notch'),3);
+lever.listeners.pointermove(event(149));assert.equal(run('state.notch'),-3);
+lever.listeners.pointermove(event(80));lever.listeners.pointerup(event(80));assert.equal(lever.attributes['aria-valuenow'],'0');
+run('state.s=stopD[1];state.speed=0;handleDoors();state.doorAnim=1;cameraMode("side");render();setNotch(3)');
+assert(run('state.doors&&state.notch===0'));
+run('handleDoors();setNotch(3)');assert.equal(run('state.notch'),0);
+run('state.doorAnim=0;setNotch(3)');assert.equal(run('state.notch'),3);
+for (const terrain of ['tunnel','elevated','surface','auto']){
+    const before=capture.deleted;elem('terrain').value=terrain;elem('terrain').onchange();
+    assert(capture.deleted>before);
+    assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
+    assert.equal(run('route.terrain'),terrain);
+}
+for(const start of [0,1]){
+    run('resetState('+start+');state.auto=true;for(let i=0;i<50000&&!state.ended;i++)update(.025);updateUI()');
+    assert(run('state.ended && state.missed===0 && state.accuracy<8 && state.message[0]==="Run complete"'));
+    assert.equal(run('state.served'),2-start);
+}
+run('resetState(0);setNotch(3);for(let i=0;i<400;i++)update(.025)');
+assert(run('state.speed>4'));run('setEmergency();for(let i=0;i<1000;i++)update(.025)');
+assert(run('state.speed===0'));run('setNotch(3)');assert(run('state.emergency&&state.notch===-3'));
+run('setEmergency();setNotch(3)');assert(run('!state.emergency&&state.notch===3'));
+// Repeated stations in a long closed loop retain distinct visit distances.
+const long={version:1,service:{...fixture.service,closed:true,category:'airtrain',name:'Custom airport loop'},path:[[40.75,-73.98],[40.76,-73.98],[40.8,-73.97],[40.84,-73.95],[40.82,-73.91],[40.75,-73.98]],stops:[]};
+long.stops=long.path.map((p,i)=>({id:i===5?0:i,name:i===0||i===5?'Hub':'Station '+i,pointIndex:i,lat:p[0],lng:p[1]}));
+const route=model.build(long);assert(route.total>18000);assert.equal(route.carCount,2);assert.equal(model.elevation(route,0),9);
+assert(route.stopD.at(-1)>route.stopD[0]&&route.stops[0].id===route.stops.at(-1).id);
+sandbox.long=long;
+run('configureRoute(long);buildSignAtlas();buildScene();cameraMode("orbit");render()');
+assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
+for (const i of [1,2,3,4]){
+    let deleted=capture.deleted;run('state.s=stopD['+i+'];render()');
+    assert(capture.deleted>deleted,'scenery eviction after distant move');
+    assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
+}
+assert.throws(()=>model.build({...fixture,stops:[fixture.stops[1],fixture.stops[2]]}),/terminal geometry/);
+assert.throws(()=>model.build({...fixture,path:[[40.75,-73.98],[40.75,-73.98]]}),/usable track length/);
+assert.equal(model.build({...fixture,service:{...fixture.service,name:'SIRR',category:'light_rail'}}).carCount,4);
+events.keydown({key:'Escape',preventDefault(){}});
+assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming and invalid snapshot checks passed.');

@@ -1156,3 +1156,31 @@ textarea.station-name-edit {
 #alignment-reference-help { flex-basis:100%; color:#d5e8f8; line-height:1.35; }
 #alignment-reference-help.alignment-warning { color:#ffcc79; }
 #track-alignment-panel button[aria-pressed="true"] { background:#175b83; border-color:#6ac2ed; }
+
+/* Drive 3D is a separate read-only modal. Its iframe owns all WebGL and input. */
+#drive3d-toggle { box-shadow: 0 1px 4px #0003; }
+#trip-trace-drive:not(:disabled) { background: #276747; color: white; border-color: #276747; }
+#trip-trace-drive[hidden] { display: none; }
+#drive3d-dialog {
+    box-sizing: border-box; position: fixed; inset: 0; margin: 0;
+    width: 100%; height: 100%; max-width: none; max-height: none;
+    padding: 0; border: 0; background: #101b22; color: #e7f1ee;
+    font: 13px system-ui, sans-serif; overflow: hidden;
+}
+#drive3d-dialog[open] { display: flex; flex-direction: column; z-index: 99999; }
+#drive3d-dialog::backdrop { background: #0c1920; }
+#drive3d-bar {
+    min-height: 42px; box-sizing: border-box; padding: 5px 12px;
+    display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #60736f;
+    background: #172b32; flex: 0 0 auto;
+}
+#drive3d-back { padding: 6px 10px; border-radius: 4px; border: 1px solid #729389;
+    color: #e6f2eb; background: #28423f; cursor: pointer; font: inherit; font-weight: bold; white-space: nowrap; }
+#drive3d-back:focus-visible { outline: 2px solid #f2d38b; outline-offset: 1px; }
+#drive3d-load-status { color: #e4c78e; overflow-wrap: anywhere; }
+#drive3d-frame-host { flex: 1; min-height: 0; width: 100%; display: flex; }
+#drive3d-frame-host iframe { width: 100%; height: 100%; border: none; display: block; }
+@media (max-width: 550px) {
+    #drive3d-dialog #drive3d-bar { padding: 4px; gap: 6px; font-size: 11px; }
+    #drive3d-bar strong { display: none; }
+}

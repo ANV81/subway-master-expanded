@@ -5,7 +5,8 @@
   "scripts": {
     "start": "http-server -a 127.0.0.1 -p 8001 -c-1",
     "validate": "node tools/validate-data.js",
-    "test": "node tools/test-game.js",
+    "test": "node tools/test-game.js && node tools/test-drive3d-engine.js",
+    "test:drive3d": "node tools/test-drive3d-engine.js",
     "pack-demand": "node tools/pack-demand.js"
   },
   "devDependencies": {

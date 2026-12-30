@@ -1,0 +1,80 @@
+'use strict';
+const assert = require('node:assert/strict');
+const model = require('../drive3d/route.js');
+
+module.exports = function testDriveNetwork(run, window, label) {
+    const json = source => JSON.parse(run('JSON.stringify('+source+')'));
+    const before = json('serialize_game()');
+    let runs = 0, loops = 0, connectors = 0, express = 0;
+    for (const line of before.lines.filter(l=>l.stations.length>=2)) {
+        for (const reverse of [false,true]) {
+            const args = 'N_lines['+line.id+'],'+reverse;
+            const edges = json('trip_trace_service_route('+args+')?.map(e=>[e.from,e.to])||null');
+            const snapshot = json('drive3d_snapshot('+args+')');
+            if (!edges) { assert.equal(snapshot,null,line.name+' direction restriction'); continue; }
+            assert(snapshot, line.name+' has a drivable snapshot');
+            assert.deepEqual(snapshot.stops.map(s=>s.id),[edges[0][0],...edges.map(e=>e[1])],line.name+' served visits');
+            assert.equal(snapshot.service.name,line.name);
+            assert.equal(snapshot.service.category,line.category);
+            assert.equal(snapshot.service.reverse,reverse);
+            assert.equal(snapshot.service.diamond,run('is_diamond_bullet(N_lines['+line.id+'].css)'));
+            const route = model.build(snapshot);
+            assert(route.total>0 && route.stopD.every((s,i)=>i===0||s>route.stopD[i-1]),line.name+' route distances');
+            for (const stop of snapshot.stops) {
+                const p=snapshot.path[stop.pointIndex];
+                assert(Math.abs(p[0]-stop.lat)<1e-7&&Math.abs(p[1]-stop.lng)<1e-7,line.name+' stop at correct coordinates: '+stop.name);
+            }
+            if (snapshot.service.closed) { loops++; assert.equal(snapshot.stops[0].id,snapshot.stops.at(-1).id); }
+            if (line.is_connector) connectors++;
+            if (snapshot.service.diamond) express++;
+            runs++;
+        }
+    }
+    // The route should use actual horizontal geometry independent of map zoom.
+    const line=before.lines.find(l=>l.stations.length>=2&&!l.loop_path);
+    const n=line.id, initial=json('drive3d_snapshot(N_lines['+n+'],false)');
+    const oldZoom=run('map.getZoom()');
+    run('map.setZoom('+ (oldZoom===13?14:13) +',{animate:false});');
+    assert.deepEqual(json('drive3d_snapshot(N_lines['+n+'],false)'),initial);
+    run('map.setZoom('+oldZoom+',{animate:false});');
+    // Genuine reverse-direction track path, including every cubic sample.
+    const reverse=json('drive3d_snapshot(N_lines['+n+'],true)');
+    assert.equal(reverse.path.length,initial.path.length);
+    reverse.path.forEach((p,i)=>{const q=initial.path.at(-1-i);assert(Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])<1e-10)});
+    const loop=before.lines.find(l=>l.loop_path);
+    if(loop) {
+        const a=json('drive3d_snapshot(N_lines['+loop.id+'],false)');
+        const start=a.stops.find(s=>s.id!==a.stops[0].id).id;
+        const b=json('drive3d_snapshot(N_lines['+loop.id+'],false,'+start+')');
+        assert.equal(b.stops[0].id,start);
+        assert.equal(b.stops.at(-1).id,start);
+        assert.equal(b.stops.length,a.stops.length);
+    }
+
+    // Launch via the actual game control, verify the modal/message lifecycle
+    // without loading child graphics in jsdom, and confirm non-mutation.
+    assert.equal(run("$('#drive3d-toggle').prop('disabled')"),false);
+    run("$('#drive3d-toggle').trigger('click')");
+    assert(run("trip_trace.open && trip_trace_service_mode()"));
+    run("$('#trip-trace-service').val('"+n+"').trigger('change')");
+    assert.equal(run("$('#trip-trace-drive').prop('disabled')"),false);
+    run("$('#trip-trace-drive')[0].focus();$('#trip-trace-drive').trigger('click')");
+    assert(run("!!drive3d_session && $('#drive3d-dialog').prop('open')"));
+    assert.equal(run('drive3d_session.snapshot.service.id'),n);
+    const frame=window.document.querySelector('#drive3d-frame-host iframe');
+    assert(frame&&frame.getAttribute('src')==='drive3d/index.html');
+    const issue=(type,origin,source)=>window.dispatchEvent(new window.MessageEvent('message',{origin,source,data:{type}}));
+    issue('bns-drive3d-close','https://invalid.example',frame.contentWindow);
+    assert(run('!!drive3d_session'));
+    issue('bns-drive3d-close',window.location.origin,window);
+    assert(run('!!drive3d_session'));
+    issue('bns-drive3d-ready',window.location.origin,frame.contentWindow);
+    assert(run('drive3d_session.ready'));
+    issue('bns-drive3d-close',window.location.origin,frame.contentWindow);
+    assert(run("!drive3d_session && !$('#drive3d-dialog').prop('open') && trip_trace.open"));
+    assert.equal(window.document.querySelector('#drive3d-frame-host iframe'),null);
+    assert.equal(window.document.activeElement.id,'trip-trace-drive');
+    run('trip_trace_close()');
+    assert.deepEqual(json('serialize_game()'),before,'Driving must not alter the save');
+    console.log(label+' 3D: '+runs+' directional services ('+connectors+' connectors, '+express+' express, '+loops+' loop runs), modal and read-only save verified');
+};

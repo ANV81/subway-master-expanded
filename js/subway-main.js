@@ -14,7 +14,7 @@ function set_game_controls_enabled(enabled) {
     $('#game-start-scratch, [data-starter-file], #game-start-load, #game-load')
         .attr('aria-disabled', String(!enabled));
     $('#game-start-scratch, [data-starter-file], #game-start-load, #metro-preset, #fileElem').prop('disabled', !enabled);
-    $('#trip-trace-toggle').prop('disabled', !enabled || !N_game_started);
+    $('#trip-trace-toggle, #drive3d-toggle').prop('disabled', !enabled || !N_game_started);
     if (!enabled && trip_trace_is_open()) trip_trace_close();
     if (!enabled && track_alignment_is_open()) close_track_alignment_panel();
     if (!enabled && loop_is_open()) loop_close();
@@ -25,7 +25,7 @@ function enter_game() {
     N_game_started = true;
     $("#starter").hide();
     $('#map, #options').removeAttr('inert');
-    $("#trip-trace-toggle").prop("disabled", false);
+    $("#trip-trace-toggle, #drive3d-toggle").prop("disabled", false);
 }
 
 function can_start_game() {

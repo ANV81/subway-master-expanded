@@ -145,6 +145,7 @@ function assertNoInactiveLinks(run) {
     };
     const saved = snapshot(run);
     verifyNetwork(saved);
+    require('./test-drive3d-network')(run, starter.dom.window, '2027 NYC');
     assertNoInactiveLinks(run);
     assert.equal(run('N_stations.length'),463);
     assert.equal(run('N_transfers.length'),14);
@@ -256,6 +257,7 @@ function assertNoInactiveLinks(run) {
     assert(run("!$('#map').is('[inert]') && !$('#options').is('[inert]')"));
     assert.equal(run("$('#trip-trace-toggle').prop('disabled')"),false);
     const saved=snapshot(run);
+    require('./test-drive3d-network')(run, regional.dom.window, '2027 regional');
     const routeFields=({id,name,html,css,color_bg,color_text,stations,category,is_connector,connector_parent,loop_path,track_alignments,alignment_infill})=>
       ({id,name,html,css,color_bg,color_text,stations,category,is_connector,connector_parent,loop_path:loop_path||null,track_alignments:track_alignments||[],alignment_infill:alignment_infill||[]});
     assert.deepEqual(saved.lines.filter(l=>l.stations.length).map(routeFields),data.lines.filter(l=>l.stations.length).map(routeFields));
@@ -1516,6 +1518,13 @@ function assertNoInactiveLinks(run) {
     assert(run("express.stations.length === 2 && !express.has_station(local.stations[1])"));
     assert(run("trip_trace_service_route(express,false).length === 1"));
     assert(run("trip_trace_service_route(express,false)[0].from === local.stations[0] && trip_trace_service_route(express,false)[0].to === local.stations[2]"));
+    const driveExpress=JSON.parse(run('JSON.stringify(drive3d_snapshot(express,false))'));
+    assert.deepEqual(driveExpress.stops.map(s=>s.id),[localBefore[0],localBefore[2]]);
+    assert.equal(driveExpress.service.diamond,true);
+    assert.equal(driveExpress.service.bullet,'6');
+    assert.equal(driveExpress.service.category,'subway');
+    assert(require('../drive3d/route').build(driveExpress).total>0);
+
     assert(run("$(trip_trace_bullet_icon(express).createIcon()).find('.trip-trace-bullet-diamond').text() === '6'"));
     assert(run("!$(trip_trace_bullet_icon(local).createIcon()).find('.trip-trace-bullet-diamond').length"));
     assert(run("$(N_stations[local.stations[0]].generate_popup().getContent()).find('.subway-lines .subway-deletable').filter(function(){return $(this).children('.content').text()==='6'}).length === 2"));
@@ -2230,6 +2239,13 @@ function assertNoInactiveLinks(run) {
       $('#loop-apply').trigger('click');$('#loop-close').trigger('click');`);
     assert.equal(run('JSON.stringify(loopC.draw_map)'),'[0,1,2,3,0]');
     assert.equal(run('JSON.stringify(loop_visit_stops(loopC))'),'[0,2,0]');
+    const driveLoop=JSON.parse(run('JSON.stringify(drive3d_snapshot(loopC,false))'));
+    assert.deepEqual(driveLoop.stops.map(s=>s.id),[0,2,0]);
+    assert(driveLoop.service.closed && driveLoop.path.length>3);
+    const driveRepeated=JSON.parse(run('JSON.stringify(drive3d_snapshot(loopB,false))'));
+    assert.deepEqual(driveRepeated.stops.map(s=>s.id),[5,6,0,1,2,3,6,5]);
+    assert(require('../drive3d/route').build(driveRepeated).total>0);
+
     assert(run('!trip_trace_graph().get(1).some(e=>e.line===loopC)'));
     assert(run('shared_track_lines(3,0).includes(loopC.id)'));
     // Actual editor split/move operations reuse all visits to the same edge or

@@ -870,3 +870,38 @@ starter maps or adding any persisted fields to the save format:
 original reproductions, same-name connector slot reuse, stale callbacks across
 map loads, invalid import atomicity, encoded symbols, and the transfer
 selection lifecycle with actual application handlers and a controlled geocoder.
+
+
+## Network-backed Drive 3D (experimental)
+
+Drive 3D is a separate local WebGL viewer opened by the existing full-service
+trip planner. The parent uses `trip_trace_service_route` for direction,
+ordered edges and served visits. `drive3d_snapshot` samples each existing
+cubic or straight centerline independently of map zoom and decorative
+multi-line offsets; a versioned plain-data message passes only the selected
+service, horizontal track samples and station visits to the viewer. The
+planner remains intact and pauses any running 2D trace. The same-origin
+message handshake verifies source and origin; the modal removes the iframe
+on exit or network change, releasing simulation work. Neither save schema
+nor existing map data changes.
+
+The viewer projects the copied path to approximate metric distances,
+generates station signs from the service bullet and names, preserves custom
+colors and diamond shape, and streams bounded 120 m scenery chunks instead
+of constructing an entire regional line at once. Six cameras, manual
+seven-notch mouse/keyboard controller, braking, doors, emergency brake,
+pause, departure selection and automatic driving operate on the route.
+Only horizontal geometry is available; elevation, scenery, rolling stock,
+platform arrangements and speed limit are illustrative. No real traffic or
+signalling is simulated. Loops use one finite circuit with distinct visits.
+
+`tools/test-drive3d-network.js` exercises every allowed direction of the NYC
+and regional 2027 starters, including connectors and loops, exact stop
+coordinates, zoom invariance, reverse paths, modal event provenance and
+unchanged save data. Additional custom express and repeated-loop cases are
+covered in `tools/test-game.js`. `tools/test-drive3d-engine.js` uses a mock
+DOM/WebGL context to exercise finite geometry/matrices, six cameras,
+controller and door interlocks, emergency brake, automatic stop completion,
+terrain overrides, long-loop scenery eviction and malformed snapshots.
+The GPU/browser experience still requires a manual Chrome/Edge smoke test;
+the mocked renderer does not certify live device performance.

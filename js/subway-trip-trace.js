@@ -224,6 +224,7 @@ function trip_trace_update_reverse() {
     var line=trip_trace_selected_service();
     $('#trip-trace-reverse').prop('disabled', serviceMode ? !line || !loop_allows(line,false) || !loop_allows(line,true) : !from || !to || from === to);
     $('#trip-trace-run').prop('disabled', serviceMode ? !trip_trace_selected_service() : $('#trip-trace-from option').length < 3);
+    drive3d_update_button();
 }
 
 function trip_trace_refresh_directions(reset) {
@@ -351,6 +352,7 @@ function trip_trace_open() {
 }
 
 function trip_trace_close() {
+    drive3d_close(false);
     trip_trace_clear();
     trip_trace.open = false;
     if (trip_trace.refreshTimer !== null) clearTimeout(trip_trace.refreshTimer);
@@ -360,6 +362,7 @@ function trip_trace_close() {
 }
 
 function trip_trace_network_changed() {
+    drive3d_close(false);
     if (!trip_trace.open) return;
     if (trip_trace.route) trip_trace_clear_result();
     trip_trace_status('Network changed. Select a route and trace again.');
@@ -735,6 +738,7 @@ function initialize_trip_trace() {
     var control = document.getElementById('trip-trace-control');
     L.DomEvent.disableClickPropagation(control);
     L.DomEvent.disableScrollPropagation(control);
+    initialize_drive3d();
     $('#trip-trace-toggle').on('click', function () {
         if (trip_trace.open) trip_trace_close(); else trip_trace_open();
     });

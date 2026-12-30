@@ -2,7 +2,7 @@
 // source of service stops, demand, transfers and passenger boarding.
 var N_track_points = new Map();
 var track_alignment_base_maps = [];
-var track_alignment_editor = {open: false, picking: null, points: [], entry: [], exit: [], chain: null, preview: null};
+var track_alignment_editor = {open: false, picking: null, points: [], entry: [], exit: [], chain: null, preview: null, stale_pending: null};
 
 function get_track_point(id) {
     return N_track_points.get(id) || N_stations[id];
@@ -466,11 +466,29 @@ function set_track_alignment(line, lock) {
     return null;
 }
 
+// Remove exact saved lock objects, not indices that could shift after edits.
+function remove_track_alignments(entries, stale_only) {
+    var removals=new Map(), count=0;
+    entries.forEach(function(entry){
+        var line=entry.line;
+        if(!line || N_lines[line.id]!==line || !line.track_alignments)return;
+        var index=line.track_alignments.indexOf(entry.lock);
+        if(index<0 || (stale_only && !(line.track_alignment_status || [])[index]))return;
+        if(!removals.has(line))removals.set(line,new Set());
+        removals.get(line).add(entry.lock);
+    });
+    removals.forEach(function(locks,line){
+        line.track_alignments=line.track_alignments.filter(function(lock){return !locks.has(lock);});
+        count+=locks.size;
+        if(!line.track_alignments.length){line.alignment_infill=[];line.alignment_anchor_order=[];}
+    });
+    if(count)redraw_all_lines();
+    return count;
+}
+
 function remove_track_alignment(line,index) {
     if (!line || !line.track_alignments || !line.track_alignments[index]) return;
-    line.track_alignments.splice(index,1);
-    if(!line.track_alignments.length){line.alignment_infill=[];line.alignment_anchor_order=[];}
-    redraw_all_lines();
+    remove_track_alignments([{line:line,lock:line.track_alignments[index]}],false);
 }
 
 // ---- User interface ----
@@ -490,11 +508,102 @@ function track_alignment_clear_preview() {
         track_alignment_editor.preview = null;
     }
 }
+function track_alignment_stale_entries() {
+    var entries=[];
+    N_lines.forEach(function(line){
+        (line.track_alignments || []).forEach(function(lock,index){
+            var warning=(line.track_alignment_status || [])[index];
+            if(warning)entries.push({line:line,lock:lock,warning:warning});
+        });
+    });
+    return entries;
+}
+
+function track_alignment_warning_count(n) { return n+' warning'+(n===1?'':'s'); }
+
+function track_alignment_section_description(lock) {
+    var text=alignment_anchor_name(lock.from)+' → '+alignment_anchor_name(lock.to)+' · '+
+        (lock.mode==='custom'?'Custom path ('+lock.waypoints.length+' via)':lock.mode==='chain'?
+            lock.sections.map(function(section){return section.reference_name;}).join(' → '):lock.reference_name);
+    if(alignment_is_branch(lock)) text+=' ('+alignment_anchor_name(lock.reference_from)+' → '+alignment_anchor_name(lock.reference_to)+')';
+    return text;
+}
+
+function track_alignment_cancel_stale() {
+    track_alignment_editor.stale_pending=null;
+    $('#alignment-remove-stale').text('Remove all stale');
+    $('#alignment-cancel-stale').hide();
+    $('#alignment-maintenance-message').empty();
+}
+
+function track_alignment_remove_stale(entries) {
+    track_alignment_cancel_stale();
+    var selected=track_alignment_line(),from=$('#alignment-from').val(),to=$('#alignment-to').val();
+    // Only discard the draft if it is the stale section being removed.
+    var edited=entries.some(function(entry){
+        var lock=entry.lock;
+        return entry.line===selected &&
+            (String(lock.from)===from && String(lock.to)===to || String(lock.to)===from && String(lock.from)===to);
+    });
+    var count=remove_track_alignments(entries,true);
+    if(track_alignment_is_open() && count) {
+        track_alignment_clear_preview();
+        track_alignment_picker_state(null);
+        track_alignment_fill_anchors();
+        if(edited)track_alignment_reset_points();
+        else {
+            $('#alignment-from').val(from);
+            $('#alignment-to').val(to);
+        }
+        track_alignment_fill_references();
+        track_alignment_chain_refresh();
+        track_alignment_list();
+        track_alignment_preview();
+    }
+    var remaining=track_alignment_stale_entries().length;
+    $('#alignment-maintenance-message').text(count?
+        'Removed '+count+' stale section'+(count===1?'':'s')+'. Service stops unchanged.'+
+        (remaining?' '+track_alignment_warning_count(remaining)+' remaining.':''):
+        'That section is no longer stale. Nothing removed.');
+}
+
+function track_alignment_maintenance_refresh(entries) {
+    track_alignment_cancel_stale();
+    $('#alignment-maintenance').toggleClass('has-warnings',entries.length>0);
+    $('#alignment-maintenance-heading').text('Alignment maintenance ('+track_alignment_warning_count(entries.length)+')');
+    $('#alignment-remove-stale').prop('disabled',!entries.length);
+    var list=$('#alignment-maintenance-list').empty();
+    if(!entries.length) {
+        list.append($('<small>').text('No stale alignments. All saved active sections are current.'));
+        return;
+    }
+    list.append($('<small>').text('These saved sections are not being used. Removing them keeps automatic routing and does not delete stations or service stops.'));
+    entries.forEach(function(entry){
+        var line=entry.line,lock=entry.lock;
+        var row=$('<div class="alignment-saved-row">')
+            .append($('<strong>').text(line.name))
+            .append($('<span>').text(track_alignment_section_description(lock)))
+            .append($('<small class="alignment-warning">').text(entry.warning));
+        if(line.name!=='N/A' && line.stations.length>=2) {
+            row.append($('<button type="button" class="alignment-review-stale">').text('Review').on('click',function(){
+                track_alignment_cancel_stale();
+                track_alignment_fill_routes();
+                $('#alignment-line').val(String(line.id)).trigger('change');
+                track_alignment_load_lock(lock,false);
+                track_alignment_message(entry.warning+' Edit the saved section or remove it.');
+            }));
+        }
+        row.append($('<button type="button" class="alignment-remove-stale">').text('Remove').on('click',function(){
+            track_alignment_remove_stale([entry]);
+        }));
+        list.append(row);
+    });
+}
+
 function refresh_track_alignment_indicator() {
-    var warnings = N_lines.reduce(function (n,line) {
-        return n + (line.track_alignment_status || []).filter(Boolean).length;
-    },0);
-    $('#track-alignment-btn').text('Follow Existing Tracks' + (warnings ? ' (' + warnings + ' warning' + (warnings===1?'':'s') + ')' : ''));
+    var entries=track_alignment_stale_entries();
+    $('#track-alignment-btn').text('Follow Existing Tracks' + (entries.length ? ' (' + track_alignment_warning_count(entries.length) + ')' : ''));
+    if(track_alignment_is_open())track_alignment_maintenance_refresh(entries);
 }
 
 function track_alignment_fill_routes() {
@@ -870,7 +979,8 @@ function track_alignment_load_lock(lock, as_chain) {
         track_alignment_editor.chain=track_alignment_chain_from_lock(lock);
         track_alignment_chain_refresh();
     } else if(lock.mode==='follow') {
-        $('#alignment-reference').val(String(lock.reference_id));
+        var reference=alignment_reference(track_alignment_line(),lock);
+        $('#alignment-reference').val(reference?String(reference.id):'');
         track_alignment_fill_branch_anchors(false);
         if(alignment_is_branch(lock)) {
             $('#alignment-reference-from').val(String(lock.reference_from));
@@ -887,11 +997,7 @@ function track_alignment_load_lock(lock, as_chain) {
 function track_alignment_list() {
     var line=track_alignment_line(), list=$('#alignment-list').empty();
     (line && line.track_alignments || []).forEach(function (lock,i) {
-        var text=alignment_anchor_name(lock.from)+' → '+alignment_anchor_name(lock.to)+' · '+
-            (lock.mode==='custom'?'Custom path ('+lock.waypoints.length+' via)':lock.mode==='chain'?
-                lock.sections.map(function(section){return section.reference_name;}).join(' → '):lock.reference_name);
-        if(alignment_is_branch(lock)) text+=' ('+alignment_anchor_name(lock.reference_from)+' → '+alignment_anchor_name(lock.reference_to)+')';
-        var row=$('<div class="alignment-saved-row">').append($('<span>').text(text));
+        var row=$('<div class="alignment-saved-row">').append($('<span>').text(track_alignment_section_description(lock)));
         if (line.track_alignment_status && line.track_alignment_status[i]) {
             row.append($('<small class="alignment-warning">').text(line.track_alignment_status[i]));
         }
@@ -923,11 +1029,16 @@ function open_track_alignment_panel() {
     map.on('click',handle_map_click);
     track_alignment_fill_routes(); track_alignment_fill_anchors(); track_alignment_fill_references();
     track_alignment_chain_refresh();track_alignment_list(); track_alignment_preview(); track_alignment_message('Select two anchors, then choose a reference or draw a custom path.');
+    var entries=track_alignment_stale_entries();
+    track_alignment_maintenance_refresh(entries);
+    $('#alignment-maintenance').prop('open',entries.length>0);
 }
 
 function close_track_alignment_panel() {
     track_alignment_editor.open=false; track_alignment_editor.picking=null; track_alignment_reset_points();
     track_alignment_clear_preview();
+    track_alignment_cancel_stale();
+    $('#alignment-maintenance').prop('open',false);
     $('#track-alignment-panel').hide(); $('#track-alignment-btn').attr('aria-expanded','false');
 }
 
@@ -979,6 +1090,22 @@ $(function () {
         e.preventDefault(); track_alignment_is_open()?close_track_alignment_panel():open_track_alignment_panel();
     });
     $('#alignment-close').on('click',close_track_alignment_panel);
+    $('#alignment-remove-stale').on('click',function(){
+        if(!track_alignment_is_open())return;
+        if(track_alignment_editor.stale_pending) {
+            track_alignment_remove_stale(track_alignment_editor.stale_pending);
+            return;
+        }
+        var entries=track_alignment_stale_entries();
+        if(!entries.length)return;
+        track_alignment_editor.stale_pending=entries;
+        $(this).text('Confirm removal ('+entries.length+')');
+        $('#alignment-cancel-stale').show();
+        $('#alignment-maintenance-message').text('Remove '+entries.length+' stale section'+(entries.length===1?'':'s')+
+            '? Valid alignments and all station stops stay. Save first if you may want to restore them.');
+    });
+    $('#alignment-cancel-stale').on('click',track_alignment_cancel_stale);
+
     $('#track-alignment-panel').on('keydown',function(e) {if(e.key==='Escape'){e.stopPropagation();close_track_alignment_panel();}});
     $('#alignment-line').on('change',function () {
         track_alignment_reset_points(); track_alignment_editor.picking=null;

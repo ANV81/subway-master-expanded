@@ -116,6 +116,49 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
                 prev=idx===undefined?-2:idx;
             }
         }
+        // A pair of adjacent express stops does not imply that the four
+        // running tracks merge and then split again. Carry a proven partition
+        // across shared directed edges with exactly the same service set.
+        // Stop at changes in service membership or actual branch points;
+        // do not invent extra tracks on an unshared route.
+        function samePartition(a,b){return a.size===b.size&&[...a].every(id=>b.has(id));}
+        var neighbours=new Map();
+        for(var journey of journeys)for(var i=1;i<journey.parts.length;i++){
+            var a=journey.parts[i-1],b=journey.parts[i];
+            for(var [from,to] of [[a,b],[b,a]]){
+                var key=from.key+':'+from.dir;
+                if(!neighbours.has(key))neighbours.set(key,new Map());
+                neighbours.get(key).set(to.key+':'+to.dir,to);
+            }
+        }
+        // Fill only a common-stop gap bounded by matching evidence
+        // in both directions. Do not extrapolate a four-track layout
+        // indefinitely along an otherwise identical stopping pattern.
+        var additions=[];
+        for(var e of graph.values())for(var d=0;d<2;d++){
+            if(e.express[d].size||e.services[d].size<2)continue;
+            var origin=e.key+':'+d,services=e.services[d];
+            var sameNeighbours=key=>[...(neighbours.get(key)?.entries()||[])].filter(([k,p])=>samePartition(services,graph.get(p.key).services[p.dir]));
+            var arms=sameNeighbours(origin);
+            if(arms.length!==2)continue;
+            function evidence(arm){
+                var previous=origin,seen=new Set([origin]);
+                for(var n=0;n<24&&arm;n++){
+                    var [key,p]=arm;
+                    if(seen.has(key))return null;
+                    seen.add(key);
+                    var g=graph.get(p.key).express[p.dir];
+                    if(g.size)return g.size<services.size?g:null;
+                    var onward=sameNeighbours(key).filter(([k])=>k!==previous);
+                    if(onward.length!==1)return null;
+                    previous=key;arm=onward[0];
+                }
+                return null;
+            }
+            var first=evidence(arms[0]),last=evidence(arms[1]);
+            if(first&&last&&samePartition(first,last))additions.push([e,d,first]);
+        }
+        for(var [e,d,g] of additions)for(var id of g)e.express[d].add(id);
         // At a four-track station fan, keep service groups separate through
         // the platform on all incident approaches. A two-track branch is
         // allowed to split into local/express just outside the station.

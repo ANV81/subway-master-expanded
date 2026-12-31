@@ -362,6 +362,25 @@ checked against the neighboring rails. This models the four-track
 Franklin Av corridor while preserving the service itineraries. Track
 counts, turnout positions and grades are inferred, not surveyed.
 
+**Continuous station geometry and AI terminal return (v0.8.5).**
+A shared four-track corridor retains its local/express groups between
+consecutive common express stops when both adjoining stretches prove
+the same partition. Station approaches preserve the physical lane
+spacing, and island decks, tactile edges, fixtures and outer tunnel
+walls follow the sampled rails. Independent through corridors at a
+shared transfer station ID are inferred on different levels rather
+than connected by imaginary switches.
+
+At eligible two-track dead ends (including Woodlawn on the starter
+4 service), the leading train stays active after dwelling, changes
+cabs and returns through a visible scissors crossover on the opposite
+track. The following train is held outside the switch until the
+returning consist clears it. The player still completes the chosen
+one-way run at the final stop. The crossover requires a sufficiently
+long, clear, paired approach outside the platform; an unproven
+one-way, shared through or short approach does not receive one.
+The track layout and separate levels remain simulated approximations.
+
 To test a private custom save without adding it to the repository, run
 `BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
 (or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the

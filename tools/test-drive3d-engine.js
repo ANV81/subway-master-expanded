@@ -396,9 +396,9 @@ assert(run('(()=>{for(let n=0;n<14000&&!state.ended;n++){update(.05);if(BNSDrive
 // A four-track corridor is inferred from actual stopping patterns on
 // common directed edges, including the fan BEFORE the platform.
 {
-const points={1:[40.740,-73.981],2:[40.744,-73.981],3:[40.748,-73.980],4:[40.752,-73.980],5:[40.756,-73.980],6:[40.760,-73.980],7:[40.743,-73.987],8:[40.747,-73.985]};
+const points={1:[40.740,-73.981],2:[40.744,-73.981],3:[40.748,-73.980],4:[40.752,-73.980],5:[40.756,-73.980],6:[40.760,-73.980],9:[40.764,-73.978],10:[40.768,-73.978],11:[40.772,-73.978],7:[40.743,-73.987],8:[40.747,-73.985]};
 const st=id=>({active:true,name:'Station '+id,marker:{getLatLng:()=>({lat:points[id][0],lng:points[id][1]})}});
-const defs=[[1,[1,2,3,4,5,6],[1,2,3,4,5,6]],[2,[1,2,3,4,5,6],[1,2,3,6]],[3,[7,8,3,4,5,6],[7,8,3,4,5,6]],[4,[7,8,3,4,5,6],[7,8,3,6]]];
+const defs=[[1,[1,2,3,4,5,6,9,10,11],[1,2,3,4,5,6,9,10,11]],[2,[1,2,3,4,5,6,9,10,11],[1,2,3,6,9,11]],[3,[7,8,3,4,5,6,9,10,11],[7,8,3,4,5,6,9,10,11]],[4,[7,8,3,4,5,6,9,10,11],[7,8,3,6,9,11]]];
 const lines=defs.map(([id,draw_map,stations])=>({id,name:'Service '+id,html:String(id),category:'subway',draw_map,stations,tracks:draw_map.slice(1).map(()=>({})),track_reversed:draw_map.slice(1).map(()=>false)}));
 const ctx=vm.createContext({N_lines:lines,N_stations:points,get_track_point:st,trip_trace_station:st,trip_trace_distance:()=>440,get_route_category:r=>r.category,bullet_text:s=>s,is_diamond_bullet:()=>false,track_edge_key:(a,b)=>[a,b].sort().join(':'),$:()=>{},window:{addEventListener(){}}});
 for(const file of ['subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
@@ -411,12 +411,84 @@ for(const line of lines){
  assert.equal(after.lane.slot,line.id%2===0?1:0);
  assert.equal(model.trackGeometryAt(r,junction.s+12).layout,'four');
  const plans=r.platformPlans.get(junction.s);assert.equal(plans.length,2,'Two island platforms');
- for(const p of plans)for(let s=p.lo;s<=p.hi;s+=2)assert(model.platformClear(r,s,p.x),'Platforms stay clear of each running rail');
+ for(const p of plans)for(let s=p.lo;s<=p.hi;s+=2)assert(model.platformClear(r,s,model.platformOffsetAt(r,s,p)),'Platforms stay clear of each running rail');
  const edge=r.network.edges[after.lane.edge],centres=edge.lanes.map(l=>model.lanePose(l,l.from===3?10:l.length-10));
  for(let j=0;j<centres.length;j++)for(let k=j+1;k<centres.length;k++)assert(Math.hypot(centres[j].x-centres[k].x,centres[j].z-centres[k].z)>3.9,'Trunk lanes remain distinct');
+ for(const direction of [false,true]){
+    ctx.reverse=direction;
+    const through=model.build(JSON.parse(vm.runInContext('JSON.stringify(drive3d_snapshot(line,reverse))',ctx)));
+    for(const id of [6,9]){
+        const st=through.stops.find(s=>s.id===id),ps=through.platformPlans.get(st.s);
+        assert.equal(ps.length,2,'Consecutive express stations keep both island platforms');
+        for(let at=st.s-80;at<=st.s+80;at+=4){
+            const g=model.sceneAt(through,at);
+            assert.equal(g.layout,'four');assert.equal(g.platforms.length,2);
+            for(let j=1;j<g.rails.length;j++)assert(g.rails[j].x-g.rails[j-1].x>3.8,'Four separated lanes throughout the station');
+            for(const p of g.platformEntries)assert(model.platformClear(through,at,p.x));
+        }
+    }
+ }
  if(line.id===2){sandbox.fourTrack=snapshot;run('configureRoute(fourTrack);buildSignAtlas();trafficEnabled=false;lead=null;state.s=route.stops.find(s=>s.id===3).s-21;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');assert(run('sceneProfile(state.s).layout==="four"'));}
 }
 }
+// An independent line crossing a shared transfer station ID is not a
+// turnout. Preserve the platform on the selected level, with the other
+// through corridor safely below it.
+{
+const snap=JSON.parse(JSON.stringify(sandbox.fourTrack)),st=snap.stops.find(s=>s.id===6),n=snap.network.edges.length;
+snap.network.edges.push({a:900,b:6,path:[[st.lat,st.lng-.008],[st.lat,st.lng]],services:[[99],[99]]},
+ {a:6,b:901,path:[[st.lat,st.lng],[st.lat,st.lng+.008]],services:[[99],[99]]});
+snap.network.links.push([n,0,n+1,0],[n+1,1,n,1]);
+const r=model.build(snap),stop=r.stops.find(s=>s.id===6),branch=r.network.edges[n].lanes[0];
+assert.equal(r.platformPlans.get(stop.s).length,2,'Independent transfer corridor cannot erase the main island platforms');
+assert(model.networkGrade(r,branch,branch.length)<model.elevation(r,stop.s)-6,'Independent transfer corridor sits on another level');
+assert(!r.network.junctions.has(6),'No nonexistent switch between those station levels');
+}
+// A real endpoint with a sufficiently long two-track approach has a
+// scissors crossover. Retain the same physical AI consist, change cabs,
+// release the route only when the last car clears, then serve reverse stops.
+{
+const path=[[40.800,-73.90],[40.805,-73.90],[40.811,-73.90]];
+const stops=path.map(([lat,lng],i)=>({id:500+i,name:'Terminal test '+i,pointIndex:i,lat,lng}));
+const base={version:1,service:{name:'Terminal test',bullet:'T',category:'subway'},path,stops,terminalEnds:{start:true,end:true}};
+const network={edges:[{a:500,b:501,path:path.slice(0,2),services:[[1],[1]]},{a:501,b:502,path:path.slice(1),services:[[1],[1]]}],
+ visits:[[0,1,0,0],[1,2,1,0]],links:[[0,0,1,0],[1,1,0,1]],stationServices:stops.map(st=>[st.id,[1]])};
+const Ops=require('../drive3d/operations');
+for(const snapshot of [base,{...base,network}]){
+ const r=model.build(snapshot),op=Ops.build(r),c=r.terminalReturn,T=r.total;
+ assert(c,'A paired dead-end earns a crossover');
+ const player={s:c.lo-11,speed:0},lead={s:T,speed:0,accel:0,active:true,doors:true,doorAnim:1,dwell:.1,target:3,finishing:true};
+ assert(Ops.authority(op,player.s,lead,player).stop<=c.lo-10);
+ const old=model.trafficPoseAt(r,lead,T-c.length/2);
+ for(let i=0;i<250&&!lead.returning;i++)Ops.updateLead(op,lead,.025,player);
+ assert(lead.active&&lead.returning,'The AI is not removed at the terminal');
+ const now=model.trafficPoseAt(r,lead,lead.s-c.length/2);
+ assert(Math.hypot(old.x-now.x,old.z-now.z)<.01,'The same train stays in the same berth at its cab change');
+ assert(old.fx*now.fx+old.fz*now.fz<-.99,'Cab direction reverses');
+ assert(Ops.authority(op,player.s,lead,player).stop<=c.lo-10,'Scissors locked during return');
+ let cleared=false;
+ for(let i=0;i<10000&&!lead.returnParked;i++){
+    Ops.updateLead(op,lead,.05,player);
+    assert(!Ops.physicalOverlap(r,player,lead),'The reversing train never overlaps the held arrival');
+    if(!Number.isFinite(Ops.authority(op,player.s,lead,player).stop))cleared=true;
+ }
+ assert(cleared&&lead.active&&lead.returnParked,'Return service clears the switch and remains live after reaching its return endpoint');
+ assert.equal(model.trafficTrackS(r,lead),0);
+ for(const at of [c.lo,c.hi]){
+    const p=model.terminalCrossoverPose(r,at,false),q=model.terminalCrossoverPose(r,at,true);
+    assert(Math.hypot(p.x-q.x,p.z-q.z)>3.9);
+ }
+ const p=model.terminalCrossoverPose(r,(c.lo+c.hi)/2,false),q=model.terminalCrossoverPose(r,(c.lo+c.hi)/2,true);
+ assert(Math.hypot(p.x-q.x,p.z-q.z)<.01,'Both diagonals meet at the actual scissors crossing');
+ sandbox.endTerminal=snapshot;
+ run('configureRoute(endTerminal);buildSignAtlas();state.s=route.terminalReturn.lo-25;state.target=route.stops.length-1;lead={s:route.total+route.terminalReturn.length,speed:0,active:true,returning:true,doorAnim:0};buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');
+ assert(run('lead.active&&leadCount>0'),'Returning traffic actually uploads a train mesh');
+ run('configureRoute(endTerminal);trafficEnabled=true;state.s=route.terminalReturn.lo-80;state.target=route.stops.length-1;state.auto=true;lead={s:route.total,speed:0,accel:0,active:true,doors:true,doorAnim:1,dwell:4,target:3,finishing:true};');
+ assert(run('(()=>{for(let i=0;i<25000&&!state.ended;i++){update(.05);if(BNSDriveOps.physicalOverlap(route,state,lead))return false;}return state.ended&&state.missed===0&&lead.active&&lead.returning})()'),'Player automatically waits for the return, then safely serves the terminal');
+
+}
+assert.equal(model.build({...base,terminalEnds:{end:false}}).terminalReturn,null,'Shared through stations receive no invented scissors');
+}
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, physical collision protection and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan and consecutive express stops, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

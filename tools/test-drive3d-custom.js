@@ -56,7 +56,7 @@ module.exports=function testCustomDriveNetwork(run){
         }
         if(route.platformPlans)for(const ranges of route.platformPlans.values())for(const p of ranges){
             platforms++;
-            for(let s=p.lo;s<=p.hi;s+=2)assert(model.platformClear(route,s,p.x),route.name+' platform clearance');
+            for(let s=p.lo;s<=p.hi;s+=2)assert(model.platformClear(route,s,model.platformOffsetAt(route,s,p)),route.name+' platform clearance');
         }
     }
     for(const line of before.lines.filter(l=>l.stations.length>=2)){

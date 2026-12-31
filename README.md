@@ -327,6 +327,14 @@ trains. This is inferred scenery, not a surveyed turnout or grade-separated
 junction. The original independent NLR balloon and JFK wye behaviors are
 preserved.
 
+**Independent station approaches (v0.8.2).** Where two independent,
+one-way light-rail legs connect to opposite lanes of a two-way station
+approach, the paired tracks stay parallel through the station and
+separate beyond the platforms. No switches or additional connections
+are created. Platform furniture, signs and passengers are emitted only
+where their actual scenery chunk contains a supporting deck; closed
+network routes also load the preceding scenery at a circuit departure.
+
 To test a private custom save without adding it to the repository, run
 `BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
 (or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the

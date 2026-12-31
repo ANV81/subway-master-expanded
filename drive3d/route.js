@@ -95,11 +95,19 @@
             const q=baseLaneCenter(lead.owner,side?lead.owner.length-d:d),w=1-smooth((d-lead.length)/(lead.reach-lead.length));
             p.x+=(q.x-p.x)*w;p.z+=(q.z-p.z)*w;
         }
+        // Two independent one-way legs can leave a paired station throat.
+        // Keep their individual track centres; do not share running rails.
+        for(const side of [0,1]){
+            const approach=lane.pairedApproaches[side],d=side?lane.length-s:s;
+            if(!approach||d>=approach.reach)continue;
+            const {anchor,fx,fz,length,reach}=approach,t=side?-d:d,w=1-smooth((d-length)/(reach-length));
+            p.x+=(anchor.x+fx*t-p.x)*w;p.z+=(anchor.z+fz*t-p.z)*w;
+        }
         return p;
     }
     function lanePose(lane,s){
         const at=clamp(s,0,lane.length),p=laneCenter(lane,at);
-        const lead=lane.leads[0]&&at<lane.leads[0].reach||lane.leads[1]&&lane.length-at<lane.leads[1].reach;
+        const lead=[0,1].some(side=>[lane.leads[side],lane.pairedApproaches[side]].some(a=>a&&(side?lane.length-at:at)<a.reach));
         const a=lead?laneCenter(lane,Math.max(0,at-1.5)):polyAt(lane.base,at-1.5),
               b=lead?laneCenter(lane,Math.min(lane.length,at+1.5)):polyAt(lane.base,at+1.5),
               [dx,dz]=unit(b.x-a.x,b.z-a.z);
@@ -124,7 +132,7 @@
                 if(!e.services[dir].length)continue;
                 const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
                 const lane={id:laneKey(i,dir),edge:i,dir,base,length:edge.length,offset:e.services[1-dir].length?2:0,
-                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null]};
+                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null]};
                 for(const side of [0,1]){
                     const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
                     const id=ends.length,entry={lane,side,x:p.x-fz*lane.offset,z:p.z+fx*lane.offset,fx,fz,node:side?lane.to:lane.from};
@@ -168,6 +176,32 @@
                 }
             }
         }
+        // Recognize a station where opposite trunk lanes connect to two
+        // different one-way legs (a balloon loop mouth, not a turnout).
+        // Retain two parallel running tracks through the station and only
+        // let them separate after its platforms. Require legal links in
+        // both directions; never infer this at geometry-only wye ports.
+        const pairedStationJunctions=new Set();
+        if(category==='light_rail')for(const [node,incident] of nodes){
+            if(typeof node!=='number'||incident.size!==3)continue;
+            const es=[...incident].map(i=>edges[i]),trunk=es.find(e=>e.lanes.length===2),legs=es.filter(e=>e.lanes.length===1).map(e=>e.lanes[0]);
+            if(!trunk||legs.length!==2)continue;
+            const incoming=legs.find(l=>l.to===node),outgoing=legs.find(l=>l.from===node),
+                trunkIn=trunk.lanes.find(l=>l.to===node),trunkOut=trunk.lanes.find(l=>l.from===node);
+            if(!incoming||!outgoing||incoming===outgoing||
+                !stitched.some(([a,b])=>a===incoming.id&&b===trunkOut.id)||
+                !stitched.some(([a,b])=>a===trunkIn.id&&b===outgoing.id))continue;
+            const shortest=Math.min(incoming.length,outgoing.length),length=Math.min(52,shortest*.20),reach=Math.min(length+58,shortest*.43);
+            if(length<8||reach<=length+2)continue;
+            // Anchor at the stitched trunk lane endpoints and extend the
+            // same tangent in opposite travel directions on each leg.
+            const [fx,fz]=trunkOut.tangent[0];
+            for(const [lane,side,sign] of [[incoming,1,1],[outgoing,0,-1]]){
+                const anchor=baseLaneCenter(lane,side?lane.length:0);
+                lane.pairedApproaches[side]={anchor,fx:fx*sign,fz:fz*sign,length,reach};
+            }
+            pairedStationJunctions.add(node);
+        }
         const visits=[];
         for(const v of data.visits){
             if(!Array.isArray(v)||v.length!==4||!v.every(Number.isInteger)||v[0]<0||v[1]>=atIndex.length||v[1]<=v[0])return null;
@@ -199,7 +233,7 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions};
     }
     function networkVisit(route,s){
         const vs=route.network?.visits;
@@ -582,7 +616,8 @@
             const at=(d-v.lo)/(v.hi-v.lo)*lane.length;
             const lead=lane.leads[0]&&at<=lane.leads[0].length?lane.leads[0]:
                 lane.leads[1]&&lane.length-at<=lane.leads[1].length?lane.leads[1]:null;
-            const layout=route.network.edges[(lead?.owner||lane).edge].lanes.length===1?'single':'double';
+            const paired=lane.pairedApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length);
+            const layout=paired||route.network.edges[(lead?.owner||lane).edge].lanes.length===2?'double':'single';
             return {layout,rails:sectionRails({layout}),transition:false};
         }
         const section=sectionAt(route,s);
@@ -631,7 +666,8 @@
             const candidates=layout==='double'?[4.12,-8.12]:[4.12,-4.12];
             const ranges=[];
             for(const x of candidates){
-                const ok=d=>[-2,0,2].every(q=>platformClear(route,st.s+d+q,x));
+                const paired=route.network.pairedStationJunctions.has(st.id);
+                const ok=d=>[-2,0,2].every(q=>(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&platformClear(route,st.s+d+q,x));
                 if(!ok(0))continue;
                 let a=0,b=0;
                 while(a-2>=-extent&&ok(a-2))a-=2;

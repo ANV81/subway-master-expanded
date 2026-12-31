@@ -8,7 +8,7 @@ const close=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<.0001;
 module.exports=function testCustomDriveNetwork(run){
     const json=source=>JSON.parse(run('JSON.stringify('+source+')'));
     const before=json('serialize_game()');
-    let runs=0,networks=0,leads=0,departures=0,platforms=0;
+    let runs=0,networks=0,leads=0,departures=0,platforms=0,pairedStations=0;
     function check(route){
         assert(Number.isFinite(route.total)&&route.total>0);
         if(!route.useNetwork)return;
@@ -30,6 +30,20 @@ module.exports=function testCustomDriveNetwork(run){
             }
             assert(!pieces.some(p=>p.lane===lane&&(side?p.hi>lane.length-lead.length+1e-5:p.lo<lead.length-1e-5)),
                 route.name+' duplicated shared lead mesh');
+        }
+        for(const node of net.pairedStationJunctions){
+            pairedStations++;
+            const lanes=[...net.nodes.get(node)].flatMap(i=>net.edges[i].lanes).filter(l=>l.pairedApproaches[l.from===node?0:1]);
+            assert.equal(lanes.length,2,route.name+' independent station throat');
+            const [a,b]=lanes,sa=a.from===node?0:1,sb=b.from===node?0:1,length=a.pairedApproaches[sa].length;
+            assert.equal(length,b.pairedApproaches[sb].length);
+            for(const d of [0,length/2,length]){
+                const p=model.lanePose(a,sa?a.length-d:d),q=model.lanePose(b,sb?b.length-d:d);
+                assert(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-4)<.005,route.name+' distinct paired tracks');
+            }
+            for(const st of route.visualStations.filter(s=>s.id===node))for(const p of route.platformPlans.get(st.s)||[]){
+                for(let s=p.lo;s<=p.hi;s+=2)assert.equal(model.trackGeometryAt(route,s).layout,'double',route.name+' platforms within paired throat');
+            }
         }
         if(route.platformPlans)for(const ranges of route.platformPlans.values())for(const p of ranges){
             platforms++;
@@ -62,5 +76,5 @@ module.exports=function testCustomDriveNetwork(run){
         }
     }
     assert.deepEqual(json('serialize_game()'),before,'Custom drive tests must not mutate saved network');
-    console.log('Custom map:',runs,'directional runs;',departures,'loop departures;',networks,'shared network builds;',leads,'deduplicated leads;',platforms,'clear platform ranges. PASS');
+    console.log('Custom map:',runs,'directional runs;',departures,'loop departures;',networks,'shared network builds;',leads,'deduplicated leads;',pairedStations,'paired station throat checks;',platforms,'clear platform ranges. PASS');
 };

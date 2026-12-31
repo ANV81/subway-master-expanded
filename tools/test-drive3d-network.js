@@ -30,6 +30,37 @@ module.exports = function testDriveNetwork(run, window, label) {
             assert.equal(route.terminalEnds.start,snapshot.terminalEnds.start);
             assert.equal(route.terminalEnds.end,snapshot.terminalEnds.end);
             if(route.closed)assert(!route.terminalEnds.start&&!route.terminalEnds.end);
+            if(route.useNetwork){
+                const net=route.network,keys=net.edges.map(e=>JSON.stringify([e.a,e.b].sort()));
+                assert.equal(new Set(keys).size,keys.length,'One edge per shared physical alignment');
+                assert.equal(net.lanes.size,net.edges.reduce((n,e)=>n+e.services.filter(s=>s.length).length,0));
+                for(const [a,b] of net.stitched){
+                    const from=net.lanes.get(a),to=net.lanes.get(b),p=model.lanePose(from,from.length),q=model.lanePose(to,0);
+                    assert(Math.hypot(p.x-q.x,p.z-q.z)<.0001,'Connected lanes meet at a common rail center');
+                    assert.equal(from.to,to.from);
+                }
+                for(const v of net.visits){
+                    const p=model.samplesAt(route,(v.lo+v.hi)/2),q=model.lanePose(v.lane,v.lane.length/2);
+                    assert(Math.hypot(p.x-q.x,p.z-q.z)<.0001,'Train follows its physical lane');
+                }
+            }
+            if(/^AirTrain JFK(?:-Howard|-Archer)?$/.test(route.name)){
+                assert(route.useNetwork,route.name+' shared-network scenery');
+                const net=route.network,ports=[...net.junctions].filter(id=>typeof id==='string'&&id.startsWith('@track:'));
+                assert.equal(ports.length,3,'All three expanded wye ports');
+                const triangle=net.edges.filter(e=>ports.includes(e.a)&&ports.includes(e.b));
+                assert.equal(triangle.length,3,'Three independently connected sides of JFK wye');
+                assert(triangle.every(e=>e.lanes.length===1),'Distinct directional wye paths');
+                assert(net.edges.some(e=>e.lanes.length===2&&new Set(e.services.flat()).size===3),'Inner and outer services share two opposite-direction rails');
+                assert(net.edges.some(e=>e.lanes.some(l=>!l.selected)),'An actual branch outside the selected itinerary');
+                for(const [a,b] of net.stitched){
+                    const from=net.lanes.get(a),to=net.lanes.get(b);
+                    assert(Math.abs(model.networkGrade(route,from,from.length)-model.networkGrade(route,to,0))<.01,'Continuous elevated guideway');
+                }
+                const rot=model.build(model.rotateSnapshot(snapshot,1));
+                assert(rot.useNetwork&&rot.network.lanes.size===net.lanes.size,'Departure rotation preserves the complete local network');
+                assert.equal(rot.stops[0].id,route.stops[1].id);
+            }
             if(route.name==='NLR'){
                 const d=route.stopD;
                 assert.equal(route.singleZones.length,1,'One-way balloon loop; two-way stem');

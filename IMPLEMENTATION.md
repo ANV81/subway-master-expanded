@@ -1081,3 +1081,45 @@ separate visual rail streaming, route rotation, continuity at the loop
 seam, and launch from an intermediate station in the reverse direction.
 Offscreen engine render checks and gameplay regression checks remain
 local tests; browser/GPU performance needs user verification.
+
+## Drive 3D v0.8: shared physical rail network
+
+The optional snapshot `network` contains deduplicated drawn map edges,
+their directional service memberships, legal consecutive-edge connections,
+and selected-route distance intervals. Directly sharing services must match
+the transit category and a physical edge, not simply cross geographically
+or have a transfer. The branch neighborhood extends 720 metres from
+selected-path nodes and includes complete boundary edges; a 2,400-edge
+limit bounds the payload. The network is activated for actual mapped
+branching, with existing scenery-zone profiles retained as an override.
+
+World-space rail meshes follow the map's sampled curves and are generated
+once per occupied direction per edge, with nominal four-metre separation
+for paired directions. Legal connections share a consistent endpoint and
+tangent, and the train follows its selected lane. Grade follows the
+selected path where known and is approximated for neighboring branches.
+A spatial cache streams the nearby branch geometry independently of
+the itinerary, including track supports, clearance and simplified
+junction tunnel openings. Loop departure rotation retains the physical
+network. Airport service scenery around the JFK junction is kept low
+and open to make the diverging tracks visible.
+
+Tests cover all three actual JFK services in both starter maps, all
+three sides of the wye, two shared lanes despite overlapping service
+memberships, one-way connections, coincident joined lane endpoints,
+grade continuity, train alignment and loop departure rotation. Generic
+shared networks and the synthetic engine branch fixture also exercise
+network meshes, spatial streaming and all four terrain modes. The full
+regression suite passed, including 233 directional runs. Offscreen
+OpenGL ES renders of the JFK junction, shared loop and Federal Circle
+were inspected. No saved-state schema or 2D route changes are needed.
+
+This is illustrative topology-based modeling, not surveyed railway
+infrastructure. Directly connected neighboring routes are visible, but
+unrelated networks, exact turnout blades, independent AI trains on
+other services and dispatchable switches are not implemented. The
+existing detailed A-line express/stacked corridor profiles take
+precedence until the network graph and multi-level profiles can be
+reconciled. The existing independent NLR balloon tracks are preserved.
+Actual browser/GPU performance remains to be checked on the user's
+installation.

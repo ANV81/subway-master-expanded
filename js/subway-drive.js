@@ -58,6 +58,79 @@ function drive3d_network_geometry() {
     };
 }
 
+// Build the physical graph from the same rendered track objects used by
+// Trip Trace. A shared edge occurs once, irrespective of service count.
+// Include directly sharing services, then only their connected approaches
+// within a bounded distance of the selected itinerary.
+function drive3d_shared_network(line, partSpans) {
+    var category=get_route_category(line), selected=new Set(partSpans.map(p=>track_edge_key(p.from,p.to)));
+    var related=N_lines.filter(function(r){
+        return r&&r.id!==line.id&&r.name!=='N/A'&&get_route_category(r)===category&&
+            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>i&&selected.has(track_edge_key(r.draw_map[i-1],p)));
+    });
+    if(!related.length)return null;
+    var graph=new Map(),nodes=new Map(),journeys=[];
+    function incident(id,edge){if(!nodes.has(id))nodes.set(id,new Set());nodes.get(id).add(edge);}
+    function addJourney(r,reverse){
+        if(!loop_allows(r,reverse))return;
+        var parts=[],path=r.draw_map;
+        if(!path.every((id,i)=>get_track_point(id)?.active&&(!i||id!==path[i-1]&&r.tracks[i-1])))return;
+        for(var i=1;i<path.length;i++){
+            var a=path[i-1],b=path[i],track=r.tracks[i-1],key=track_edge_key(a,b);
+            if(a===b||!track||!get_track_point(a)?.active||!get_track_point(b)?.active)return;
+            var edge=graph.get(key);
+            if(!edge){
+                edge={key,a,b,part:{from:a,to:b,track,reverse:!!r.track_reversed[i-1]},length:trip_trace_distance(a,b),services:[new Set(),new Set()]};
+                graph.set(key,edge);incident(a,key);incident(b,key);
+            }
+            var dir=Number((reverse?b:a)!==edge.a);
+            edge.services[dir].add(r.id);parts.push({key,dir});
+        }
+        if(reverse)parts.reverse();
+        if(parts.length)journeys.push({parts,closed:loop_is_closed(r)});
+    }
+    [line,...related].forEach(r=>{addJourney(r,false);addJourney(r,true);});
+    // Directly shared routes can also run identically end-to-end. There
+    // is no new branch mesh to draw in that case.
+    if(!Array.from(nodes.values()).some(es=>es.size>2))return null;
+    var distance=new Map(),queue=[],keep=new Set(selected);
+    selected.forEach(key=>{var e=graph.get(key);if(e)for(var id of [e.a,e.b])if(!distance.has(id)){distance.set(id,0);queue.push([id,0]);}});
+    // The bounded relaxation is independent of map zoom and does not
+    // bring unrelated crossings or entire distant suburban routes in.
+    for(var q=0;q<queue.length;q++){
+        var [id,d]=queue[q];
+        if(d!==distance.get(id)||d>720)continue;
+        for(var key of nodes.get(id)||[]){
+            var e=graph.get(key),next=e.a===id?e.b:e.a,nd=d+e.length;
+            keep.add(key);
+            if(nd<=720&&(!distance.has(next)||nd<distance.get(next))){distance.set(next,nd);queue.push([next,nd]);}
+        }
+    }
+    if(keep.size>2400||!Array.from(keep).some(k=>!selected.has(k)))return null;
+    var edges=[],index=new Map();
+    for(var key of keep){
+        var e=graph.get(key);if(!e)return null;
+        var sampler=drive3d_part_sampler(e.part),n=Math.max(2,Math.min(4096,Math.ceil(Math.max(1,sampler.length)/DRIVE3D_SAMPLE_METRES))),path=[];
+        for(var j=0;j<=n;j++){var p=sampler.position(j/n);path.push([p.lat,p.lng]);}
+        index.set(key,edges.length);edges.push({a:e.a,b:e.b,path,services:e.services.map(s=>Array.from(s).sort((a,b)=>a-b))});
+    }
+    var visits=partSpans.map(p=>{
+        var key=track_edge_key(p.from,p.to),edge=graph.get(key);
+        return [p.lo,p.hi,index.get(key),Number(p.from!==edge.a)];
+    });
+    var links=[],seen=new Set();
+    journeys.forEach(function(journey){
+        var parts=journey.parts,n=parts.length,limit=journey.closed?n:n-1;
+        for(var i=0;i<limit;i++){
+            var a=parts[i],b=parts[(i+1)%n];
+            if(a.key===b.key||!index.has(a.key)||!index.has(b.key))continue;
+            var link=[index.get(a.key),a.dir,index.get(b.key),b.dir],key=JSON.stringify(link);
+            if(!seen.has(key)){seen.add(key);links.push(link);}
+        }
+    });
+    return {edges,visits,links};
+}
+
 function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
@@ -155,6 +228,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
         landmarks: landmarks,
         singleSpans: singleSpans,
         pairedSpans: pairedSpans,
+        network: drive3d_shared_network(line,partSpans),
         terminalEnds: {
             start: !loop_is_closed(line) && network.stub(stops[0].id),
             end: !loop_is_closed(line) && network.stub(stops[stops.length-1].id)

@@ -50,9 +50,158 @@
         return {...snapshot,path:snapshot.path.slice(cut).concat(snapshot.path.slice(1,cut+1)),
             stops:ordered.concat([{...ordered[0],pointIndex:last}]),
             landmarks:(snapshot.landmarks||[]).map(st=>({...st,pointIndex:offset(st.pointIndex)})).sort((a,b)=>a.pointIndex-b.pointIndex),
-            singleSpans:rotateSpans(snapshot.singleSpans),pairedSpans:rotateSpans(snapshot.pairedSpans),departureIndex:0};
+            singleSpans:rotateSpans(snapshot.singleSpans),pairedSpans:rotateSpans(snapshot.pairedSpans),
+            network:snapshot.network?{...snapshot.network,visits:snapshot.network.visits.flatMap(v=>{
+                if(v[0]<cut&&v[1]>cut)return []; // served visits are edge boundaries
+                return [v[1]<=cut?[last-cut+v[0],last-cut+v[1],v[2],v[3]]:[v[0]-cut,v[1]-cut,v[2],v[3]]];
+            }).sort((a,b)=>a[0]-b[0])}:null,departureIndex:0};
     }
 
+    // Directed physical lanes are independent of service identities.
+    // A lane end is stitched only to another end used by a real itinerary;
+    // the two directions of one edge may never collapse into one junction.
+    const laneKey=(edge,dir)=>edge+':'+dir;
+    const unit=(x,z)=>{const n=Math.hypot(x,z)||1;return [x/n,z/n];};
+    function metricPolyline(points){
+        let s=0,last=null,out=[];
+        for(const p of points){
+            if(last)s+=Math.hypot(p[0]-last[0],p[1]-last[1]);
+            if(!last||s>out.at(-1).s+1e-6)out.push({s,x:p[0],z:p[1]});
+            last=p;
+        }
+        return out;
+    }
+    function polyAt(points,s){
+        let lo=0,hi=points.length-1;
+        if(s<=0)hi=1;else if(s>=points.at(-1).s)lo=hi-1;
+        else while(hi-lo>1){const m=(lo+hi)>>1;if(points[m].s<=s)lo=m;else hi=m;}
+        const a=points[lo],b=points[hi],t=(s-a.s)/(b.s-a.s);
+        return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+    }
+    function lanePose(lane,s){
+        const at=clamp(s,0,lane.length),p=polyAt(lane.base,at);
+        const a=polyAt(lane.base,at-1.5),b=polyAt(lane.base,at+1.5),[dx,dz]=unit(b.x-a.x,b.z-a.z);
+        const reach=Math.min(55,lane.length*.4),start=1-smooth(at/reach),end=1-smooth((lane.length-at)/reach);
+        const x=p.x-dz*lane.offset+lane.delta[0][0]*start+lane.delta[1][0]*end,
+              z=p.z+dx*lane.offset+lane.delta[0][1]*start+lane.delta[1][1]*end;
+        // Use one common endpoint tangent for each connected directional
+        // group. Running rails meet, even across a geometry-only wye port.
+        const aWeight=1-smooth(at/Math.min(9,lane.length*.4)),bWeight=1-smooth((lane.length-at)/Math.min(9,lane.length*.4));
+        const [fx,fz]=unit(dx*(1-aWeight-bWeight)+lane.tangent[0][0]*aWeight+lane.tangent[1][0]*bWeight,
+            dz*(1-aWeight-bWeight)+lane.tangent[0][1]*aWeight+lane.tangent[1][1]*bWeight);
+        return {x:x+fx*(s-at),z:z+fz*(s-at),fx,fz,rx:-fz,rz:fx};
+    }
+    function buildSharedNetwork(data,project,atIndex){
+        if(!data||!Array.isArray(data.edges)||data.edges.length>2400||!Array.isArray(data.visits)||!Array.isArray(data.links))return null;
+        const lanes=new Map(),edges=[],ends=[],parents=[],groups=[],nodes=new Map(),nodePositions=new Map();
+        function nodeEdge(node,i){if(!nodes.has(node))nodes.set(node,new Set());nodes.get(node).add(i);}
+        for(const [i,e] of data.edges.entries()){
+            if(!e||e.a===e.b||!Array.isArray(e.path)||e.path.length<2||e.path.length>4097||!e.path.every(coord)||
+                !Array.isArray(e.services)||e.services.length!==2||!e.services.every(Array.isArray))return null;
+            const poly=metricPolyline(e.path.map(project));if(poly.length<2)return null;
+            const edge={a:e.a,b:e.b,services:e.services,lanes:[],length:poly.at(-1).s};edges.push(edge);
+            nodeEdge(e.a,i);nodeEdge(e.b,i);nodePositions.set(e.a,poly[0]);nodePositions.set(e.b,poly.at(-1));
+            for(let dir=0;dir<2;dir++){
+                if(!e.services[dir].length)continue;
+                const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
+                const lane={id:laneKey(i,dir),edge:i,dir,base,length:edge.length,offset:e.services[1-dir].length?2:0,
+                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[]};
+                for(const side of [0,1]){
+                    const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
+                    const id=ends.length,entry={lane,side,x:p.x-fz*lane.offset,z:p.z+fx*lane.offset,fx,fz,node:side?lane.to:lane.from};
+                    ends.push(entry);parents.push(id);groups.push(new Set([lane.edge]));lane.ends.push(id);lane.tangent.push([fx,fz]);
+                }
+                lanes.set(lane.id,lane);edge.lanes.push(lane);
+            }
+        }
+        function root(i){while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;}
+        const stitched=[];
+        for(const link of data.links){
+            if(!Array.isArray(link)||link.length!==4||!link.every(Number.isInteger))continue;
+            const a=lanes.get(laneKey(link[0],link[1])),b=lanes.get(laneKey(link[2],link[3]));
+            if(!a||!b||a.edge===b.edge||a.to!==b.from)continue;
+            const u=root(a.ends[1]),v=root(b.ends[0]);
+            if(u!==v){
+                if([...groups[u]].some(i=>groups[v].has(i)))continue;
+                parents[v]=u;for(const i of groups[v])groups[u].add(i);
+            }
+            stitched.push([a.id,b.id]);
+        }
+        const sets=new Map();
+        ends.forEach((e,i)=>{const r=root(i);if(!sets.has(r))sets.set(r,[]);sets.get(r).push(e);});
+        for(const members of sets.values()){
+            const anchors=members.filter(e=>e.lane.offset>0),chosen=anchors.length?anchors:members;
+            const x=chosen.reduce((s,e)=>s+e.x,0)/chosen.length,z=chosen.reduce((s,e)=>s+e.z,0)/chosen.length;
+            const [fx,fz]=unit(chosen.reduce((s,e)=>s+e.fx,0),chosen.reduce((s,e)=>s+e.fz,0));
+            for(const e of members){e.lane.delta[e.side]=[x-e.x,z-e.z];e.lane.tangent[e.side]=Math.hypot(fx,fz)>.1?[fx,fz]:[e.fx,e.fz];}
+        }
+        const visits=[];
+        for(const v of data.visits){
+            if(!Array.isArray(v)||v.length!==4||!v.every(Number.isInteger)||v[0]<0||v[1]>=atIndex.length||v[1]<=v[0])return null;
+            const lane=lanes.get(laneKey(v[2],v[3]));
+            if(!lane)return null;
+            visits.push({lo:atIndex[v[0]],hi:atIndex[v[1]],lane});
+        }
+        if(!visits.length||visits[0].lo!==0||Math.abs(visits.at(-1).hi-atIndex.at(-1))>.001||
+            visits.some((v,i)=>v.hi<=v.lo||i&&Math.abs(v.lo-visits[i-1].hi)>.001))return null;
+        const used=new Set(visits.map(v=>v.lane.edge)),junctions=new Set([...nodes].filter(([id,inc])=>inc.size>2).map(([id])=>id));
+        // Each lane appears once in the spatial renderer, including a
+        // repeatedly traveled trunk and opposite-direction shared loops.
+        const cells=new Map(),SIZE=120;
+        for(const lane of lanes.values()){
+            lane.selected=used.has(lane.edge);
+            for(let s=0;s<lane.length;s+=4){
+                const e=Math.min(s+4,lane.length),p=lanePose(lane,(s+e)/2),ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
+                if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
+                cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z});
+            }
+        }
+        const nodeVisits=new Map(),edgeVisits=new Map();
+        for(const v of visits){
+            if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
+            for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
+        }
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits};
+    }
+    function networkVisit(route,s){
+        const vs=route.network?.visits;
+        if(!vs?.length)return null;
+        let lo=0,hi=vs.length;
+        while(lo<hi){const m=(lo+hi)>>1;if(vs[m].hi<=s)lo=m+1;else hi=m;}
+        return vs[Math.min(vs.length-1,lo)];
+    }
+    function networkPosition(route,s){
+        const v=networkVisit(route,s);
+        if(!v)return null;
+        const at=(s-v.lo)/(v.hi-v.lo)*v.lane.length;
+        return lanePose(v.lane,at);
+    }
+    function networkGrade(route,lane,s){
+        const net=route.network,v=net.edgeVisits.get(lane.edge);
+        if(v){
+            const fraction=clamp(s/lane.length,0,1),t=lane.dir===v.lane.dir?fraction:1-fraction;
+            return elevation(route,v.lo+(v.hi-v.lo)*t);
+        }
+        if(route.terrain!=='auto')return elevation(route,0);
+        const fallback=route.defaultTerrain==='elevated'?9:route.defaultTerrain==='tunnel'?-8:0;
+        const a=net.nodeVisits.has(lane.from)?elevation(route,net.nodeVisits.get(lane.from)):fallback,
+              b=net.nodeVisits.has(lane.to)?elevation(route,net.nodeVisits.get(lane.to)):fallback;
+        return a+(b-a)*smooth(s/lane.length);
+    }
+    function airportZone(route,s){
+        if(!route.useNetwork||route.category!=='airtrain'||route.terrain!=='auto')return false;
+        const p=samplesAt(route,s);
+        return [...route.network.junctions].some(id=>{
+            if(typeof id!=='string')return false;
+            const q=route.network.nodePositions.get(id);
+            return q&&Math.hypot(q.x-p.x,q.z-p.z)<460;
+        })||route.visualStations.some(st=>/terminal\s*\d|federal circle|lefferts boulevard/i.test(st.name)&&Math.abs(st.s-s)<240);
+    }
+    function nearNetworkJunction(route,s,radius=48){
+        if(!route.useNetwork)return false;
+        const v=networkVisit(route,s),js=route.network.junctions;
+        return !!(v&&(js.has(v.lane.from)&&Math.abs(s-v.lo)<radius||js.has(v.lane.to)&&Math.abs(s-v.hi)<radius));
+    }
     function build(snapshot) {
         if (!snapshot || snapshot.version !== 1 || !snapshot.service ||
             !Array.isArray(snapshot.path) || snapshot.path.length < 2 ||
@@ -139,7 +288,6 @@
             const p=rawSamplesAt(route,z.hi-4),q=rawSamplesAt(route,z.hi),r=rawSamplesAt(route,z.hi+4);
             return (q.x-p.x)*(r.x-q.x)+(q.z-p.z)*(r.z-q.z)<0?[z.hi]:[];
         }):[];
-        route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         route.autoGrade = matches.map((m,i) => {
             if(m) return STRUCTURE_HEIGHT[m[3]];
             // Between nearby matched stops, use interpolation of reference
@@ -224,6 +372,12 @@
             const a=route.trackSections[i],at=b.lo;
             return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
         }).filter(j=>j.hi-j.lo>.01);
+        route.network=route.sceneryZones.length?null:buildSharedNetwork(snapshot.network,project,atIndex);
+        // Preserve the source-informed A express/stacked cross-sections
+        // rather than overwriting them with inferred two-track geometry.
+        route.useNetwork=!!route.network&&!route.sceneryZones.length;
+        if(route.useNetwork&&route.separateLoop)route.separateLoop=false;
+        route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
         samples.forEach(p => { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z);
             maxX = Math.max(maxX, p.x); maxZ = Math.max(maxZ, p.z); });
@@ -250,6 +404,7 @@
     // around the loop, so neither tapers toward or crosses the other.
     function samplesAt(route,s){
         const wrap=d=>route.wrapLoop&&(d<0||d>route.total)?((d%route.total)+route.total)%route.total:d;
+        if(route.useNetwork){const q=networkPosition(route,wrap(s));return {x:q.x,z:q.z};}
         const at=clamp(wrap(s),0,route.total),p=rawSamplesAt(route,wrap(s));
         if(!route.separateLoop)return p;
         let weight=0;
@@ -379,6 +534,10 @@
         return rails.reduce((best,r)=>!best||Math.hypot(r.x-point.x,r.y-point.y)<Math.hypot(best.x-point.x,best.y-point.y)?r:best,null);
     }
     function trackGeometryAt(route,s){
+        if(route.useNetwork){
+            const v=networkVisit(route,s),layout=route.network.edges[v.lane.edge].lanes.length===1?'single':'double';
+            return {layout,rails:sectionRails({layout}),transition:false};
+        }
         const section=sectionAt(route,s);
         if(route.separateLoop)return {layout:section.layout,rails:sectionRails(section),transition:false};
         const j=route.trackJunctions.find(j=>s>=j.lo&&s<=j.hi&&
@@ -410,6 +569,7 @@
             else if(layout==='three')kind='queens';
             else if(zones.some(z=>z.kind==='open'))kind='open';
             else if(zones.some(z=>z.kind==='coastal'))kind='coastal';
+            else if(airportZone(route,s))kind='airport';
         }
         if(layout==='lower-express'&&station&&!station.served)station=null;
         let tracks=geom.rails.filter(r=>r.y<.45).map(r=>r.x),platforms=[];
@@ -438,5 +598,5 @@
         }
         return out;
     }
-    return {build, rotateSnapshot,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,nearNetworkJunction,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

@@ -202,6 +202,27 @@ run('trafficEnabled=false;lead=null;state.auto=true;for(let j=0;j<150000&&!state
 assert(run('state.ended&&state.missed===0&&state.served===route.stops.length-1'), 'A full automatic circuit from a nonterminal NLR departure');
 
 assert(capture.draws.length>1);
+// A shared trunk with two outgoing services. The trunk is not duplicated;
+// each direction connects to the correct side of the branching path.
+const shared={version:1,service:{...fixture.service,category:'airtrain',name:'Branch A',closed:false},
+ path:[[40.75,-73.98],[40.751,-73.98],[40.752,-73.9799]],
+ stops:[{id:0,name:'Origin',pointIndex:0,lat:40.75,lng:-73.98},{id:1,name:'Junction',pointIndex:1,lat:40.751,lng:-73.98},{id:2,name:'A terminal',pointIndex:2,lat:40.752,lng:-73.9799}],
+ network:{edges:[
+ {a:0,b:1,path:[[40.75,-73.98],[40.751,-73.98]],services:[[1,2],[1,2]]},
+ {a:1,b:2,path:[[40.751,-73.98],[40.752,-73.9799]],services:[[1],[1]]},
+ {a:1,b:3,path:[[40.751,-73.98],[40.752,-73.981]],services:[[2],[2]]}],
+ visits:[[0,1,0,0],[1,2,1,0]],links:[[0,0,1,0],[0,0,2,0],[1,1,0,1],[2,1,0,1]]}};
+sandbox.shared=shared;
+run('configureRoute(shared);buildSignAtlas();state.s=stopD[1]-35;state.target=1;lead=null;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');
+assert(run('route.useNetwork&&route.network.lanes.size===6&&route.network.edges.length===3'));
+assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
+assert(run('networkWanted(state.s,1).some(c=>c.pieces.some(p=>p.lane.edge===2))'),'Unselected branch renders within the spatial range');
+assert(run('route.network.stitched.length===4'));
+for(const terrain of ['surface','tunnel','elevated','auto']){
+ elem('terrain').value=terrain;elem('terrain').onchange();
+ assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
+ assert(capture.draws.length>1);
+}
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes and skipped-station door checks passed.');

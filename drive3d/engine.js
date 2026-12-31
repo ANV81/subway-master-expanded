@@ -101,6 +101,83 @@ function driveRail(s,e,r,tie){
  for(let k=.5;k<e-s;k+=1.05){let t=k/(e-s),x=mix(a.x,b.x,t),y=mix(a.y,b.y,t);box(s+k,x,y,2.4,.115,.23,tie,false,3);}
  if(a.y>.4||b.y>.4)draw(-1.25,1.25,-.26,-.13,[.30,.31,.29],12);
 }
+// Network lanes are world-space meshes, keyed by physical directed edge
+// rather than by service or distance along the selected train's itinerary.
+const MAX_NETWORK_CHUNKS=30,networkCache=new Map();
+function networkPoint(lane,s,x,y){
+    const p=BNSDriveRoute.lanePose(lane,s),h=BNSDriveRoute.networkGrade(route,lane,s);
+    return [p.x+p.rx*x,h+y,p.z+p.rz*x];
+}
+function networkPrism(lane,s,e,x0,x1,y0,y1,c,mat=0){
+    const p=(at,x,y)=>networkPoint(lane,at,x,y);
+    const a=p(s,x0,y0),b=p(s,x1,y0),cc=p(e,x1,y0),d=p(e,x0,y0),u=p(s,x0,y1),v=p(s,x1,y1),w=p(e,x1,y1),z=p(e,x0,y1);
+    quad(u,v,w,z,shade(c,1.10),mat);quad(a,b,v,u,shade(c,.89),mat);quad(b,cc,w,v,c,mat);quad(cc,d,z,w,shade(c,.81),mat);quad(d,a,u,z,shade(c,.88),mat);
+}
+function networkRailPiece({lane,lo:s,hi:e}){
+    const grade=BNSDriveRoute.networkGrade(route,lane,(s+e)/2),elevated=grade>4.1;
+    const bed=elevated?[.35,.39,.39]:[.28,.28,.26];
+    networkPrism(lane,s,e,-2.12,2.12,elevated?-.82:-.48,-.145,bed,elevated?12:2);
+    for(const r of [-.72,.72]){
+        networkPrism(lane,s,e,r-.075,r+.075,.055,.17,[.35,.28,.23],1);
+        networkPrism(lane,s,e,r-.041,r+.041,.08,.24,[.72,.72,.68],1);
+        networkPrism(lane,s,e,r-.12,r+.12,.025,.065,[.32,.32,.31]);
+    }
+    // Keep third rails clear of real route junctions. The running rails
+    // themselves continue to their common, direction-specific endpoints.
+    const j=route.network.junctions;
+    if(!(j.has(lane.from)&&s<25||j.has(lane.to)&&e>lane.length-25)){
+        networkPrism(lane,s,e,1.18,1.34,.24,.38,[.23,.25,.26],1);
+        networkPrism(lane,s,e,1.12,1.4,.38,.46,[.44,.39,.29],3);
+    }
+    for(let at=s+.5;at<e;at+=1.05)networkPrism(lane,at-.115,Math.min(e,at+.115),-1.2,1.2,0,.115,[.26,.19,.13],3);
+    // Give adjacent elevated lines their own deck and piers, rather than
+    // floating the unselected rails in the air. The active corridor already
+    // has its station/viaduct structures.
+    if(elevated&&!lane.selected){
+        for(const x of [-2.07,2.07])networkPrism(lane,s,e,x-.055,x+.055,-.12,.43,[.34,.40,.41]);
+        if(Math.floor(s/4)%7===0&&!(j.has(lane.from)&&s<20||j.has(lane.to)&&e>lane.length-20))
+            networkPrism(lane,s+1,Math.min(e,s+2.3),-.65,.65,-grade-1.4,-.82,[.47,.49,.47],12);
+    }else if(grade<-2.3&&!lane.selected){
+        // Branch tunnel lining stays open near an actual junction so the
+        // other running rails can be seen leaving the main bore.
+        if(!(j.has(lane.from)&&s<70||j.has(lane.to)&&e>lane.length-70)){
+            for(const x of [-2.6,2.6])networkPrism(lane,s,e,x-.14,x+.14,-.35,5.5,[.35,.37,.36],16);
+            networkPrism(lane,s,e,-2.74,2.74,5.5,5.72,[.32,.34,.33],16);
+        }
+    }
+}
+function networkWanted(s,day){
+    if(!route.useNetwork)return [];
+    const [x,z]=horizontal(s),range=mix(170,540,day),size=route.network.cellSize,found=[];
+    const ix=Math.floor(x/size),iz=Math.floor(z/size),n=Math.ceil(range/size)+1;
+    for(let i=ix-n;i<=ix+n;i++)for(let k=iz-n;k<=iz+n;k++){
+        const cell=route.network.cells.get(i+','+k);if(!cell)continue;
+        const d=Math.hypot(Math.max(i*size-x,0,x-(i+1)*size),Math.max(k*size-z,0,z-(k+1)*size));
+        if(d<=range)found.push({cell,d});
+    }
+    return found.sort((a,b)=>a.d-b.d).slice(0,MAX_NETWORK_CHUNKS).map(a=>a.cell);
+}
+function clearNetworkChunks(){for(const ch of networkCache.values())gl.deleteBuffer(ch.buffer);networkCache.clear()}
+function drawNetwork(s,day,budget=3){
+    const wanted=networkWanted(s,day),keep=new Set(wanted.map(c=>c.key));
+    for(const [key,ch] of networkCache)if(!keep.has(key)){gl.deleteBuffer(ch.buffer);networkCache.delete(key)}
+    for(const cell of wanted){
+        let ch=networkCache.get(cell.key);
+        if(!ch&&budget>0){scene=[];for(const p of cell.pieces)networkRailPiece(p);
+            const data=new Float32Array(scene),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+            ch={buffer,count:data.length/STRIDE};networkCache.set(cell.key,ch);scene=[];budget--;}
+        if(ch)drawBuffer(ch.buffer,ch.count);
+    }
+}
+function networkClear(s,x,radius){
+    if(!route.useNetwork)return true;
+    const p=point(s,x,0),size=route.network.cellSize,ix=Math.floor(p[0]/size),iz=Math.floor(p[2]/size),n=Math.ceil(radius/size)+1;
+    for(let i=ix-n;i<=ix+n;i++)for(let j=iz-n;j<=iz+n;j++){
+        const cell=route.network.cells.get(i+','+j);
+        if(cell?.pieces.some(q=>Math.hypot(q.x-p[0],q.z-p[2])<radius+2))return false;
+    }
+    return true;
+}
 function corridorBounds(p){return [Math.min(p.left,...p.platforms.map(x=>x-2.55)),Math.max(p.right,...p.platforms.map(x=>x+2.55))]}
 function tunnelRoof(p){return p.transition?Math.max(5.56,...p.rails.map(r=>r.y+4)):5.56}
 function sceneDay(s){return [-20,-10,0,10,20].reduce((value,d)=>value+(BNSDriveRoute.isUnderground(route,s+d)?0:.2),0)}
@@ -176,7 +253,7 @@ const chunkCache=new Map();
 let staticCount=0,companionBounds=[],companionPoints=[];
 function prepareCompanionChunks(){
     companionBounds=[];companionPoints=[];
-    if(!route.separateLoop&&!route.wrapLoop)return;
+    if(route.useNetwork||!route.separateLoop&&!route.wrapLoop)return;
     if(route.separateLoop)for(let s=0;s<=total;s+=5)companionPoints.push(horizontal(s));
     for(let i=0;i<=chunkIndex(total);i++){
         const lo=Math.max(0,SCENE_START+i*CHUNK_METRES),hi=Math.min(total,SCENE_START+(i+1)*CHUNK_METRES);
@@ -188,19 +265,20 @@ function prepareCompanionChunks(){
 }
 // Procedural buildings on one leg must not stand on the other leg.
 function clearOfLoop(s,x,radius){
+    if(route.useNetwork)return networkClear(s,x,radius);
     if(!route.separateLoop)return true;
     const p=point(s,x,0);
     return companionPoints.every(q=>Math.hypot(q[0]-p[0],q[1]-p[2])>radius);
 }
 function companionChunks(s,day,full){
-    if(!route.separateLoop&&!route.wrapLoop)return [];
+    if(route.useNetwork||!route.separateLoop&&!route.wrapLoop)return [];
     const [x,z]=horizontal(s),range=mix(220,510,day),skip=new Set(full);
     return companionBounds.filter(b=>!skip.has(b.i)&&(route.separateLoop||
         (s<range&&SCENE_START+b.i*CHUNK_METRES>total-range)||
         (s>total-range&&SCENE_START+b.i*CHUNK_METRES<range))).map(b=>({i:b.i,d:Math.hypot(Math.max(b.minX-x,0,x-b.maxX),Math.max(b.minZ-z,0,z-b.maxZ))}))
         .filter(b=>b.d<=range).sort((a,b)=>a.d-b.d).slice(0,Math.max(0,MAX_SCENE_CHUNKS-full.length)).map(b=>'r'+b.i);
 }
-function clearChunks(){for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN;leadAt=NaN;signalKey=null}
+function clearChunks(){clearNetworkChunks();for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN;leadAt=NaN;signalKey=null}
 function chunkIndex(s){return Math.max(0,Math.floor((s-SCENE_START)/CHUNK_METRES))}
 function neededChunks(s,day){
     const range=mix(240,570,day),backward=camera==='nose',around=camera==='side'||camera==='orbit';
@@ -228,6 +306,7 @@ function buildScene(){
 function drawScene(s,day){
     const wanted=ensureChunks(s,day,1);
     for(const key of wanted){let ch=chunkCache.get(key);if(ch)drawBuffer(ch.buffer,ch.count)}
+    drawNetwork(s,day);
 }
 function buildCompanionChunk(key){
     scene=[];
@@ -252,19 +331,26 @@ for(let s=start;s<end;s+=4){
  let [leftA,rightA]=corridorBounds(pa),[leftB,rightB]=corridorBounds(pb);
  sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-.125,ballast,false,2);
  const rs=Math.max(s,route.trackStart),re=Math.min(e,route.trackEnd);
- if(re-rs>.001)for(const r of railPieces(rs,re))driveRail(rs,re,r,tie);
+ if(re-rs>.001){
+    if(!route.useNetwork)for(const r of railPieces(rs,re))driveRail(rs,re,r,tie);
+    else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001)
+        for(const r of railPieces(a,b))driveRail(a,b,r,tie);
+ }
  if(under){let [left,right]=corridorBounds(profile),roofA=tunnelRoof(pa),roofB=tunnelRoof(pb);
+ const junction=BNSDriveRoute.nearNetworkJunction(route,s+2,68);
+ if(!junction){
  sweptPrism(s,e,[leftA-.35,leftA,-.4,roofA+.09],[leftB-.35,leftB,-.4,roofB+.09],wall,false,16);
- sweptPrism(s,e,[rightA,rightA+.35,-.4,roofA+.09],[rightB,rightB+.35,-.4,roofB+.09],wall,false,16);
- sweptPrism(s,e,[leftA-.35,rightA+.35,roofA,roofA+.27],[leftB-.35,rightB+.35,roofB,roofB+.27],[.32,.34,.34],false,16);
- sweptFlat(s,e,[leftA,rightA],[leftB,rightB],-.35,[.24,.24,.22],false,2);
- for(let x of [left+.06,right-.06]){
+ sweptPrism(s,e,[rightA,rightA+.35,-.4,roofA+.09],[rightB,rightB+.35,-.4,roofB+.09],wall,false,16);}
+ const wide=junction?10:0;
+ sweptPrism(s,e,[leftA-.35-wide,rightA+.35+wide,roofA,roofA+.27],[leftB-.35-wide,rightB+.35+wide,roofB,roofB+.27],[.32,.34,.34],false,16);
+ sweptFlat(s,e,[leftA-wide,rightA+wide],[leftB-wide,rightB+wide],-.35,[.24,.24,.22],false,2);
+ if(!junction)for(let x of [left+.06,right-.06]){
  for(let [h,c] of [[.54,[.22,.21,.17]],[1.92,[.11,.15,.16]],[2.22,[.21,.18,.14]],[3.85,[.23,.24,.22]]])prism(s,e,x-.05,x+.05,h,h+.10,c,false,3);
  box(s+2,x,.6,.14,3.45,.10,[.26,.27,.25]);
  }
  // Drainage channel and continuous maintenance walkway beside the track.
- for(let x of [left+.32,right-.32])prism(s,e,x-.22,x+.22,-.19,.12,[.33,.34,.31],false,12);
- if(station){let band=[[.18,.32,.34],[.21,.32,.49],[.44,.29,.22],[.31,.19,.43],[.35,.41,.26]][Math.floor(noise(station.s)*5)];
+ if(!junction)for(let x of [left+.32,right-.32])prism(s,e,x-.22,x+.22,-.19,.12,[.33,.34,.31],false,12);
+ if(station&&!junction){let band=[[.18,.32,.34],[.21,.32,.49],[.44,.29,.22],[.31,.19,.43],[.35,.41,.26]][Math.floor(noise(station.s)*5)];
  prism(s,e,left-.01,left+.04,1.22,3.26,[.76,.75,.67],false,17);prism(s,e,right-.04,right+.01,1.22,3.26,[.76,.75,.67],false,17);prism(s,e,left-.02,left+.07,3.23,3.43,band,false,17);prism(s,e,right-.07,right+.02,3.23,3.43,band,false,17);}
  }else if(profile.kind==='cut'){
  // Ground exists only OUTSIDE the trench. Rail bed follows grade;
@@ -315,7 +401,7 @@ for(let s=start;s<end;s+=4){
  if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [profile.right+.4,profile.left-.05]){if(!clearOfLoop(s+2,x,1.9))continue;box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
  else{let left=profile.left-.18,right=profile.right+.45,mid=(left+right)/2;
  prism(s,e,left,right,-1.12,-.12,steelDark);
- for(let x of [left+.14,right-.14]){prism(s,e,x-.19,x+.19,-.1,.72,steel);prism(s,e,x-.23,x+.23,.66,.77,steel);}
+ for(let x of [left+.14,right-.14]){if(!clearOfLoop(s+2,x,1.0))continue;prism(s,e,x-.19,x+.19,-.1,.72,steel);prism(s,e,x-.23,x+.23,.66,.77,steel);}
  flat(s,e,left-3,right+2.3,-1.32,[.23,.26,.27],true,10);flat(s,e,mid-.04,mid+.04,-1.29,[.76,.67,.29],true);
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
@@ -334,8 +420,10 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     // in a turnout clearance envelope, or duplicate the platform columns.
     box(s,(left+right)/2,roofHeight-.40,right-left,.38,.38,steelDark);
     let column=x=>{let height=roofHeight-.05;box(s,x,-.08,.18,height,.26,steel);box(s,x-.13,-.08,.045,height,.43,steelDark);box(s,x+.13,-.08,.045,height,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
-    for(const x of BNSDriveRoute.separatorColumns(route,s))column(x);
-    if(!station){column(left+.2);column(right-.2);}
+    if(!BNSDriveRoute.nearNetworkJunction(route,s,68)){
+        for(const x of BNSDriveRoute.separatorColumns(route,s))column(x);
+        if(!station){column(left+.2);column(right-.2);}
+    }
     if(station){for(let x of p.platforms){box(s,x,5.18,.55,.16,3.0,[.20,.23,.22]);box(s,x,5.13,.41,.07,2.7,lamp,false,8);}}
     else if(Math.round((s-SCENE_START)/8)%3===0){
       for(let x of [left+.24,right-.24]){box(s,x,3.72,.24,.33,.55,steelDark);box(s,x,3.73,.25,.17,.39,[.72,.78,.69],false,8);}
@@ -365,6 +453,25 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
  }
 }
 for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind==='water')continue;
+ if(p.kind==='airport'){
+    for(let side of [-1,1]){
+        const a=side<0?-70:11,b=side<0?-11:70;
+        flat(s-11,s+11,a,b,-1.37,[.31,.34,.34],true,10);
+        // Low service hangars set back from the guideways; leave a broad
+        // view of the real branching airport network, not a city canyon.
+        const x=side*(40+noise(s+side*19)*12),w=12+noise(s+side)*6,l=19,h=3.8+noise(s+side+5)*2.8;
+        if(Math.floor(s/24+side+800)%4===0&&clearOfLoop(s,x,Math.hypot(w,l)/2+3)){
+            box(s,x,-1.4,w,h,l,[.56,.59,.59],true,12);
+            box(s,x,h-1.4,w+.3,.28,l+.3,[.38,.42,.43],true,12);
+            for(let z of [-4,4])box(s+z,x-side*w/2,-1.39,.15,3.0,6,[.24,.30,.32],true,12);
+        }
+        if(Math.floor(s/24+side+800)%3===0&&clearOfLoop(s,side*15,3.2)){
+            box(s,side*15,-1.38,.13,5.2,.13,steelDark,true);
+            box(s,side*15,3.8,.8,.15,.26,lamp,true,8);
+        }
+    }
+    continue;
+ }
  for(let side of [-1,1]){let n=s+side*31,isSurface=surfaceMode(s),coastal=p.kind==='coastal',open=p.kind==='open'||p.kind==='cut',low=coastal||open||p.kind==='queens';
  let x=side*(open?31:coastal?19:isSurface?18:17)+(side===-1?-3:0),h=low?p.kind==='queens'?7.5+noise(n)*9:3.8+noise(n)*6:isSurface?4+noise(n)*9:10+noise(n)*29,w=coastal?8+noise(n+1)*5:10+noise(n+1)*5,l=coastal?10+noise(n+2)*6:17+noise(n+2)*5;
  if(open||coastal){
@@ -610,7 +717,12 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  let name=a.ended?'Run ended':route.stops[a.target].name; $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
  let y=elevation(a.s),p=sceneProfile(a.s);
- $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · express corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · express corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ if(route.useNetwork){
+   const v=BNSDriveRoute.networkVisit(route,a.s),shared=new Set(route.network.edges[v.lane.edge].services.flat()).size;
+   if(BNSDriveRoute.nearNetworkJunction(route,a.s,90))$('env').textContent+=' · junction';
+   else if(shared>1)$('env').textContent+=' · '+shared+' shared services';
+ }
  const signal=auth.next,aspect=signal.s===null?'end':signal.aspect;
  $('signal-aspect').textContent=({clear:'CLEAR',caution:'CAUTION',stop:'STOP',end:'TERMINAL'})[aspect];
  $('signal-aspect').setAttribute('data-aspect',aspect);
@@ -655,6 +767,9 @@ function updateLever(){let a=state,lever=$('lever'),text=a.emergency?'Emergency'
 function updateDial(mph){$('dial-needle').style.transform='translate(-50%,0) rotate('+(45+clamp(mph,0,80)/80*270)+'deg)'}
 function drawMini(){let mini=$('mini'),ctx=mini.getContext('2d');if(!ctx)return;let w=mini.width,h=mini.height,margin=27;ctx.clearRect(0,0,w,h);ctx.fillStyle='#0e1e24';ctx.fillRect(0,0,w,h);
  let {minX:minx,maxX:maxx,minZ:minz,maxZ:maxz}=route.bounds,dx=Math.max(maxx-minx,10),dz=Math.max(maxz-minz,10),scale=Math.min((w-2*margin)/dx,(h-2*margin)/dz),cx=(minx+maxx)/2,cz=(minz+maxz)/2,px=p=>[w/2+(p[0]-cx)*scale,h/2+(p[1]-cz)*scale];ctx.strokeStyle='#263a41';ctx.lineWidth=1;for(let x=20;x<w;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}for(let y=20;y<h;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
+ if(route.useNetwork){ctx.strokeStyle='#53676e';ctx.lineWidth=3;
+ for(const lane of route.network.lanes.values()){if(lane.dir===1&&route.network.edges[lane.edge].lanes.length===2)continue;ctx.beginPath();
+   lane.base.forEach((a,i)=>{const p=px([a.x,a.z]);if(i===0)ctx.moveTo(...p);else ctx.lineTo(...p)});ctx.stroke();}}
  ctx.strokeStyle=route.color;ctx.lineWidth=8;ctx.lineJoin='round';ctx.beginPath();for(let i=0,step=Math.max(1,Math.ceil(samples.length/500));i<samples.length;i+=step){let p=px([samples[i].x,samples[i].z]);if(i===0)ctx.moveTo(...p);else ctx.lineTo(...p)}ctx.lineTo(...px([samples.at(-1).x,samples.at(-1).z]));ctx.stroke();
  for(let i=0;i<points.length;i++){if(i!==0&&i!==points.length-1&&i!==state.target&&i%Math.max(1,Math.ceil(points.length/150))!==0)continue;let [x,y]=px(points[i]);ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fillStyle=i<state.target?'#a1d7ba':'#f0e6d2';ctx.fill();ctx.strokeStyle='#101e24';ctx.lineWidth=3;ctx.stroke()}
  if(lead&&lead.active){let [lx,ly]=px(horizontal(clamp(lead.s,0,total)));ctx.fillStyle='#f88e82';ctx.fillRect(lx-4,ly-4,8,8)}

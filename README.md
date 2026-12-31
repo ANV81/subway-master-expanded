@@ -303,6 +303,20 @@ in the driving itinerary. The same visual rule applies to fully represented
 one-way surface balloon loops with a retraced stem. Track spacing, scenery
 and terminal direction changes remain illustrative.
 
+**Shared networks and branching tracks (v0.8).** Drive 3D now uses the
+loaded map’s shared physical edges and directed service connections to render
+nearby rails that belong to other services, including the JFK AirTrain
+triangular junction and the Jamaica/Howard Beach split. Shared edges are
+drawn once, with a single lane where service is one-way and paired lanes
+where both directions operate. Branches continue from their actual mapped
+connections instead of ending at the selected route. This inference works
+on matching-category built-in and custom services that share physical
+edges; mere geographic crossings do not establish track connections.
+The detailed A-line corridor profiles and independent NLR loop geometry
+remain in place. The scenery and nominal track spacing are illustrative,
+and junctions are visual only: AI trains on other services and operational
+switches are not implemented.
+
 The cab's speed limit changes with the transit category, served-station
 approaches and track curvature. Auto drive anticipates restrictions and
 braking distances, automatically opens doors, waits for a category-based

@@ -49,7 +49,8 @@ signTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.texI
 gl.enable(gl.DEPTH_TEST);}
 let route,ops,lead=null,trafficEnabled=true,points=[],total=0,stopD=[],samples=[],state,scene=[],camera='cab';
 // The ordered sample path is copied from Trip Trace (not re-splined through stations).
-function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;ops=BNSDriveOps.build(route);prepareCompanionChunks()}
+function installPath(nextRoute,nextOps){route=nextRoute;ops=nextOps;points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;prepareCompanionChunks()}
+function buildPath(snapshot){const nextRoute=BNSDriveRoute.build(snapshot);installPath(nextRoute,BNSDriveOps.build(nextRoute))}
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
 function surfaceMode(s){return BNSDriveRoute.surfaceMode(route,s)}
@@ -795,10 +796,95 @@ function toggleTraffic(){
     lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;if(BNSDriveOps.physicalOverlap(route,state,lead))lead=null;leadAt=NaN;signalKey=null;
     updateUI();render();
 }
-let departureSnapshot=null,terminalTrackMode=2;
+let departureSnapshot=null,terminalTrackMode=2,pendingTerminalTrackMode=null;
+const terminalTrackTitle='Inferred terminal layout. Changes preserve the run and wait for occupied terminal approaches to clear.';
+function syncTerminalTrackControl(failed=false){
+    const control=$('terminal-tracks'),pending=pendingTerminalTrackMode!==null;
+    control.value=String(pending?pendingTerminalTrackMode:terminalTrackMode);
+    control.title=failed?'Layout change unavailable. The current run and track setting are retained.':pending?
+        'Layout change queued until both trains clear the terminal approaches. Choose the current layout to cancel.':terminalTrackTitle;
+    $('terminal-track-status').textContent=failed?' · unchanged':pending?' · queued':'';
+}
+function terminalCanHaveTwo(term,trainLength){
+    return !!term&&term.length>=trainLength+10&&term.reach-term.length>=47;
+}
+function affectedTerminalZones(){
+    return ops.terminals.filter(z=>terminalCanHaveTwo(route.network?.terminals.get(z.st.node??z.st.id),route.carCount*16.65));
+}
+function terminalLayoutClear(zones){
+    const near=train=>zones.some(z=>train.s>=z.enter-26&&train.s<=z.exit+10);
+    // A fresh departure on the primary berth has not acquired a turnout
+    // reservation. It may choose its layout before the first movement.
+    const fresh=state.served===0&&state.missed===0&&state.turnbacks===0&&state.target===state.startIndex+1&&
+        state.speed===0&&!state.doors&&!state.emergency&&
+        state.turnbackPending===null&&state.s===BNSDriveRoute.turnbackDeparture(route,state.startIndex)&&
+        !Object.values(state.berths||{}).some(b=>b===1);
+    return (!near(state)||fresh)&&state.turnbackPending===null&&
+        (!lead?.active||(!lead.returning&&lead.turnbackPending==null&&!near(lead)));
+}
+function requestTerminalTrackMode(){
+    if(!state||$('terminal-tracks').disabled){syncTerminalTrackControl();return;}
+    const mode=Number($('terminal-tracks').value)===1?1:2;
+    pendingTerminalTrackMode=mode===terminalTrackMode?null:mode;
+    syncTerminalTrackControl();
+    applyPendingTerminalTrackMode();
+}
+function applyPendingTerminalTrackMode(){
+    if(pendingTerminalTrackMode===null||!state)return false;
+    const zones=affectedTerminalZones();
+    if(!terminalLayoutClear(zones))return false;
+    // Rebuild the immutable itinerary at the same departure visit without
+    // touching the controller, next stop, odometer, doors or AI train.
+    const oldRoute=route,oldOps=ops,oldBerths=state.berths,oldLeadBerths=lead?.berths;
+    const mode=pendingTerminalTrackMode;
+    let installed=false;
+    try{
+        const nextRoute=BNSDriveRoute.build(BNSDriveRoute.rotateSnapshot({...departureSnapshot,terminalTracks:mode},Number($('start').value)));
+        nextRoute.terrain=oldRoute.terrain;
+        nextRoute.terminalReturn=BNSDriveRoute.terminalReturnPlan(nextRoute);
+        if(nextRoute.stopD.length!==stopD.length||nextRoute.stopD.some((s,i)=>Math.abs(s-stopD[i])>.001)||
+            nextRoute.stops.some((s,i)=>s.id!==oldRoute.stops[i].id))throw Error('Terminal layout changed the itinerary');
+        const nextOps=BNSDriveOps.build(nextRoute);
+        const cleared=train=>{
+            const berths={...train.berths};
+            for(const z of zones)delete berths[z.st.s];
+            return {...train,berths};
+        };
+        const nextState=cleared(state),nextLead=lead?cleared(lead):null;
+        // Verify that the entire consist stays on its existing alignment
+        // and that a changed berth cannot place one train inside another.
+        const samePose=(before,after)=>{
+            const length=oldRoute.carCount*16.65,steps=Math.ceil(length/4);
+            for(let i=0;i<=steps;i++){
+                const d=length*i/steps;
+                const a=BNSDriveRoute.trafficPoseAt(oldRoute,before,before.s-d),
+                      b=BNSDriveRoute.trafficPoseAt(nextRoute,after,after.s-d);
+                if(Math.hypot(a.x-b.x,a.z-b.z)>.02||a.fx*b.fx+a.fz*b.fz<.999)return false;
+            }
+            return true;
+        };
+        if(!samePose(state,nextState)||lead?.active&&!samePose(lead,nextLead)||
+            BNSDriveOps.physicalOverlap(nextRoute,nextState,nextLead)){
+            pendingTerminalTrackMode=null;syncTerminalTrackControl(true);return false;
+        }
+        installed=true;installPath(nextRoute,nextOps);
+        state.berths=nextState.berths;if(lead)lead.berths=nextLead.berths;
+        buildScene();updateUI();render();
+        terminalTrackMode=mode;pendingTerminalTrackMode=null;syncTerminalTrackControl();
+        return true;
+    }catch(error){
+        // A failed geometry rebuild must not destroy the running session.
+        if(installed){
+            state.berths=oldBerths;if(lead)lead.berths=oldLeadBerths;
+            installPath(oldRoute,oldOps);clearChunks();
+        }
+        pendingTerminalTrackMode=null;syncTerminalTrackControl(true);
+        return false;
+    }
+}
 function configureRoute(snapshot){
-    departureSnapshot=snapshot;terminalTrackMode=snapshot.terminalTracks===1?1:2;
-    $('terminal-tracks').value=String(terminalTrackMode);
+    departureSnapshot=snapshot;terminalTrackMode=snapshot.terminalTracks===1?1:2;pendingTerminalTrackMode=null;
+    syncTerminalTrackControl();
     const i=Number.isInteger(snapshot.departureIndex)&&snapshot.departureIndex>=0&&snapshot.departureIndex<snapshot.stops.length-1?snapshot.departureIndex:0;
     buildPath(BNSDriveRoute.rotateSnapshot({...snapshot,terminalTracks:terminalTrackMode},i));
     document.documentElement.style.setProperty('--route',route.color);
@@ -812,7 +898,7 @@ function configureRoute(snapshot){
     const visits=new Map(),options=snapshot.stops.slice(0,-1);options.forEach(st=>visits.set(st.id,(visits.get(st.id)||0)+1));
     $('start').replaceChildren(...options.map((st,j)=>new Option(st.name+(visits.get(st.id)>1?' → '+snapshot.stops[j+1].name:''),j)));
     $('start').value=String(i);$('terrain').value='auto';
-    $('terminal-tracks').disabled=!route.turnbackStops.some(st=>st.bufferStop&&route.network?.terminals.get(st.node??st.id)?.length>=route.carCount*16.65+10);
+    $('terminal-tracks').disabled=!affectedTerminalZones().length;
     $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
     resetState(route.closed?0:i);
 }
@@ -895,17 +981,20 @@ function pause(){if(!state.ended)state.paused=!state.paused}
 function restart(){
     let i=Number($('start').value);
     if(!Number.isInteger(i)||i<0||i>=departureSnapshot.stops.length-1)i=0;
-    if(departureSnapshot.service.closed){
+    const changeLayout=pendingTerminalTrackMode!==null;
+    if(changeLayout)terminalTrackMode=pendingTerminalTrackMode;
+    pendingTerminalTrackMode=null;syncTerminalTrackControl();
+    if(departureSnapshot.service.closed||changeLayout){
         const terrain=route.terrain;
         buildPath(BNSDriveRoute.rotateSnapshot({...departureSnapshot,terminalTracks:terminalTrackMode},i));
         route.terrain=terrain;route.terminalReturn=BNSDriveRoute.terminalReturnPlan(route);ops=BNSDriveOps.build(route);buildSignAtlas();
-        resetState(0);
+        resetState(route.closed?0:i);
     }else resetState(i);
     buildScene();updateUI();render();
 }
-function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{const previousReturn=route.terminalReturn;route.terrain=$('terrain').value;route.terminalReturn=BNSDriveRoute.terminalReturnPlan(route);ops=BNSDriveOps.build(route);if(lead?.returning&&JSON.stringify(previousReturn)!==JSON.stringify(route.terminalReturn))lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;buildScene();updateUI();render()};$('start').onchange=restart;$('terminal-tracks').onchange=()=>{terminalTrackMode=Number($('terminal-tracks').value)===1?1:2;restart()};window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
+function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{const previousReturn=route.terminalReturn;route.terrain=$('terrain').value;route.terminalReturn=BNSDriveRoute.terminalReturnPlan(route);ops=BNSDriveOps.build(route);if(lead?.returning&&JSON.stringify(previousReturn)!==JSON.stringify(route.terminalReturn))lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;buildScene();updateUI();render()};$('start').onchange=restart;$('terminal-tracks').onchange=requestTerminalTrackMode;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
 let last=performance.now(),lastUI=0;
-function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}
+function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));if(pendingTerminalTrackMode!==null)applyPendingTerminalTrackMode();render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}
 function setupControls(){
  const lever=$('lever'),dial=$('dial');
  for(let i=0;i<=12;i++){let a=(-135+i*22.5)*rad,t=document.createElement('span');t.className='tick'+(i%2===0?' major':'')+(i>=9?' red':'');t.style.left=(50+40*Math.sin(a))+'%';t.style.top=(50-40*Math.cos(a))+'%';t.style.transform='translate(-50%,-50%) rotate('+(-135+i*22.5)+'deg)';t.style.transformOrigin='center';dial.appendChild(t)}

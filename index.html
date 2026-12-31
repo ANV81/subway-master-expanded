@@ -132,15 +132,17 @@
     <dialog id="station-complex-dialog" aria-labelledby="station-complex-heading">
         <header><h2 id="station-complex-heading">Station complexes</h2><button id="station-complex-close" type="button" aria-label="Cancel changes">×</button></header>
         <p>Keep one map station and its transfers. Assign services that share physical running tracks to the same group. Separate unrelated corridors, even if they stop at the same marker.</p>
-        <p id="station-complex-summary" role="status"></p>
-        <label for="station-complex-search">Find a station</label>
-        <input id="station-complex-search" type="search" placeholder="Search station name or ID">
-        <label class="complex-review"><input id="station-complex-review" type="checkbox"> Show suggested or configured complexes only</label>
-        <label for="station-complex-station">Station to review</label>
-        <select id="station-complex-station"></select>
+        <div id="station-complex-navigation">
+            <p id="station-complex-summary" role="status"></p>
+            <label for="station-complex-search">Find a station</label>
+            <input id="station-complex-search" type="search" placeholder="Search station name or ID">
+            <label class="complex-review"><input id="station-complex-review" type="checkbox"> Show suggested or configured complexes only</label>
+            <label for="station-complex-station">Station to review</label>
+            <select id="station-complex-station"></select>
+        </div>
         <div class="complex-scroll">
             <h3>Physical groups</h3>
-            <p>Relative levels are approximate, 7 metres per step. Leave level 0 when unsure. Changing stations discards unapplied edits.</p>
+            <p>Relative levels are approximate, 7 metres per step. Leave level 0 when unsure.<span id="station-complex-switch-note"> Changing stations discards unapplied edits.</span></p>
             <div id="station-complex-groups"></div>
             <button id="station-complex-add" type="button">Add group</button>
             <h3>Service assignments</h3>

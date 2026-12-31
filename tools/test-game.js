@@ -2862,8 +2862,24 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false,'Legacy combined node has a through approach');
     assert.equal(run('station_complex_audit().find(r=>r.id===1).suggested.length'),2);
     const cxPassenger=cxSnapshot('find_trip_trace_route(0,3).map(e=>[e.from,e.to,e.line.id])');
-    run('station_complex_open(1)');
+    run('regenerate_popups();N_stations[1].marker.openPopup()');
+    // The popup mixes native buttons and legacy div actions. Load the real
+    // stylesheet and popup markup together so UA defaults cannot return.
+    const popupStyleDom=new JSDOM('<style>'+read('vendor/leaflet/leaflet.css')+'\n'+read('css/style.css')+
+      '</style><div class="station-popup leaflet-popup"><div class="leaflet-popup-content-wrapper"><div class="leaflet-popup-content">'+
+      run('N_stations[1].marker.getPopup().getContent()')+'</div></div></div>');
+    try {
+      const doc=popupStyleDom.window.document, style=el=>popupStyleDom.window.getComputedStyle(el);
+      const groups=doc.querySelector('button.station-complex-edit'), transfer=doc.querySelector('.station-transfer');
+      assert(groups&&transfer,'Multi-service station exposes both actions');
+      const groupStyle=style(groups),transferStyle=style(transfer);
+      for(const prop of ['color','backgroundColor','font','fontSize','fontFamily','fontWeight','lineHeight','borderTopWidth','borderRadius','padding','margin','cursor'])
+        assert.equal(groupStyle[prop],transferStyle[prop],'Platform groups matches Transfer: '+prop);
+      assert.equal(groupStyle.borderTopWidth,'0px','No native button border');
+    } finally {popupStyleDom.window.close();}
+    run("$('.leaflet-popup .station-complex-edit[data-station=1]').trigger('click')");
     assert(run("$('#station-complex-dialog').prop('open')"));
+    assert.equal(run("$('#station-complex-station').val()"),'1');
     assert.equal(run("$('#station-complex-services select').length"),3);
     run("$('#station-complex-search').val('Nonexistent station').trigger('input')");
     assert(run("$('#station-complex-apply').prop('disabled')"));

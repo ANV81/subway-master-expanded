@@ -224,6 +224,7 @@ function trip_trace_update_reverse() {
     var line=trip_trace_selected_service();
     $('#trip-trace-reverse').prop('disabled', serviceMode ? !line || !loop_allows(line,false) || !loop_allows(line,true) : !from || !to || from === to);
     $('#trip-trace-run').prop('disabled', serviceMode ? !trip_trace_selected_service() : $('#trip-trace-from option').length < 3);
+    drive3d_departures(false);
     drive3d_update_button();
 }
 
@@ -767,8 +768,13 @@ function initialize_trip_trace() {
     });
     $('#trip-trace-service, #trip-trace-direction, #trip-trace-loop-start, #trip-trace-loop-repeat').on('change', function () {
         trip_trace_clear_result();
-        if (this.id === 'trip-trace-service') trip_trace_refresh_directions(true);
+        if (this.id === 'trip-trace-service') {trip_trace_refresh_directions(true);drive3d_departures(true);}
         trip_trace_update_reverse();
+        if(this.id==='trip-trace-loop-start'){
+            var id=String($(this).val());
+            var departure=$('#trip-trace-drive-start option').filter(function(){return $(this).attr('data-station')===id;}).first();
+            if(departure.length)$('#trip-trace-drive-start').val(departure.val());
+        }
         trip_trace_status(trip_trace_selected_service() ? 'Ready to trace the entire service.' : trip_trace_prompt());
     });
     $('#trip-trace-from, #trip-trace-to').on('change', function () {

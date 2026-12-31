@@ -33,8 +33,8 @@ function drive3d_part_sampler(part) {
 }
 
 // Infer visual track direction from the authored network, not service names.
- // A one-way balloon's retraced stem (or another shared bidirectional
- // service) retains two tracks. The map does not contain surveyed track counts.
+// A one-way balloon's retraced stem (or another shared bidirectional
+// service) retains two tracks. The map does not contain surveyed track counts.
 function drive3d_network_geometry() {
     var directions = new Set(), neighbours = new Map();
     function key(a,b) {return JSON.stringify([a,b]);}
@@ -61,7 +61,7 @@ function drive3d_network_geometry() {
 function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
-    var path = [], stops = [], landmarks = [], singleSpans = [], network = drive3d_network_geometry();
+    var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry();
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);
@@ -95,6 +95,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
                     var index = pushPosition(sampler.position(k / samples));
                     if (i === 0 && j === 0 && k === 0) addStop(edge.from, index);
                 }
+                partSpans.push({from:part.from,to:part.to,lo:startIndex,hi:path.length-1});
                 if(oneWay && !network.opposite(part.from,part.to) && path.length-1>startIndex){
                     var previous=singleSpans[singleSpans.length-1];
                     if(previous && previous[1]===startIndex)previous[1]=path.length-1;
@@ -121,6 +122,19 @@ function drive3d_snapshot(line, reverse, loopStart) {
         return i > 0 && stop.pointIndex <= stops[i - 1].pointIndex;
     })) return null;
 
+    // Preserve both separately traveled branches of a balloon loop. The
+    // opposing stem is another real visit, not a decorative switch rail.
+    var pairedSpans = [];
+    if(oneWay && loop_is_closed(line) && singleSpans.length){
+        var keys = new Set(partSpans.map(function(p){return JSON.stringify([p.from,p.to]);}));
+        partSpans.forEach(function(p){
+            if(p.hi<=p.lo||!keys.has(JSON.stringify([p.to,p.from])))return;
+            var last=pairedSpans[pairedSpans.length-1];
+            if(last&&last[1]===p.lo)last[1]=p.hi;
+            else pairedSpans.push([p.lo,p.hi]);
+        });
+    }
+
     // Copy only plain serializable values. The simulator receives no Line,
     // Station, Leaflet objects, demand data, or access to game mutations.
     return {
@@ -140,11 +154,35 @@ function drive3d_snapshot(line, reverse, loopStart) {
         stops: stops,
         landmarks: landmarks,
         singleSpans: singleSpans,
+        pairedSpans: pairedSpans,
         terminalEnds: {
             start: !loop_is_closed(line) && network.stub(stops[0].id),
             end: !loop_is_closed(line) && network.stub(stops[stops.length-1].id)
         }
     };
+}
+
+// This choice is for 3D only. Keep the full 2D trace itinerary unchanged.
+function drive3d_departures(reset) {
+    var field=$('#trip-trace-drive-departure'),select=$('#trip-trace-drive-start');
+    var line=trip_trace_selected_service(), oldId=select.find('option:selected').attr('data-station'), oldIndex=select.val();
+    var reverse=$('#trip-trace-direction').val()==='reverse',edges=line&&trip_trace_service_mode()?trip_trace_service_route(line,reverse):null;
+    field.prop('hidden',!trip_trace_service_mode()||!edges);
+    select.empty().prop('disabled',!edges);
+    if(!edges)return;
+    var visits=edges.map(function(edge){return edge.from;}),counts=new Map(),seen=new Map();
+    visits.forEach(function(id){counts.set(id,(counts.get(id)||0)+1);});
+    visits.forEach(function(id,i){
+        var n=(seen.get(id)||0)+1;seen.set(id,n);
+        var edge=edges[i],name=trip_trace_station(id).name;
+        if(counts.get(id)>1)name+=' → '+trip_trace_station(edge.to).name;
+        select.append($('<option>').val(i).attr('data-station',id).text(name));
+    });
+    if(!reset&&oldId!==undefined){
+        var same=select.find('option').filter(function(){return $(this).attr('data-station')===oldId;});
+        if(same.filter(function(){return this.value===oldIndex;}).length)select.val(oldIndex);
+        else if(same.length)select.val(same.first().val());
+    }
 }
 
 function drive3d_update_button() {
@@ -185,8 +223,11 @@ function drive3d_open() {
     if (drive3d_session || !trip_trace.open || !trip_trace_service_mode() || !can_start_game() || !N_game_started) return;
     var line = trip_trace_selected_service();
     if (!line) { trip_trace_status('Choose a line or connector.'); return; }
-    var snapshot = drive3d_snapshot(line, $('#trip-trace-direction').val() === 'reverse',
-        loop_is_closed(line) ? Number($('#trip-trace-loop-start').val()) : undefined);
+    var snapshot = drive3d_snapshot(line, $('#trip-trace-direction').val() === 'reverse');
+    if(snapshot){
+        var choice=Number($('#trip-trace-drive-start').val());
+        snapshot.departureIndex=Number.isInteger(choice)&&choice>=0&&choice<snapshot.stops.length-1?choice:0;
+    }
     if (!snapshot) {
         trip_trace_status('This service does not have a complete drivable rail path.');
         return;

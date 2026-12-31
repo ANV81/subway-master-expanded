@@ -34,6 +34,25 @@
         return best;
     }
 
+    // Rotate a closed itinerary by the selected served VISIT (not station
+    // ID, which can repeat on a balloon's shared stem). Keep all path data.
+    function rotateSnapshot(snapshot,visit){
+        if(!snapshot?.service?.closed||!Number.isInteger(visit)||visit<=0||visit>=snapshot.stops.length-1)return snapshot;
+        const cut=snapshot.stops[visit].pointIndex,last=snapshot.path.length-1,offset=i=>i>=cut?i-cut:last-cut+i;
+        const rotateSpans=spans=>(Array.isArray(spans)?spans:[]).flatMap(p=>{
+            if(!Array.isArray(p)||p.length!==2||!p.every(Number.isInteger)||p[0]<0||p[1]>last||p[0]>=p[1])return [];
+            const [a,b]=p;
+            return [...(b>cut?[[Math.max(a,cut)-cut,b-cut]]:[]),
+                ...(a<cut?[[last-cut+a,last-cut+Math.min(b,cut)]]:[])];
+        }).sort((a,b)=>a[0]-b[0]);
+        const visits=snapshot.stops.slice(0,-1),ordered=visits.slice(visit).concat(visits.slice(0,visit))
+            .map(st=>({...st,pointIndex:offset(st.pointIndex)}));
+        return {...snapshot,path:snapshot.path.slice(cut).concat(snapshot.path.slice(1,cut+1)),
+            stops:ordered.concat([{...ordered[0],pointIndex:last}]),
+            landmarks:(snapshot.landmarks||[]).map(st=>({...st,pointIndex:offset(st.pointIndex)})).sort((a,b)=>a.pointIndex-b.pointIndex),
+            singleSpans:rotateSpans(snapshot.singleSpans),pairedSpans:rotateSpans(snapshot.pairedSpans),departureIndex:0};
+    }
+
     function build(snapshot) {
         if (!snapshot || snapshot.version !== 1 || !snapshot.service ||
             !Array.isArray(snapshot.path) || snapshot.path.length < 2 ||
@@ -79,7 +98,6 @@
             stops, samples, origin: first.slice(), originCos, stopD: stops.map(st => st.s), total: length,
             terrain: 'auto'
         };
-        route.points = stops.map(st => [samplesAt(route, st.s).x, samplesAt(route, st.s).z]);
         route.defaultTerrain = category === 'airtrain' ? 'elevated' :
             (category === 'commuter_rail' || category === 'light_rail' || /^SIRR?$/i.test(name)) ? 'surface' : 'tunnel';
         route.carCount = /^SIRR?$/i.test(name) ? 4 :
@@ -96,9 +114,32 @@
             end: !route.closed && snapshot.terminalEnds?.end===true};
         route.trackStart=route.terminalEnds.start?-Math.max(110,route.carCount*16.65+18):-144;
         route.trackEnd=route.terminalEnds.end?length+26:length+160;
-        route.singleZones=(Array.isArray(snapshot.singleSpans)?snapshot.singleSpans:[])
+        const spans=value=>(Array.isArray(value)?value:[])
             .filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isInteger)&&p[0]>=0&&p[1]>p[0]&&p[1]<atIndex.length)
             .map(p=>({lo:atIndex[p[0]],hi:atIndex[p[1]]})).filter(z=>z.hi>z.lo);
+        route.singleZones=spans(snapshot.singleSpans);
+        route.pairedZones=spans(snapshot.pairedSpans);
+        // Only a genuine one-way balloon with both stem traversals and a
+        // fully represented alignment uses physical, spatially streamed rails.
+        const coverage=[...route.singleZones,...route.pairedZones].sort((a,b)=>a.lo-b.lo);
+        route.separateLoop=route.closed&&route.defaultTerrain==='surface'&&route.singleZones.length>0&&route.pairedZones.length>=2&&
+            coverage[0].lo<.01&&Math.abs(coverage.at(-1).hi-length)<.01&&coverage.every((z,i)=>i===0||Math.abs(z.lo-coverage[i-1].hi)<.01);
+        // A circuit may start mid-loop. Its end is then the same physical
+        // rail as its start; do not extrapolate two new dead-end stubs.
+        // A retraced terminal (e.g. Newark Penn) is a real direction change.
+        const startT=rawSamplesAt(route,Math.min(5,length*.25)),endT=rawSamplesAt(route,Math.max(0,length-5)),origin=rawSamplesAt(route,0);
+        const dx=startT.x-origin.x,dz=startT.z-origin.z,ex=origin.x-endT.x,ez=origin.z-endT.z;
+        const reverseTangent=dx*ex+dz*ez<-.7*Math.hypot(dx,dz)*Math.hypot(ex,ez);
+        const sameStem=route.separateLoop&&route.pairedZones.some(z=>z.lo<.01)&&route.pairedZones.some(z=>Math.abs(z.hi-length)<.01);
+        const retracedTerminal=reverseTangent&&(sameStem||Math.hypot(startT.x-endT.x,startT.z-endT.z)<.25&&!route.separateLoop);
+        route.wrapLoop=route.closed&&Math.hypot(samples.at(-1).x-origin.x,samples.at(-1).z-origin.z)<.1&&!retracedTerminal;
+        if(route.wrapLoop){route.trackStart=0;route.trackEnd=length;}
+        route.turnbacks=route.separateLoop?route.pairedZones.flatMap((z,i,a)=>{
+            const next=a[i+1];if(!next||Math.abs(z.hi-next.lo)>.01)return [];
+            const p=rawSamplesAt(route,z.hi-4),q=rawSamplesAt(route,z.hi),r=rawSamplesAt(route,z.hi+4);
+            return (q.x-p.x)*(r.x-q.x)+(q.z-p.z)*(r.z-q.z)<0?[z.hi]:[];
+        }):[];
+        route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         route.autoGrade = matches.map((m,i) => {
             if(m) return STRUCTURE_HEIGHT[m[3]];
             // Between nearby matched stops, use interpolation of reference
@@ -179,7 +220,7 @@
         route.waterZones=route.sceneryZones.filter(z=>z.kind==='water');
         route.heightsZones=route.sceneryZones.filter(z=>z.kind==='heights');
         route.trackSections=buildTrackSections(route);
-        route.trackJunctions=route.trackSections.slice(1).map((b,i)=>{
+        route.trackJunctions=(route.separateLoop?[]:route.trackSections.slice(1)).map((b,i)=>{
             const a=route.trackSections[i],at=b.lo;
             return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
         }).filter(j=>j.hi-j.lo>.01);
@@ -190,7 +231,7 @@
         return route;
     }
 
-    function samplesAt(route, s) {
+    function rawSamplesAt(route, s) {
         const a = route.samples, last = a.length - 1;
         let lo = 0, hi = last;
         if (s <= a[0].s) hi = 1;
@@ -202,6 +243,26 @@
         }
         const p = a[lo], q = a[hi], t = (s - p.s) / (q.s - p.s);
         return {x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t};
+    }
+
+    // Offset each actual traversal onto its own right-hand rail. The
+    // paired stem is 4 m centre-to-centre; each rail follows its own route
+    // around the loop, so neither tapers toward or crosses the other.
+    function samplesAt(route,s){
+        const wrap=d=>route.wrapLoop&&(d<0||d>route.total)?((d%route.total)+route.total)%route.total:d;
+        const at=clamp(wrap(s),0,route.total),p=rawSamplesAt(route,wrap(s));
+        if(!route.separateLoop)return p;
+        let weight=0;
+        for(const z of route.pairedZones){
+            const dist=a=>Math.max(0,z.lo-a,a-z.hi);
+            const distance=route.wrapLoop?Math.min(dist(at),dist(at-route.total),dist(at+route.total)):dist(at);
+            weight=Math.max(weight,1-smooth(distance/90));
+        }
+        for(const turn of route.turnbacks)weight*=smooth(Math.abs(at-turn)/14);
+        if(weight<=0)return p;
+        const a=rawSamplesAt(route,wrap(s-2)),b=rawSamplesAt(route,wrap(s+2));
+        const dx=b.x-a.x,dz=b.z-a.z,n=Math.hypot(dx,dz);
+        return n>.001?{x:p.x-dz/n*2*weight,z:p.z+dx/n*2*weight}:p;
     }
 
     function upperStop(route, s) {
@@ -319,6 +380,7 @@
     }
     function trackGeometryAt(route,s){
         const section=sectionAt(route,s);
+        if(route.separateLoop)return {layout:section.layout,rails:sectionRails(section),transition:false};
         const j=route.trackJunctions.find(j=>s>=j.lo&&s<=j.hi&&
             (route.terrain==='auto'||j.from.layout==='single'||j.to.layout==='single'));
         if(!j){
@@ -376,5 +438,5 @@
         }
         return out;
     }
-    return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {build, rotateSnapshot,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

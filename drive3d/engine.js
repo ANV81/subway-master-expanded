@@ -226,11 +226,15 @@ function bumper(s,x,out,project=point,cuboid=box){
  for(let i=0;i<5;i++)cuboid(s-out*.18,x-.84+i*.42,1.08,.17,.24,.035,[.93,.89,.77],false,8);
  cuboid(s-out*.20,x,1.39,.24,.26,.07,[.95,.14,.075],false,8);
 }
-function networkBumper({lane,at,out,partial}){
+function networkBumper({lane,at,out,partial,fanWall}){
     // End-of-track scenery belongs to the physical buffer's world cell.
     // Provide an at-grade apron beyond the station, not a floating stub.
     const grade=BNSDriveRoute.networkGrade(route,lane,at);
     if(grade>-2.3&&grade<1.1&&!partial)networkPrism(lane,out>0?lane.length:at-25,out>0?at+25:0,-45,45,-1.65,-1.4,[.37,.41,.32],14);
+    if(fanWall&&grade<-2.3){
+        const end=at+out*6;
+        networkPrism(lane,end-.3,end+.3,-8.2,4.2,-.42,6.3,[.42,.45,.43],16);
+    }
     bumper(at,0,out,(s,x,y)=>networkPoint(lane,s,x,y),
         (s,x,y,w,h,l,c,abs,mat)=>networkPrism(lane,s-l/2,s+l/2,x-w/2,x+w/2,y,y+h,c,mat));
 }
@@ -413,7 +417,9 @@ for(let s=start;s<end;){
  const rs=Math.max(s,route.trackStart),re=Math.min(e,route.trackEnd);
  if(re-rs>.001){
     if(!route.useNetwork)for(const r of railPieces(rs,re))driveRail(rs,re,r,tie);
-    else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001&&!(b<=0&&route.partialStart)&&!(a>=total&&route.partialEnd))
+    else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001&&
+        !(b<=0&&(route.partialStart||route.fanStart||route.network.before?.length))&&
+        !(a>=total&&(route.partialEnd||route.fanEnd||route.network.after?.length)))
         for(const r of railPieces(a,b))driveRail(a,b,r,tie);
  }
  if(under){let [left,right]=corridorBounds(profile),roofA=tunnelRoof(pa),roofB=tunnelRoof(pb);
@@ -421,7 +427,8 @@ for(let s=start;s<end;){
  // A junction can lie under a station marker, but its clear, fully
  // joined four-track platform area is still a proper station hall.
  // Test exterior walls separately, against actual nearby running rails.
- const hall=profile.layout==='four'&&platforms.length>0&&pa.layout==='four'&&pb.layout==='four';
+ const sharedHall=station&&route.useNetwork&&(route.network.sharedStationFans.has(station.node??station.id)||route.network.terminalFans.has(station.node??station.id));
+ const hall=(profile.layout==='four'||sharedHall&&profile.layout==='double')&&platforms.length>0&&pa.layout===profile.layout&&pb.layout===profile.layout;
  for(const side of [-1,1]){
     const aa=side<0?leftA:rightA,bb=side<0?leftB:rightB,mm=side<0?left:right;
     if(junction&&!hall)continue;
@@ -653,7 +660,7 @@ for(const st of route.visualStations){let s=st.s;if(s<start-90||s>end+90)continu
  }
 
 }
-    for(const [enabled,at,out] of [[route.terminalEnds.start,route.trackStart+1,-1],[route.terminalEnds.end,route.trackEnd-1,1]]){
+    for(const [enabled,at,out] of [[route.terminalEnds.start&&!route.fanStart,route.trackStart+1,-1],[route.terminalEnds.end&&!route.fanEnd,route.trackEnd-1,1]]){
        if(!enabled||at<start||at>=end)continue;
        let p=sceneProfile(at);
        for(const r of p.rails)if(r.y<.4)bumper(at,r.x,out);

@@ -2990,6 +2990,64 @@ function assertNoInactiveLinks(run) {
     const cxInvalid=JSON.parse(JSON.stringify(cxSaved));cxInvalid.stations[1].platform_groups[1].services.push(cxInvalid.stations[1].platform_groups[0].services[0]);
     assert.throws(()=>load(run,cxInvalid),/Invalid station/);
     assert.deepEqual(snapshot(run),cxSaved);
+    // Apply must use the visible fields, even when no native input/change
+    // event fired. Adding another group must not reset those pending edits.
+    run(`station_complex_open(1,true);
+      var cxAGroup=station_complex_editor.groups.findIndex(g=>g.services.some(s=>s.id===cxA.id));
+      var cxCGroup=station_complex_editor.groups.findIndex(g=>g.services.some(s=>s.id===cxC.id));
+      $('#station-complex-groups input').eq(cxAGroup).val('Current platform A');
+      $('#station-complex-groups select').eq(cxAGroup).val('-2').trigger('change');
+      $('#station-complex-groups input').eq(cxCGroup).val('Current platform B').trigger('input');
+      $('#station-complex-groups select').eq(cxCGroup).val('1');
+      $('#station-complex-services select[aria-label="Complex B platform group"]').val(String(cxCGroup));
+      $('#station-complex-add').trigger('click');`);
+    assert.equal(run("$('#station-complex-groups input').eq(cxAGroup).val()"),'Current platform A');
+    assert.equal(run("$('#station-complex-groups select').eq(cxAGroup).val()"),'-2');
+    assert.equal(run("$('#station-complex-groups input').eq(cxCGroup).val()"),'Current platform B');
+    assert.equal(run("$('#station-complex-groups select').eq(cxCGroup).val()"),'1');
+    assert.equal(run(`$('#station-complex-services select[aria-label="Complex B platform group"]').val()`),run('String(cxCGroup)'));
+    assert.equal(run("$('#station-complex-groups input').length"),3);
+    assert.deepEqual(snapshot(run),cxSaved,'Adding a group is still an unapplied edit');
+    // A malformed selection must not be silently saved as group zero.
+    run(`$('#station-complex-services select[aria-label="Complex B platform group"]').val(null);
+      $('#station-complex-apply').trigger('click');`);
+    assert.match(run("$('#station-complex-status').text()"),/Choose a valid/);
+    assert.deepEqual(snapshot(run),cxSaved,'Invalid selections leave applied settings untouched');
+    // Fill the added group and change another visible field immediately before
+    // Apply, without dispatching any events.
+    run(`$('#station-complex-groups input').eq(cxAGroup).val('Current platform A west');
+      $('#station-complex-groups input').eq(2).val('Current platform C');
+      $('#station-complex-groups select').eq(2).val('2');
+      $('#station-complex-services select[aria-label="Complex B platform group"]').val('2');
+      $('#station-complex-apply').trigger('click');`);
+    const cxEdited=snapshot(run);
+    const cxExpected=[
+      {name:'Current platform A west',level:-2,services:['Complex A']},
+      {name:'Current platform B',level:1,services:['Complex C']},
+      {name:'Current platform C',level:2,services:['Complex B']}
+    ];
+    const cxVisible=()=>cxSnapshot(`Array.from(document.querySelectorAll('#station-complex-groups .complex-group'),(row,i)=>({
+      name:row.querySelector('input').value,level:Number(row.querySelector('select').value),
+      services:Array.from(document.querySelectorAll('#station-complex-services select')).filter(s=>s.value===String(i)).map(s=>s.previousElementSibling.textContent)
+    })).sort((a,b)=>a.name.localeCompare(b.name))`);
+    const cxCheckCurrent=()=>{
+      assert.deepEqual(cxVisible(),cxExpected,'The visible fields reflect the actual applied settings');
+      assert.deepEqual(snapshot(run).stations[1].platform_groups.map(g=>({name:g.name,level:g.level,services:g.services.map(s=>s.name)})).sort((a,b)=>a.name.localeCompare(b.name)),cxExpected);
+    };
+    cxCheckCurrent();
+    assert(run("$('#station-complex-dialog').prop('open')"));
+    run("$('#station-complex-groups input').eq(0).val('Not applied');$('#station-complex-close').trigger('click');N_stations[1].marker.openPopup();$('.leaflet-popup .station-complex-edit[data-station=1]').trigger('click')");
+    cxCheckCurrent();
+    assert.match(run("$('#station-complex-status').text()"),/Saved groups loaded/);
+    run("$('#station-complex-apply').trigger('click');station_complex_close();station_complex_open(0);$('#station-complex-station').val('1').trigger('change')");
+    cxCheckCurrent();
+    run("station_complex_close()");
+    assert.deepEqual(snapshot(run),cxEdited,'Unchanged reapply and station navigation preserve saved settings');
+    load(run,cxEdited);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
+    cxCheckCurrent();
+    run("station_complex_close()");
+    assert.deepEqual(snapshot(run),cxEdited,'Platform edits survive saving and reloading the game');
     run("delete_line(cxB)");
     assert(run('N_stations[1].platform_groups.every(g=>g.services.every(s=>s.name!=="Complex B"))'));
     run("station_complex_open(1); $('#station-complex-reset').trigger('click')");

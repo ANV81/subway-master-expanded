@@ -381,6 +381,18 @@ long, clear, paired approach outside the platform; an unproven
 one-way, shared through or short approach does not receive one.
 The track layout and separate levels remain simulated approximations.
 
+**Partial terminals and physical structure clearance (v0.8.6).**
+Where one track pair terminates at a station and the other pair
+continues, the physical network preserves the four-track station hall
+and both island platforms. Only the terminating rails extend to
+buffers; the through pair narrows beyond the buffer tips. A sufficiently
+long inner-pair approach can also support the AI terminal crossover.
+This covers Crown Hts–Utica Av on the 3/4, including custom maps,
+without treating the whole station as a dead end. Walls, roofs,
+retaining walls, station slabs and separator supports are checked
+against the swept physical rail clearance envelope before rendering.
+Layouts and elevations remain inferred rather than surveyed.
+
 To test a private custom save without adding it to the repository, run
 `BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
 (or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the

@@ -444,6 +444,52 @@ assert.equal(r.platformPlans.get(stop.s).length,2,'Independent transfer corridor
 assert(model.networkGrade(r,branch,branch.length)<model.elevation(r,stop.s)-6,'Independent transfer corridor sits on another level');
 assert(!r.network.junctions.has(6),'No nonexistent switch between those station levels');
 }
+// A local/express partial terminal keeps four lanes through the
+// station, even when the selected route uses the two-track continuation.
+{
+const path=[[40.800,-73.90],[40.808,-73.90],[40.816,-73.899]];
+const stops=path.map(([lat,lng],i)=>({id:600+i,name:'Partial terminal '+i,pointIndex:i,lat,lng}));
+const edges=[{a:600,b:601,path:path.slice(0,2),services:[[10,20],[10,20]],express:[[20],[20]]},
+ {a:601,b:602,path:path.slice(1),services:[[10],[10]]}];
+const network={edges,links:[[0,0,1,0],[1,1,0,1]],stationServices:[[600,[10,20]],[601,[10,20]],[602,[10]]]};
+for(const express of [false,true])for(const reverse of [false,true]){
+ const pp=express?path.slice(0,2):path.slice(),ss=(express?stops.slice(0,2):stops.slice());
+ if(reverse){pp.reverse();ss.reverse();}
+ const visits=express?[[0,1,0,reverse?1:0,1]]:reverse?[[0,1,1,1],[1,2,0,1]]:[[0,1,0,0],[1,2,1,0]];
+ const snapshot={version:1,service:{id:express?20:10,name:'Partial test',bullet:'P',category:'subway',reverse},path:pp,stops:ss.map((st,i)=>({...st,pointIndex:i})),
+ terminalEnds:{start:!express||!reverse,end:!express||reverse},network:{...network,visits}};
+ // The terminating pair does not make the through corridor a true stub.
+ if(express){snapshot.terminalEnds={start:!reverse,end:reverse};if(reverse)snapshot.terminalEnds.start=false;else snapshot.terminalEnds.end=false;}
+ const r=model.build(snapshot),st=r.stops.find(s=>s.id===601),term=r.network.partialTerminals.get(601);
+ assert(term,'A genuine paired partial terminal is inferred');
+ assert.equal(r.network.partialBuffers.length,2);
+ assert(r.network.partialBuffers.every(b=>b.lane.slot===1));
+ assert.equal(r.platformPlans.get(st.s).length,2);
+ for(let at=st.s-82;at<=st.s+82;at+=4){
+    const g=model.sceneAt(r,at);
+    assert.equal(g.layout,'four');assert.equal(g.platforms.length,2);
+    for(let i=1;i<4;i++)assert(g.rails[i].x-g.rails[i-1].x>3.8);
+ }
+ if(!express){
+    const after=st.s+(reverse?-1:1)*(term.reach+20);
+    assert.equal(model.trackGeometryAt(r,after).layout,'double');
+ }else{assert((reverse?r.partialStart:r.partialEnd)?.node===601);if(!reverse)assert(r.terminalReturn,'Inner terminating pair receives safe return crossover');}
+ // Actual volume test: a wall across a running line, an underside
+ // below the rail, and a high ceiling above the train.
+ const at=st.s,p=model.networkPoseAt(r,at),y=model.elevation(r,at);
+ const quad=h=>[[-3,-.2],[3,-.2],[3,.2],[-3,.2]].map(([x,z])=>[p.x+p.rx*x+p.fx*z,y+h,p.z+p.rz*x+p.fz*z]);
+ assert(!model.structureClear(r,quad(-.4),quad(5)),'Transverse wall rejected');
+ assert(model.structureClear(r,quad(-.9),quad(-.1)),'Rail bed retained');
+ assert(model.structureClear(r,quad(5),quad(5.4)),'Ceiling above train retained');
+ if(express&&!reverse){sandbox.partialSnap=snapshot;run('configureRoute(partialSnap);buildSignAtlas();trafficEnabled=false;lead=null;state.s=route.total-50;buildScene();cameraMode("front");for(let i=0;i<4;i++)render()');
+    assert(run('route.partialEnd&&route.network.partialBuffers.length===2'));
+    assert(run('(()=>{const saved=scene;scene=[];const at=route.total;box(at,0,-.4,6,5,.4,[.4,.4,.4],false,16);const ok=scene.length===0;scene=saved;return ok})()'),'Mesh builder rejects sideways wall');
+ }
+}
+// Both track groups are linked through: this is a merge, not a terminal.
+const merged=model.build({version:1,service:{name:'Local',bullet:'L',category:'subway'},path,stops,network:{...network,visits:[[0,1,0,0],[1,2,1,0]],links:[...network.links,[0,0,1,0,1,0],[1,1,0,1,0,1]]}});
+assert.equal(merged.network.partialBuffers.length,0);
+}
 // A real endpoint with a sufficiently long two-track approach has a
 // scissors crossover. Retain the same physical AI consist, change cabs,
 // release the route only when the last car clears, then serve reverse stops.
@@ -491,4 +537,4 @@ assert.equal(model.build({...base,terminalEnds:{end:false}}).terminalReturn,null
 }
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan and consecutive express stops, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

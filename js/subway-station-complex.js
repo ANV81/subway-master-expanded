@@ -119,12 +119,16 @@ function station_complex_open(id) {
     var dialog=document.getElementById('station-complex-dialog');
     document.getElementById('station-complex-search').value='';
     document.getElementById('station-complex-review').checked=id===undefined&&rows.some(r=>r.suggested.length>1||r.configured);
-    document.getElementById('station-complex-summary').textContent =
-        rows.filter(r=>r.suggested.length>1&&!r.configured).length+' suggested multi-corridor stations to review; '+rows.filter(r=>r.configured).length+' configured.';
+    station_complex_update_summary();
     station_complex_filter(id);
     if (!dialog.open) {
         if (typeof dialog.showModal==='function') dialog.showModal(); else dialog.setAttribute('open','');
     }
+}
+function station_complex_update_summary() {
+    var rows=station_complex_editor.rows;
+    document.getElementById('station-complex-summary').textContent =
+        rows.filter(r=>r.suggested.length>1&&!r.configured).length+' suggested multi-corridor stations to review; '+rows.filter(r=>r.configured).length+' configured.';
 }
 function station_complex_filter(id) {
     var ed=station_complex_editor;if(!ed)return;
@@ -206,7 +210,14 @@ function initialize_station_complex_editor(){
         }
         N_stations[ed.row.id].platform_groups=groups;
         N_stations[ed.row.id].generate_popup();
-        station_complex_close();
+        // Refresh the applied station in place, preserving the current
+        // search and review filter. Reload a detached draft from the save
+        // so subsequent edits do not mutate the applied groups.
+        ed.row.configured=!!groups.length;
+        station_complex_update_summary();
+        station_complex_filter(ed.row.id);
+        station_complex_select();
+        $('#station-complex-status').text('Groups applied. Select another station or continue editing.');
     });
     $('#station-complex-reset').on('click',()=>{
         var ed=station_complex_editor;if(!ed?.row)return;

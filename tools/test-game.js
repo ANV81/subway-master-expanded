@@ -2874,10 +2874,20 @@ function assertNoInactiveLinks(run) {
     run("$('#station-complex-close').trigger('click')");
     assert.deepEqual(snapshot(run),cxBefore,'Cancel must not write suggested groups');
     run(`station_complex_open(1);
+      $('#station-complex-search').val('Complex').trigger('input');
+      $('#station-complex-review').prop('checked',true).trigger('change');
       var cxGroup=station_complex_editor.groups.findIndex(g=>g.services.some(s=>s.id===cxA.id));
       var cxLevel=$('#station-complex-groups select').eq(cxGroup)[0];cxLevel.value='-1';cxLevel.dispatchEvent(new Event('change',{bubbles:true}));
       $('#station-complex-apply').trigger('click');`);
-    assert(!run("$('#station-complex-dialog').prop('open')"));
+    assert(run("$('#station-complex-dialog').prop('open')"),'Apply must keep the editor open');
+    assert(run('station_complex_is_open()'));
+    assert.equal(run("$('#station-complex-station').val()"),'1');
+    assert.equal(run("$('#station-complex-search').val()"),'Complex');
+    assert(run("$('#station-complex-review').prop('checked')"));
+    assert.match(run("$('#station-complex-station option:selected').text()"),/configured/);
+    assert.match(run("$('#station-complex-summary').text()"),/0 suggested.*1 configured/);
+    assert.match(run("$('#station-complex-status').text()"),/Groups applied/);
+    assert(!run("$('#station-complex-reset').prop('disabled')"));
     assert.equal(run('N_stations[1].platform_groups.length'),2);
     assert(run('station_complex_topology().node(1,cxA.id)===station_complex_topology().node(1,cxB.id)'));
     assert(run('station_complex_topology().node(1,cxA.id)!==station_complex_topology().node(1,cxC.id)'));
@@ -2894,6 +2904,21 @@ function assertNoInactiveLinks(run) {
     assert.equal(cxModel.elevation(cxRoute,0),cxRoute.autoGrade[0]);
     assert.deepEqual(cxSnapshot('find_trip_trace_route(0,3).map(e=>[e.from,e.to,e.line.id])'),cxPassenger);
     assert.deepEqual(score(run),cxScore);
+    const cxFirstApplied=snapshot(run);
+    // Editing an already applied group is still a detached draft.
+    run(`var cxName=$('#station-complex-groups input')[0];cxName.value='Unapplied rename';cxName.dispatchEvent(new Event('input',{bubbles:true}));`);
+    assert.deepEqual(snapshot(run),cxFirstApplied,'Editing after Apply must not change saved groups');
+    run(`$('#station-complex-review').prop('checked',false).trigger('change');
+      $('#station-complex-station').val('0').trigger('change');
+      $('#station-complex-apply').trigger('click');`);
+    assert(run("$('#station-complex-dialog').prop('open')"),'Apply consecutively without reopening');
+    assert.equal(run("$('#station-complex-station').val()"),'0');
+    assert.equal(run('N_stations[0].platform_groups.length'),1);
+    assert.deepEqual(snapshot(run).stations[1],cxFirstApplied.stations[1],'Switching stations discards only unapplied draft changes');
+    assert.match(run("$('#station-complex-summary').text()"),/2 configured/);
+    run("$('#station-complex-close').trigger('click')");
+    assert(!run('station_complex_is_open()'));
+    assert(!run("$('#station-complex-dialog').prop('open')"));
     const cxSaved=snapshot(run);
     assert.deepEqual(cxSaved.lines,cxBefore.lines);assert.deepEqual(cxSaved.transfers,cxBefore.transfers);
     load(run,cxSaved);
@@ -2909,7 +2934,7 @@ function assertNoInactiveLinks(run) {
     run("station_complex_open(1); $('#station-complex-reset').trigger('click')");
     assert.equal(run('N_stations[1].platform_groups'),undefined);
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false);
-    console.log('Station complex audit, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
+    console.log('Station complex audit, consecutive applies, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
 
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);

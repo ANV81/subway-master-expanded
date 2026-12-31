@@ -1352,3 +1352,21 @@ inner-pair crossover, nonterminal merges, and rejected intersecting
 wall geometry. The private custom map reproduces the Crown Hts–Utica
 Av spacing issue. Bowling Green is a through station on that map;
 the specific reported wall was not reproduced there.
+
+## Automated release preflight
+
+The BNS quality gate workflow runs on pull requests into `main`, pushes
+to `main`, and manual dispatch. Linux and Windows jobs independently
+install the lockfile dependencies (including jsdom), validate repository
+data and source syntax, run the complete track-geometry, game/DOM and
+Drive 3D regression suites, and exercise the launcher HTTP readiness and
+occupied-port fallback. Both use Node.js 24 and Python 3.12. The jobs
+have read-only repository permissions and do not use private save files.
+
+The local preflight is documented in README.md and AGENTS.md. When an
+authorized custom map is available, run the optional read-only custom
+geometry test separately; its environment variable selects that test
+instead of the standard game suite. Headless regression and launcher
+checks do not replace interactive WebGL testing on the user's computer.
+The workflow supplies named check results; mandatory merge enforcement
+requires separately configuring branch protection for those checks.

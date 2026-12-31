@@ -317,6 +317,23 @@ remain in place. The scenery and nominal track spacing are illustrative,
 and junctions are visual only: AI trains on other services and operational
 switches are not implemented.
 
+**Shared station junction refinement (v0.8.1).** When light-rail
+services share an actual station approach, connected lanes use one physical
+lead through the platform before separate branches diverge. The lead is
+rendered only once, instead of overlapping rail meshes at the platform.
+Platforms are shortened or moved to a clear side using the neighboring
+rail positions; light-rail station platforms are scaled to their shorter
+trains. This is inferred scenery, not a surveyed turnout or grade-separated
+junction. The original independent NLR balloon and JFK wye behaviors are
+preserved.
+
+To test a private custom save without adding it to the repository, run
+`BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
+(or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the
+Node command). The optional test checks directional service itineraries,
+shared-rail geometry, closed-route departure visits and platform clearance
+without editing the save.
+
 The cab's speed limit changes with the transit category, served-station
 approaches and track curvature. Auto drive anticipates restrictions and
 braking distances, automatically opens doors, waits for a category-based

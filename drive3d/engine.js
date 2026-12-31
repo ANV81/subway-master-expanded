@@ -285,9 +285,15 @@ function clearChunks(){clearNetworkChunks();for(const ch of chunkCache.values())
 function chunkIndex(s){return Math.max(0,Math.floor((s-SCENE_START)/CHUNK_METRES))}
 function neededChunks(s,day){
     const range=mix(240,570,day),backward=camera==='nose',around=camera==='side'||camera==='orbit';
-    const low=Math.max(route.wrapLoop?chunkIndex(0):0,chunkIndex(s-(around||backward?range:240))),high=Math.min(chunkIndex(route.wrapLoop?total-.0001:total+159),chunkIndex(s+(backward?240:range)));
-    const indices=[];for(let i=low;i<=high;i++)indices.push(i);
-    const ordered=indices.sort((a,b)=>Math.abs(SCENE_START+(a+.5)*CHUNK_METRES-s)-Math.abs(SCENE_START+(b+.5)*CHUNK_METRES-s));
+    const lo=s-(around||backward?range:240),hi=s+(backward?240:range),indices=new Set();
+    const first=route.wrapLoop?chunkIndex(0):0,last=chunkIndex(route.wrapLoop?total-.0001:total+159);
+    const add=(a,b)=>{for(let i=Math.max(first,chunkIndex(a));i<=Math.min(last,chunkIndex(b));i++)indices.add(i)};
+    add(lo,hi);
+    // A complete network circuit can start inside a station. Load real
+    // scenery from both sides of its seam, not just the companion rails.
+    if(route.useNetwork&&route.wrapLoop){if(lo<0)add(total+lo,total);if(hi>total)add(0,hi-total);}
+    const distance=i=>{const d=Math.abs(Math.min(total,Math.max(0,SCENE_START+(i+.5)*CHUNK_METRES))-s);return route.useNetwork&&route.wrapLoop?Math.min(d,Math.abs(total-d)):d};
+    const ordered=[...indices].sort((a,b)=>distance(a)-distance(b)).slice(0,MAX_SCENE_CHUNKS);
     const extra=companionChunks(s,day,ordered);
     // Load the nearest supporting rail early, without delaying the two
     // nearest complete scenery chunks or exceeding the shared cache cap.
@@ -327,6 +333,20 @@ function buildCompanionChunk(key){
 }
 function buildSceneChunk(index){
     scene=[]; const base=SCENE_START+index*CHUNK_METRES,start=route.wrapLoop?Math.max(0,base):base,end=Math.min(base+CHUNK_METRES,route.wrapLoop?total:total+160);
+// Track actual emitted deck intervals in this chunk. A platform prop
+// belongs to the chunk containing its entire footprint, not the station
+// marker's chunk. Never spawn anything on an inferred or absent deck.
+const platformDecks=new Map(),platformObjects=[],deckKey=(st,x)=>st.s+':'+x;
+function recordDeck(st,x,lo,hi){
+ const key=deckKey(st,x),ranges=platformDecks.get(key)||[],last=ranges.at(-1);
+ if(last&&Math.abs(last.hi-lo)<.001)last.hi=hi;else ranges.push({lo,hi});
+ platformDecks.set(key,ranges);
+}
+function onDeck(kind,st,x,s,margin){
+ const key=deckKey(st,x),lo=s-margin,hi=s+margin;
+ if(!platformDecks.get(key)?.some(r=>r.lo<=lo+.001&&r.hi>=hi-.001))return false;
+ platformObjects.push({kind,key,lo,hi});return true;
+}
 const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.33,.42,.44],wall=[.42,.45,.43],ballast=[.28,.28,.26],tie=[.26,.19,.13],warning=[.92,.7,.16],walk=[.55,.54,.49],lamp=[.98,.94,.81];
 for(let s=start;s<end;s+=4){
  let e=Math.min(s+4,end),y=elevation(s+2),profile=sceneProfile(s+2),under=profile.kind==='tunnel',station=profile.station;
@@ -408,7 +428,7 @@ for(let s=start;s<end;s+=4){
  flat(s,e,left-3,right+2.3,-1.32,[.23,.26,.27],true,10);flat(s,e,mid-.04,mid+.04,-1.29,[.76,.67,.29],true);
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
- if(station){for(let x of platforms){let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
+ if(station){for(let x of platforms){recordDeck(station,x,s,e);let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
  if((profile.layout==='four'||profile.layout==='outside-express')&&station.served)prism(s,e,x>0?x1-.33:x0,x>0?x1:x0+.33,1.14,1.19,warning,false,11);
  if(!under){let inside=x>0?x0:x1,outside=x>0?x1:x0;prism(s,e,inside-.07,inside+.07,4.2,4.46,steelDark);prism(s,e,outside-.07,outside+.07,4.53,4.78,steelDark);
  let a=point(s,x0,x>0?4.36:4.70),b=point(s,x1,x>0?4.70:4.36),c=point(e,x1,x>0?4.70:4.36),d=point(e,x0,x>0?4.36:4.70);quad(a,b,c,d,roof,13);quad(vadd(d,[0,.08,0]),vadd(c,[0,.08,0]),vadd(b,[0,.08,0]),vadd(a,[0,.08,0]),shade(roof,1.2),13);
@@ -427,7 +447,7 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
         for(const x of BNSDriveRoute.separatorColumns(route,s))column(x);
         if(!station){column(left+.2);column(right-.2);}
     }
-    if(station){for(let x of p.platforms){box(s,x,5.18,.55,.16,3.0,[.20,.23,.22]);box(s,x,5.13,.41,.07,2.7,lamp,false,8);}}
+    if(station){for(let x of p.platforms){if(!onDeck('ceiling light',station,x,s,1.5))continue;box(s,x,5.18,.55,.16,3.0,[.20,.23,.22]);box(s,x,5.13,.41,.07,2.7,lamp,false,8);}}
     else if(Math.round((s-SCENE_START)/8)%3===0){
       for(let x of [left+.24,right-.24]){box(s,x,3.72,.24,.33,.55,steelDark);box(s,x,3.73,.25,.17,.39,[.72,.78,.69],false,8);}
     }
@@ -444,7 +464,7 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     box(s,mid,-.93,p.right-p.left+.7,.55,.63,steel);
     for(let x of [p.left,p.right]){beam(point(s,x,-.95),point(s,mid,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}
  }
- if(station){for(let center of p.platforms){let outward=center>0?1:-1,x=center+outward*((p.layout==='four'||p.layout==='outside-express')&&station.served?.25:1.05),inside=x-outward*2.5;
+ if(station){for(let center of p.platforms){if(!onDeck('platform fixtures',station,center,s,3.2))continue;let outward=center>0?1:-1,x=center+outward*((p.layout==='four'||p.layout==='outside-express')&&station.served?.25:1.05),inside=x-outward*2.5;
  box(s,x,1.13,.23,3.45,.23,steel);box(s,x,1.13,.5,.12,.5,steelDark);box(s,x,1.29,.29,.12,.29,steel);box(s,x,4.12,.37,.24,.38,steel);
  if(!under){box(s,x-outward*1.2,4.2,2.6,.14,.17,steel);beam(point(s,x,3.15),point(s,inside,4.33),.12,steel);beam(point(s,x,4.2),point(s+3,inside,4.44),.075,steel);box(s,x,1.15,.06,1.05,.12,steel);box(s,x+outward*.45,1.15,.08,1.05,.08,steelDark);}
  box(s,x-outward*.9,4.11,.4,.14,4.75,steelDark);box(s,x-outward*.9,4.08,.28,.065,4.55,lamp,false,8);
@@ -509,12 +529,12 @@ for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind=
  }
  }
 }
-for(const st of route.visualStations){let s=st.s;if(s<start||s>=end)continue;let p=sceneProfile(s);
+for(const st of route.visualStations){let s=st.s;if(s<start-90||s>end+90)continue;let p=sceneProfile(s);
  for(let center of p.platforms){let side=center>0?1:-1,x=center+side*.83;
- for(let q of (route.platformPlans?[-24,0,24]:[-48,-16,16,48]))if(s+q>route.trackStart+4&&s+q<route.trackEnd-4&&(!route.platformPlans||sceneProfile(s+q).platforms.includes(center))){signAt(s+q,x,st,side)}
- for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&(!route.platformPlans||sceneProfile(z).platforms.includes(center)))person(z,xx,j+3*side);}
+ for(let q of (route.platformPlans?[-24,0,24]:[-48,-16,16,48]))if(s+q>route.trackStart+4&&s+q<route.trackEnd-4&&onDeck('sign',st,center,s+q,3.2)){signAt(s+q,x,st,side)}
+ for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&onDeck('person',st,center,z,.5))person(z,xx,j+3*side);}
  }
- if(st.served)for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+ if(st.served&&s>=start&&s<end)for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
 
 }
     for(const [enabled,at,out] of [[route.terminalEnds.start,route.trackStart+1,-1],[route.terminalEnds.end,route.trackEnd-1,1]]){
@@ -525,7 +545,7 @@ for(const st of route.visualStations){let s=st.s;if(s<start||s>=end)continue;let
     }
     const data=new Float32Array(scene),buffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-    const count=data.length/STRIDE;chunkCache.set(index,{buffer,count});staticCount+=count;scene=[];
+    const count=data.length/STRIDE;chunkCache.set(index,{buffer,count,platformDecks,platformObjects});staticCount+=count;scene=[];
 }
 // Small original faceted vegetation mesh, rather than block-shaped crowns.
 function tree(s,x,seed,scale){

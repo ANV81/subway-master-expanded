@@ -255,6 +255,51 @@ run('configureRoute(stationFan);buildSignAtlas();state.s=stopD[1];state.target=2
 assert(run('route.useNetwork&&sceneProfile(state.s).layout==="double"&&sceneProfile(state.s).platforms.length>0'));
 assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
 }
+// Independent one-way loop legs meeting a two-way station throat. Both
+// tracks must remain distinct through the platform and peel away beyond it.
+{
+const a=[40.75,-73.98],j=[40.755,-73.98],b=[40.76,-73.9815],c=[40.76,-73.9798];
+const pairedStation={version:1,service:{...fixture.service,category:'light_rail',name:'Independent loop throat',closed:false},
+ path:[a,j,b],stops:[a,j,b].map((p,i)=>({id:i,name:['Origin','Paired station','Branch terminal'][i],pointIndex:i,lat:p[0],lng:p[1]})),
+ network:{edges:[{a:0,b:1,path:[a,j],services:[[1],[1]]},
+ {a:1,b:2,path:[j,b],services:[[1],[]]},
+ {a:3,b:1,path:[c,j],services:[[1],[]]}],
+ visits:[[0,1,0,0],[1,2,1,0]],links:[[0,0,1,0],[2,0,0,1]]}};
+const paired=model.build(pairedStation),net=paired.network,out=net.lanes.get('1:0'),inc=net.lanes.get('2:0'),at=paired.stopD[1];
+assert(net.pairedStationJunctions.has(1));
+const a0=out.pairedApproaches[0],a1=inc.pairedApproaches[1];
+assert(a0&&a1&&a0.length===a1.length);
+assert(!out.leads[0]&&!inc.leads[1],'Independent tracks are not a shared physical lead');
+for(let d=0;d<=a0.length;d+=4){
+ const p=model.lanePose(out,d),q=model.lanePose(inc,inc.length-d);
+ assert(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-4)<.001,'Keep paired track centers four meters apart');
+}
+assert.equal(model.trackGeometryAt(paired,at+40).layout,'double');
+assert.equal(model.trackGeometryAt(paired,at+a0.reach+5).layout,'single');
+assert.equal(paired.platformPlans.get(at).length,2);
+for(const plan of paired.platformPlans.get(at))for(let s=plan.lo;s<=plan.hi;s+=2){
+ assert.equal(model.trackGeometryAt(paired,s).layout,'double');
+ assert(model.platformClear(paired,s,plan.x));
+}
+sandbox.pairedStation=pairedStation;
+run('configureRoute(pairedStation);buildSignAtlas();state.s=stopD[1];state.target=2;lead=null;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');
+assert(run('Array.from(chunkCache.values()).some(ch=>ch.platformObjects?.some(p=>p.kind==="person"))'));
+assert(run('Array.from(chunkCache.values()).some(ch=>ch.platformObjects?.some(p=>p.kind==="sign"))'));
+assert(run('Array.from(chunkCache.values()).every(ch=>(ch.platformObjects||[]).every(p=>ch.platformDecks.get(p.key).some(r=>r.lo<=p.lo+.001&&r.hi>=p.hi-.001)))'),
+ 'Every passenger, sign and fixture belongs to an emitted deck in its own scenery chunk');
+// Start a complete circuit at the paired station. At the seam the
+// preceding approach must render its deck as well as its running rails.
+const loopPath=[j,b,c,j,a,j],loopIds=[1,2,3,1,0,1];
+sandbox.pairedLoop={...pairedStation,service:{...pairedStation.service,closed:true},
+ path:loopPath,stops:loopPath.map((p,i)=>({id:loopIds[i],name:'Loop stop '+loopIds[i],pointIndex:i,lat:p[0],lng:p[1]})),
+ network:{edges:[...pairedStation.network.edges,{a:2,b:3,path:[b,c],services:[[1],[]]}],
+ visits:[[0,1,1,0],[1,2,3,0],[2,3,2,0],[3,4,0,1],[4,5,0,0]],
+ links:[...pairedStation.network.links,[1,0,3,0],[3,0,2,0]]}};
+run('configureRoute(pairedLoop);buildSignAtlas();state.s=0;state.target=1;lead=null;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');
+assert(run('route.useNetwork&&route.wrapLoop'));
+assert(run('chunkCache.has(chunkIndex(total-.0001))&&chunkCache.has(chunkIndex(0))'),'Complete scenery is loaded on both sides of a network circuit seam');
+assert(run('chunkCache.size<=MAX_SCENE_CHUNKS&&Array.from(chunkCache.values()).every(ch=>(ch.platformObjects||[]).every(p=>ch.platformDecks.get(p.key).some(r=>r.lo<=p.lo+.001&&r.hi>=p.hi-.001)))'));
+}
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props and skipped-station door checks passed.');

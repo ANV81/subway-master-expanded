@@ -1158,3 +1158,32 @@ shared lead and safe platform geometry independently of the private map.
 Offscreen before/after renders reproduced the reported NJPAC scene and
 showed the cleaner through station approach. User browser visual testing
 is still required.
+
+## Drive 3D v0.8.2: independent loop station approaches
+
+The Broad Street stop in the supplied custom NLR circuit connects two
+independent directed one-way legs to opposite lanes of a paired trunk.
+This is not the shared physical lead covered by v0.8.1. At a real
+light-rail station node with one paired edge and two single edges,
+explicit incoming and outgoing links must connect to the respective
+trunk lanes before the independent approach rule applies. Each leg
+keeps its own running rails, follows the common tangent up to 52 m
+(proportionally shorter on short legs), then eases into its mapped
+alignment. Platform plans at these nodes stay within the paired
+corridor and maintain spatial rail clearance. The geometry is an
+inference, not a surveyed station or operational turnout.
+
+The scenery chunk builder records emitted platform deck intervals by
+station visit and lateral position. Platform signs, people, lighting
+and fixtures are created only if their entire longitudinal footprint is
+supported by that chunk's actual deck. Props are no longer assigned to
+the stop marker's chunk when their physical position is elsewhere.
+Closed shared-network runs stream complete scenery through the circuit
+seam, within the existing cache budget. Some decorations near chunk
+boundaries may be omitted rather than placed without a deck.
+
+The regression tests check both distinct paired lanes and platform
+clearance through the station, including private custom-save geometry
+when supplied. Offscreen rendering shows the Broad Street station
+between its independent approach and paired extension; Windows/browser
+validation remains necessary.

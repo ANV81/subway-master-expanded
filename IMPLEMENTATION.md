@@ -1370,3 +1370,15 @@ instead of the standard game suite. Headless regression and launcher
 checks do not replace interactive WebGL testing on the user's computer.
 The workflow supplies named check results; mandatory merge enforcement
 requires separately configuring branch protection for those checks.
+
+### Windows launcher port ownership
+
+The first cross-platform CI run exposed Windows-specific address-reuse
+semantics: two HTTP servers could bind to the same loopback port. The
+launcher now disables address reuse on Windows and requests
+`SO_EXCLUSIVEADDRUSE` before binding. POSIX retains safe address reuse
+for recently closed sockets, with port reuse disabled. When a live
+listener already owns the requested port, the launcher still asks the
+operating system for an available port. The smoke test checks two BNS
+instances, an unrelated TCP listener, a competing reuse-enabled socket,
+and real HTTP readiness without relying on port 8001 being free.

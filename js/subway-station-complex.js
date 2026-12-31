@@ -55,6 +55,41 @@ function station_complex_live_groups(station, entries) {
     })).filter(g => g.services.length);
 }
 
+// A station popup reports the applied layout, not the editor's draft or
+// inferred suggestions. Include passing services and unassigned branches.
+function station_complex_popup_summary(station) {
+    var configured=!!station.platform_groups?.length;
+    var automatic='<div class="station-platform-summary"><strong>Platforms: </strong>Automatic</div>';
+    // Most unconfigured interchanges already have two stopping services.
+    // Only scan route paths when pass-throughs or saved assignments matter.
+    if(!configured&&station.lines.length>=2)return automatic;
+    var entries=new Map();
+    for(var line of N_lines){
+        if(!line||line.name==='N/A'||!Array.isArray(line.draw_map)||!line.draw_map.includes(station.id))continue;
+        entries.set(line.id,{id:line.id,name:line.name,served:line.stations.includes(station.id)});
+        if(!configured&&entries.size>=2)return automatic;
+    }
+    if(!configured)return '';
+    var groups=station_complex_live_groups(station,entries),assigned=new Set(groups.flatMap(g=>g.services.map(s=>s.id)));
+    var independent=[...entries.values()].filter(e=>!assigned.has(e.id));
+    var html='<div class="station-platform-summary"><strong>Platforms: </strong>'+groups.length+
+        (groups.length===1?' saved group':' saved groups')+(independent.length?' · '+independent.length+' independent':'')+
+        '<div class="station-platform-groups">';
+    function service_label(s){
+        var e=entries.get(s.id);
+        return encode_line_text(s.name+(e?.served?'':' (passes through)'));
+    }
+    function group_row(name,level,services,unassigned){
+        return '<div class="station-platform-group'+(unassigned?' station-platform-independent':'')+'">'+
+            '<div class="station-platform-heading"><strong>'+encode_line_text(name)+'</strong><span>Level '+
+            (level>0?'+':'')+level+'</span></div><div class="station-platform-services">'+services.map(service_label).join(', ')+'</div></div>';
+    }
+    for(var g of groups)html+=group_row(g.name,g.level,g.services,false);
+    for(var e of independent)html+=group_row('Independent',0,[e],true);
+    if(!groups.length&&!independent.length)html+='<div class="station-platform-services">No active service assignments</div>';
+    return html+'</div></div>';
+}
+
 function station_complex_audit(index) {
     index = index || station_complex_index();
     return [...index].filter(([id,entries]) => entries.size >= 2 || N_stations[id].platform_groups?.length)

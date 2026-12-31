@@ -1320,3 +1320,35 @@ Franklin, Atlantic and Nevins corridors. Both starter 4 services were
 tested specifically at Woodlawn with the returning train active and no
 physical overlap. These are headless and offscreen rendering checks,
 not a survey or a live Windows browser run. No private save is committed.
+
+
+## Drive 3D v0.8.6: shared partial terminals and physical clearance
+
+A station with one four-lane edge, one two-lane edge and exactly
+two legal, opposite-direction links from a single four-track slot
+is treated as a partial terminal if its approach has adequate room.
+The local/express spacing is preserved through the platform. The
+terminating pair alone is extended to independently indexed buffer
+stops; continuous rails taper only after those buffers. The selected
+service retains its original stop markers and route length. Station
+platforms, tunnel widths and the inner-pair terminal return use the
+physical rail groups, rather than the terminating service's stop
+count. A normal four-to-two merge with links from both slots does
+not get buffers or an invented dead end.
+
+A world-space swept-footprint clearance test checks the full width
+and vertical range of walls, station slabs, retaining walls, tunnel
+roofs and supports against nearby indexed physical rails. It includes
+other services and distinguishes rail-level clearance from a safe
+overhead or under-track structure. If a structure intersects the
+inferred train envelope, its problematic slice is omitted; this
+can leave a wall or roof opening rather than an impassable obstacle.
+Networkless fallback scenes retain their existing local corridor.
+No survey-grade infrastructure model or private save is bundled.
+
+Synthetic tests cover through and terminating services in both
+directions, full-length island platforms, terminal buffers, the
+inner-pair crossover, nonterminal merges, and rejected intersecting
+wall geometry. The private custom map reproduces the Crown Hts–Utica
+Av spacing issue. Bowling Green is a through station on that map;
+the specific reported wall was not reproduced there.

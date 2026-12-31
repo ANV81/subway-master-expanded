@@ -239,6 +239,47 @@
             }
             pairedStationJunctions.add(node);
         }
+        // Partial terminal: one directional pair ends at a real station,
+        // while the other pair continues. Keep all four lanes through the
+        // platforms and extend ONLY the terminating pair to their buffers.
+        // Both legal through links must select the same slot. If services
+        // from both slots merge onto the continuation, this is a junction,
+        // not a pair of terminal sidings.
+        const partialTerminals=new Map(),partialBuffers=[];
+        if(category==='subway')for(const [node,incident] of nodes){
+            if(!stationNodes.has(node)||incident.size!==2)continue;
+            const ids=[...incident],four=ids.find(i=>edges[i].lanes.length===4),two=ids.find(i=>edges[i].lanes.length===2);
+            if(four===undefined||two===undefined)continue;
+            const f=edges[four],t=edges[two],links=stitched.map(([a,b])=>[lanes.get(a),lanes.get(b)])
+                .filter(([a,b])=>a.to===node&&((a.edge===four&&b.edge===two)||(a.edge===two&&b.edge===four)));
+            if(links.length!==2)continue;
+            const continuing=links.map(pair=>pair.find(l=>l.edge===four));
+            if(continuing[0].slot!==continuing[1].slot||continuing[0].dir===continuing[1].dir)continue;
+            const into=links.find(([a,b])=>a.edge===four),out=links.find(([a,b])=>b.edge===four);
+            if(!into||!out)continue;
+            const shortest=Math.min(f.length,t.length),extension=Math.min(106,shortest*.30),length=extension-10,
+                reach=Math.min(extension+70,shortest*.48);
+            if(extension<trainLength+12||reach<extension+12)continue;
+            const stubs=f.lanes.filter(l=>!continuing.includes(l));
+            const [incoming,outgoing]=into,ep=ends[incoming.ends[1]],eq=ends[outgoing.ends[0]],
+                [fx,fz]=unit(ep.fx+eq.fx,ep.fz+eq.fz),p=nodePositions.get(node);
+            if(Math.hypot(fx,fz)<.5)continue;
+            const term={node,four,two,extension,length,reach,stubs,continuing};
+            partialTerminals.set(node,term);
+            for(const lane of [...f.lanes,...t.lanes]){
+                const side=lane.to===node?1:0,forward=lane.edge===four?side===1:side===0,
+                    dx=forward?fx:-fx,dz=forward?fz:-fz,offset=lane.edge===four?lane.offset:continuing[0].offset,
+                    anchor={x:p.x-dz*offset,z:p.z+dx*offset},e=ends[lane.ends[side]];
+                lane.delta[side]=[anchor.x-e.x,anchor.z-e.z];lane.tangent[side]=[dx,dz];
+                // The through pair remains parallel until PAST the buffer
+                // tips; taper the outer running tracks only afterwards.
+                lane.stationApproaches[side]={anchor,fx:dx,fz:dz,length:lane.edge===two?extension:length,reach};
+                if(stubs.includes(lane)){
+                    (lane.partialEnds||(lane.partialEnds=[0,0]))[side]=extension;
+                    partialBuffers.push({node,lane,at:side?lane.length+extension-1:-extension+1,out:side?1:-1,partial:true});
+                }
+            }
+        }
         // Only an authored reversing visit at a true one-edge physical
         // stub earns a buffer. Do not block a shared through station.
         const terminalBuffers=[],terminalVariants=[],terminals=new Map();
@@ -308,8 +349,8 @@
             // Stop a secondary mesh exactly at the point where it diverges.
             const skip=side=>Math.max(0,...[lane.leads[side],lane.terminalApproaches[side]].filter(a=>a&&a.owner!==lane).map(a=>a.length));
                         const variant=lane.terminalVariant,term=variant===undefined?null:lane.terminalApproaches[variant];
-            const start=term?(variant?lane.length-term.reach:term.length):skip(0),
-                end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0);
+            const start=term?(variant?lane.length-term.reach:term.length):skip(0)-(lane.partialEnds?.[0]||0),
+                end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0)+(lane.partialEnds?.[1]||0);
             for(let s=start;s<end;s+=4){
                 const e=Math.min(s+4,end),p=lanePose(lane,(s+e)/2),a=lanePose(lane,s),b=lanePose(lane,e),
                     ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
@@ -317,7 +358,7 @@
                 cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});
             }
         }
-        for(const buffer of terminalBuffers){
+        for(const buffer of [...terminalBuffers,...partialBuffers]){
             const p=lanePose(buffer.lane,buffer.at),ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
             if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
             const cell=cells.get(key);(cell.bumpers||(cell.bumpers=[])).push(buffer);
@@ -327,7 +368,7 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers,terminals,stationServices:new Map(data.stationServices||[])};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers,partialTerminals,partialBuffers,terminals,stationServices:new Map(data.stationServices||[])};
     }
     function networkVisit(route,s){
         const vs=route.network?.visits;
@@ -387,14 +428,16 @@
         return {...p,fx,fz,rx:-fz,rz:fx};
     }
     function terminalReturnPlan(route){
-        if(route.closed||!route.terminalEnds.end||!['subway','light_rail','commuter_rail'].includes(route.category))return null;
+        const partial=route.partialEnd?.stubs.every(l=>l.slot===1)?route.partialEnd:null;
+        if(route.closed||!route.terminalEnds.end&&!partial||!['subway','light_rail','commuter_rail'].includes(route.category))return null;
         const T=route.total,L=route.carCount*16.65-.30,hi=T-Math.max(L+18,112),lo=hi-64,previous=route.stopD.at(-2);
         if(lo<Math.max(0,previous+100))return null;
         // A crossover must fit entirely on a continuous, same-level
         // two-track approach, outside the station and any existing throat.
         for(let s=lo;s<=hi+.01;s+=4){
             const g=trackGeometryAt(route,s),a=forwardPoseAt(route,s),b=oppositePoseAt(route,s);
-            if(g.layout!=='double'||g.transition||!b||nearNetworkJunction(route,s,75)||Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-4)>.65)return null;
+            const onPartial=partial&&networkVisit(route,s).lane.edge===partial.four;
+            if(g.layout!=='double'&&!(onPartial&&g.layout==='four')||g.transition||!b||!onPartial&&nearNetworkJunction(route,s,75)||Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-4)>.65)return null;
         }
         // Return only as far as a continuous opposite lane actually exists.
         // Do not cross a one-way balloon or an unrelated grade-separated line.
@@ -465,7 +508,8 @@
         const l=v.lane,scale=(v.hi-v.lo)/l.length;
         // Enclose the entire physical fan, not a fixed 68 m around the
         // node. Otherwise an approaching branch wall can cut through rails.
-        const reach=side=>Math.max(radius,(l.leads[side]?.reach||0)*scale+18,(l.pairedApproaches[side]?.reach||0)*scale+18);
+        const reach=side=>Math.max(radius,(l.leads[side]?.reach||0)*scale+18,(l.pairedApproaches[side]?.reach||0)*scale+18,
+            route.network.partialTerminals.get(side?l.to:l.from)?.two===l.edge?(route.network.partialTerminals.get(side?l.to:l.from).reach*scale+18):0);
         const transition=route.network.layoutJunctions;
         return (js.has(l.from)||transition.has(l.from))&&Math.abs(s-v.lo)<reach(0)||
             (js.has(l.to)||transition.has(l.to))&&Math.abs(s-v.hi)<reach(1);
@@ -650,6 +694,13 @@
             const actual=new Set(route.network.terminalBuffers.map(b=>b.node));
             for(const st of route.turnbackStops)st.bufferStop=actual.has(st.id);
         }
+        if(route.useNetwork){
+            const partial=(st,lane)=>{const term=route.network.partialTerminals.get(st.id);return term?.stubs.includes(lane)?term:null;};
+            route.partialStart=partial(stops[0],route.network.visits[0].lane);
+            route.partialEnd=partial(stops.at(-1),route.network.visits.at(-1).lane);
+            if(route.partialStart)route.trackStart=-route.partialStart.extension;
+            if(route.partialEnd)route.trackEnd=length+route.partialEnd.extension;
+        }
         if(route.useNetwork&&['light_rail','subway'].includes(route.category)){route.platformExtent=route.category==='light_rail'?42:88;route.platformPlans=planNetworkPlatforms(route);}
         route.terminalReturn=terminalReturnPlan(route);
         route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
@@ -808,10 +859,35 @@
     function nearestRail(rails,point){
         return rails.reduce((best,r)=>!best||Math.hypot(r.x-point.x,r.y-point.y)<Math.hypot(best.x-point.x,best.y-point.y)?r:best,null);
     }
+    function partialTerminalAt(route,s,v){
+        const lane=v.lane,net=route.network,scale=lane.length/(v.hi-v.lo);
+        for(const side of [0,1]){
+            const term=net.partialTerminals.get(side?lane.to:lane.from);
+            if(!term)continue;
+            const distance=(side?v.hi-s:s-v.lo)*scale;
+            if(lane.edge===term.two&&distance>=-1e-5&&distance<=term.reach+1||
+               lane.edge===term.four&&distance<0)return {term,distance:Math.abs(distance)};
+        }
+        return null;
+    }
+    function partialTerminalGeometry(route,s,v){
+        const info=partialTerminalAt(route,s,v);if(!info)return null;
+        const {term,distance}=info,p=networkPoseAt(route,s),
+            through=route.network.edges[term.two].lanes,
+            all=distance<=term.extension+.001?[...through,...term.stubs]:through;
+        const rails=all.map(l=>{
+            const isStub=l.edge===term.four;
+            const at=l.to===term.node?(l.length+(isStub?distance:-distance)):(isStub?-distance:distance),
+                q=lanePose(l,at);
+            return {id:l.id,x:(q.x-p.x)*p.rx+(q.z-p.z)*p.rz,y:0};
+        }).sort((a,b)=>a.x-b.x);
+        return {layout:rails.length===4?'four':'double',rails,transition:distance>term.extension&&distance<term.reach};
+    }
     function trackGeometryAt(route,s){
         if(route.useNetwork){
             const d=route.wrapLoop?((s%route.total)+route.total)%route.total:s,v=networkVisit(route,d),lane=v.lane;
             const at=(d-v.lo)/(v.hi-v.lo)*lane.length;
+            const partial=partialTerminalGeometry(route,d,v);if(partial)return partial;
             const lead=lane.leads[0]&&at<=lane.leads[0].length?lane.leads[0]:
                 lane.leads[1]&&lane.length-at<=lane.leads[1].length?lane.leads[1]:null;
             const paired=lane.pairedApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length);
@@ -869,6 +945,49 @@
         }
         return true;
     }
+    // Test the entire swept wall/slab against the physical train envelope,
+    // including other services and grade-separated approaches. A centre
+    // sample alone misses oblique intersections and roofs over lower roads.
+    function structureClear(route,bottom,top,radius=1.52){
+        const poly=bottom.map(p=>[p[0],p[2]]),xs=poly.map(p=>p[0]),zs=poly.map(p=>p[1]),
+            x0=Math.min(...xs)-radius,x1=Math.max(...xs)+radius,z0=Math.min(...zs)-radius,z1=Math.max(...zs)+radius,
+            y0=Math.min(...bottom.map(p=>p[1])),y1=Math.max(...top.map(p=>p[1]));
+        // Fallback scenes do not have a physical network of branching
+        // tracks. Their local corridor already follows the selected route.
+        if(!route.useNetwork)return true;
+        const net=route.network,size=net.cellSize;
+        const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+        const distance=(p,a,b)=>{const x=b[0]-a[0],z=b[1]-a[1],t=clamp(((p[0]-a[0])*x+(p[1]-a[1])*z)/(x*x+z*z||1),0,1);
+            return (p[0]-a[0]-x*t)**2+(p[1]-a[1]-z*t)**2;};
+        const inside=p=>{
+            let yes=false;
+            for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+                const a=poly[i],b=poly[j];
+                if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])yes=!yes;
+            }return yes;
+        };
+        const intersects=(a,b,c,d)=>{
+            if(Math.max(a[0],b[0])<Math.min(c[0],d[0])||Math.min(a[0],b[0])>Math.max(c[0],d[0])||
+                Math.max(a[1],b[1])<Math.min(c[1],d[1])||Math.min(a[1],b[1])>Math.max(c[1],d[1]))return false;
+            return cross(a,b,c)*cross(a,b,d)<=0&&cross(c,d,a)*cross(c,d,b)<=0;
+        };
+        const r2=radius*radius;
+        for(let i=Math.floor((x0-5)/size);i<=Math.floor((x1+5)/size);i++)for(let j=Math.floor((z0-5)/size);j<=Math.floor((z1+5)/size);j++){
+            const cell=net.cells.get(i+','+j);if(!cell)continue;
+            for(const q of cell.pieces){
+                if(Math.max(q.ax,q.bx)<x0||Math.min(q.ax,q.bx)>x1||Math.max(q.az,q.bz)<z0||Math.min(q.az,q.bz)>z1)continue;
+                const a=[q.ax,q.az],b=[q.bx,q.bz];
+                if(!inside(a)&&!inside(b)&&!poly.some((c,k)=>{
+                    const d=poly[(k+1)%poly.length];
+                    return intersects(a,b,c,d)||distance(a,c,d)<r2||distance(b,c,d)<r2||distance(c,a,b)<r2||distance(d,a,b)<r2;
+                }))continue;
+                const grades=[q.lo,(q.lo+q.hi)/2,q.hi].map(at=>networkGrade(route,q.lane,at));
+                // Track bed and normal high tunnel roofs remain legal.
+                if(y1>Math.min(...grades)+.10&&y0<Math.max(...grades)+3.75)return false;
+            }
+        }
+        return true;
+    }
     function platformClear(route,s,x,radius=3.15){
         if(!Number.isFinite(x))return false;
         const p=networkPoseAt(route,s);
@@ -897,7 +1016,8 @@
             // shortened platform that never extends across a branch.
             const geo=trackGeometryAt(route,st.s);
             const lane=networkVisit(route,st.s).lane,served=route.network.stationServices.get(st.id);
-            const expressServed=served?route.network.edges[lane.edge].lanes.some(l=>l.slot===1&&l.services.some(id=>served.includes(id))):st.served;
+            const stationEdge=route.network.partialTerminals.get(st.id)?.four??lane.edge;
+            const expressServed=served?route.network.edges[stationEdge].lanes.some(l=>l.slot===1&&l.services.some(id=>served.includes(id))):st.served;
             const candidates=layout==='four'&&geo.rails.length===4?
                 (expressServed?geo.rails.slice(1).map((r,i)=>({x:(r.x+geo.rails[i].x)/2,railSide:'island',railIndex:i})).filter(p=>geo.rails[p.railIndex+1].x-geo.rails[p.railIndex].x>6.3):
                     [ {x:geo.rails[0].x-4.12,railSide:'left',railIndex:0},{x:geo.rails[3].x+4.12,railSide:'right',railIndex:3} ]):
@@ -987,5 +1107,5 @@
         }
         return out;
     }
-    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,platformClear,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

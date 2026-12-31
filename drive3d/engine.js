@@ -74,12 +74,17 @@ function vehiclePoint(anchor,s,x,y){
 function shade(c,s){return c.map(v=>clamp(v*s,0,1))}
 function tri(a,b,c,col,mat=0,uv=[[0,0],[0,0],[0,0]]){let n=norm(cross(vsub(b,a),vsub(c,a)));for(let [i,p] of [a,b,c].entries())scene.push(...p,...col,...n,mat,...uv[i])}
 function quad(a,b,c,d,col,mat=0,uv=null){if(!uv){let w=Math.hypot(...vsub(b,a)),h=Math.hypot(...vsub(c,b));uv=[[0,0],[w,0],[w,h],[0,h]]}tri(a,b,c,col,mat,[uv[0],uv[1],uv[2]]);tri(a,c,d,col,mat,[uv[0],uv[2],uv[3]])}
-function prism(s0,s1,x0,x1,y0,y1,c,abs=false,mat=0){let a=point(s0,x0,y0,abs),b=point(s0,x1,y0,abs),cc=point(s1,x1,y0,abs),d=point(s1,x0,y0,abs),e=point(s0,x0,y1,abs),f=point(s0,x1,y1,abs),g=point(s1,x1,y1,abs),h=point(s1,x0,y1,abs);quad(e,f,g,h,shade(c,1.10),mat);quad(a,b,f,e,shade(c,.89),mat);quad(b,cc,g,f,shade(c,1.0),mat);quad(cc,d,h,g,shade(c,.81),mat);quad(d,a,e,h,shade(c,.88),mat);if(y0<0&&y1<0&&!abs)quad(a,d,cc,b,shade(c,.76),mat)}
+function prism(s0,s1,x0,x1,y0,y1,c,abs=false,mat=0){let a=point(s0,x0,y0,abs),b=point(s0,x1,y0,abs),cc=point(s1,x1,y0,abs),d=point(s1,x0,y0,abs),e=point(s0,x0,y1,abs),f=point(s0,x1,y1,abs),g=point(s1,x1,y1,abs),h=point(s1,x0,y1,abs);if((mat===16||mat===17)&&!BNSDriveRoute.structureClear(route,[a,b,cc,d],[e,f,g,h]))return;quad(e,f,g,h,shade(c,1.10),mat);quad(a,b,f,e,shade(c,.89),mat);quad(b,cc,g,f,shade(c,1.0),mat);quad(cc,d,h,g,shade(c,.81),mat);quad(d,a,e,h,shade(c,.88),mat);if(y0<0&&y1<0&&!abs)quad(a,d,cc,b,shade(c,.76),mat)}
 // Sweep the cross-section between two independently sampled rail positions.
  // Adjacent chunks share the same endpoints, including curves and junctions.
+function sweptStructureClear(s0,s1,a,b){
+ const corners=(y,z)=>[point(s0,a[0],a[y]),point(s0,a[1],a[y]),point(s1,b[1],b[z]),point(s1,b[0],b[z])];
+ return BNSDriveRoute.structureClear(route,corners(2,2),corners(3,3));
+}
 function sweptPrism(s0,s1,a,b,c,abs=false,mat=0){
  let p=point(s0,a[0],a[2],abs),q=point(s0,a[1],a[2],abs),r=point(s1,b[1],b[2],abs),t=point(s1,b[0],b[2],abs);
  let u=point(s0,a[0],a[3],abs),v=point(s0,a[1],a[3],abs),w=point(s1,b[1],b[3],abs),z=point(s1,b[0],b[3],abs);
+ if((mat===16||mat===17)&&!BNSDriveRoute.structureClear(route,[p,q,r,t],[u,v,w,z]))return;
  quad(u,v,w,z,shade(c,1.10),mat);quad(p,q,v,u,shade(c,.89),mat);quad(q,r,w,v,c,mat);quad(r,t,z,w,shade(c,.81),mat);quad(t,p,u,z,shade(c,.88),mat);
  if(a[2]<0&&a[3]<0&&b[2]<0&&b[3]<0&&!abs)quad(p,t,r,q,shade(c,.76),mat);
 }
@@ -129,6 +134,7 @@ function networkPrism(lane,s,e,x0,x1,y0,y1,c,mat=0){
 }
 function worldPrism(p,s,e,x0,x1,y0,y1,c,mat=0){
     const a=p(s,x0,y0),b=p(s,x1,y0),cc=p(e,x1,y0),d=p(e,x0,y0),u=p(s,x0,y1),v=p(s,x1,y1),w=p(e,x1,y1),z=p(e,x0,y1);
+    if((mat===16||mat===17)&&!BNSDriveRoute.structureClear(route,[a,b,cc,d],[u,v,w,z]))return;
     quad(u,v,w,z,shade(c,1.10),mat);quad(a,b,v,u,shade(c,.89),mat);quad(b,cc,w,v,c,mat);quad(cc,d,z,w,shade(c,.81),mat);quad(d,a,u,z,shade(c,.88),mat);
 }
 function networkRailPiece({lane,lo:s,hi:e}){
@@ -219,11 +225,11 @@ function bumper(s,x,out,project=point,cuboid=box){
  for(let i=0;i<5;i++)cuboid(s-out*.18,x-.84+i*.42,1.08,.17,.24,.035,[.93,.89,.77],false,8);
  cuboid(s-out*.20,x,1.39,.24,.26,.07,[.95,.14,.075],false,8);
 }
-function networkBumper({lane,at,out}){
+function networkBumper({lane,at,out,partial}){
     // End-of-track scenery belongs to the physical buffer's world cell.
     // Provide an at-grade apron beyond the station, not a floating stub.
     const grade=BNSDriveRoute.networkGrade(route,lane,at);
-    if(grade>-2.3&&grade<1.1)networkPrism(lane,lane.length,at+25,-45,45,-1.65,-1.4,[.37,.41,.32],14);
+    if(grade>-2.3&&grade<1.1&&!partial)networkPrism(lane,out>0?lane.length:at-25,out>0?at+25:0,-45,45,-1.65,-1.4,[.37,.41,.32],14);
     bumper(at,0,out,(s,x,y)=>networkPoint(lane,s,x,y),
         (s,x,y,w,h,l,c,abs,mat)=>networkPrism(lane,s-l/2,s+l/2,x-w/2,x+w/2,y,y+h,c,mat));
 }
@@ -406,7 +412,7 @@ for(let s=start;s<end;){
  const rs=Math.max(s,route.trackStart),re=Math.min(e,route.trackEnd);
  if(re-rs>.001){
     if(!route.useNetwork)for(const r of railPieces(rs,re))driveRail(rs,re,r,tie);
-    else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001)
+    else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001&&!(b<=0&&route.partialStart)&&!(a>=total&&route.partialEnd))
         for(const r of railPieces(a,b))driveRail(a,b,r,tie);
  }
  if(under){let [left,right]=corridorBounds(profile),roofA=tunnelRoof(pa),roofB=tunnelRoof(pb);
@@ -421,6 +427,7 @@ for(let s=start;s<end;){
     if(route.useNetwork&&(!BNSDriveRoute.platformClear(route,s,aa,1.85)||
        !BNSDriveRoute.platformClear(route,middle,mm,1.85)||!BNSDriveRoute.platformClear(route,e,bb,1.85)))continue;
     const wallSpan=side<0?[-.35,0]:[0,.35];
+    if(!sweptStructureClear(s,e,[aa-.15,aa+.15,-.4,roofA+.09],[bb-.15,bb+.15,-.4,roofB+.09]))continue;
     sweptPrism(s,e,[aa+wallSpan[0],aa+wallSpan[1],-.4,roofA+.09],[bb+wallSpan[0],bb+wallSpan[1],-.4,roofB+.09],wall,false,16);
     // All wall trim, cable channels and station tiles use the identical
     // swept boundary, not a second, unrelated mid-segment offset.
@@ -449,6 +456,7 @@ for(let s=start;s<end;){
  sweptFlat(s,e,[leftA,rightA],[leftB,rightB],-.34,[.27,.28,.25],false,2);
  for(const side of [-1,1]){
     let aa=side<0?leftA:rightA,bb=side<0?leftB:rightB;
+    if(!sweptStructureClear(s,e,[aa-.36,aa+.36,-.4,topA+.93],[bb-.36,bb+.36,-.4,topB+.93]))continue;
     sweptPrism(s,e,[aa-.28,aa+.28,-.4,topA],[bb-.28,bb+.28,-.4,topB],concrete,false,12);
     sweptPrism(s,e,[aa-.36,aa+.36,topA,topA+.13],[bb-.36,bb+.36,topB,topB+.13],steelDark);
     sweptPrism(s,e,[aa-.035,aa+.035,topA+.86,topA+.93],[bb-.035,bb+.035,topB+.86,topB+.93],steel);
@@ -499,6 +507,7 @@ for(let s=start;s<end;){
     const a=plan?Math.max(s,plan.lo):s,b=plan?Math.min(e,plan.hi):e;
     const aa=plan?BNSDriveRoute.platformOffsetAt(route,a,plan):x,bb=plan?BNSDriveRoute.platformOffsetAt(route,b,plan):x;
     if(b-a<.001||!Number.isFinite(aa)||!Number.isFinite(bb))continue;
+    if(!sweptStructureClear(a,b,[aa-1.72,aa+1.72,-.35,1.19],[bb-1.72,bb+1.72,-.35,1.19]))continue;
     recordDeck(station,key,a,b);
     // The slab, tactile strips, canopy and platform roof share the same
     // two actual cross-sections. A curved platform cannot detach from its
@@ -529,8 +538,8 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     // Three rows separate the four tracks; wide express/local gaps need
     // supports just as much as the narrower middle gap. Never put a column
     // in a turnout clearance envelope, or duplicate the platform columns.
-    box(s,(left+right)/2,roofHeight-.40,right-left,.38,.38,steelDark);
-    let column=x=>{let height=roofHeight-.05;box(s,x,-.08,.18,height,.26,steel);box(s,x-.13,-.08,.045,height,.43,steelDark);box(s,x+.13,-.08,.045,height,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
+    if(sweptStructureClear(s-.19,s+.19,[left,right,roofHeight-.40,roofHeight-.02],[left,right,roofHeight-.40,roofHeight-.02]))box(s,(left+right)/2,roofHeight-.40,right-left,.38,.38,steelDark);
+    let column=x=>{let height=roofHeight-.05;if(!sweptStructureClear(s-.32,s+.32,[x-.25,x+.25,-.08,height],[x-.25,x+.25,-.08,height]))return;box(s,x,-.08,.18,height,.26,steel);box(s,x-.13,-.08,.045,height,.43,steelDark);box(s,x+.13,-.08,.045,height,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
     if(!(route.terminalReturn&&s>=route.terminalReturn.lo-4&&s<=route.terminalReturn.hi+4)&&(!BNSDriveRoute.nearNetworkJunction(route,s,68)||p.layout==='four'&&p.platforms.length)){
         for(const x of BNSDriveRoute.separatorColumns(route,s))if(!route.useNetwork||BNSDriveRoute.platformClear(route,s,x,1.85))column(x);
         if(!station){column(left+.2);column(right-.2);}

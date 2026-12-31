@@ -223,6 +223,38 @@ for(const terrain of ['surface','tunnel','elevated','auto']){
  assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
  assert(capture.draws.length>1);
 }
+// A narrow branch fan at a served station must not spawn two
+// overlapping running-rail meshes or carry the platform over a branch.
+{
+const a=[40.75,-73.98],j=[40.755,-73.98],b=[40.76,-73.9815],c=[40.76,-73.9798];
+const stationFan={version:1,service:{...fixture.service,category:'light_rail',name:'Custom light rail',closed:false},
+ path:[a,j,b],stops:[a,j,b].map((p,i)=>({id:i,name:['Origin','Shared station','Branch terminal'][i],pointIndex:i,lat:p[0],lng:p[1]})),
+ network:{edges:[
+ {a:0,b:1,path:[a,j],services:[[1,2],[2]]},
+ {a:1,b:2,path:[j,b],services:[[1],[]]},
+ {a:1,b:3,path:[j,c],services:[[2],[2]]}],
+ visits:[[0,1,0,0],[1,2,1,0]],links:[[0,0,1,0],[0,0,2,0],[2,1,0,1]]}};
+const fan=model.build(stationFan),branch=fan.network.lanes.get('1:0'),leadDef=branch.leads[0],owner=leadDef.owner;
+assert.equal(owner.id,'2:0');
+assert(leadDef.length>=40);
+for(let s=0;s<=leadDef.length;s+=5){
+ const p=model.lanePose(branch,s),q=model.lanePose(owner,s);
+ assert(Math.hypot(p.x-q.x,p.z-q.z)<1e-6,'Identical pathway along the common station lead');
+}
+assert(![...fan.network.cells.values()].some(cell=>cell.pieces.some(p=>p.lane===branch&&p.lo<leadDef.length)),
+ 'Only the owner renders running rails through the station lead');
+assert.equal(model.sceneAt(fan,fan.stopD[1]+20).layout,'double');
+assert.equal(model.sceneAt(fan,fan.stopD[1]+leadDef.reach+5).layout,'single');
+assert(fan.platformPlans.get(fan.stopD[1]).length>0);
+for(const plan of fan.platformPlans.get(fan.stopD[1])){
+ assert(plan.hi<=fan.stopD[1]+42&&plan.lo>=fan.stopD[1]-42);
+ for(let s=plan.lo;s<=plan.hi;s+=2)assert(model.platformClear(fan,s,plan.x));
+}
+sandbox.stationFan=stationFan;
+run('configureRoute(stationFan);buildSignAtlas();state.s=stopD[1];state.target=2;lead=null;buildScene();cameraMode("front");for(let i=0;i<12;i++)render();updateUI()');
+assert(run('route.useNetwork&&sceneProfile(state.s).layout==="double"&&sceneProfile(state.s).platforms.length>0'));
+assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
+}
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
 console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes and skipped-station door checks passed.');

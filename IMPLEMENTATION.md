@@ -1123,3 +1123,38 @@ precedence until the network graph and multi-level profiles can be
 reconciled. The existing independent NLR balloon tracks are preserved.
 Actual browser/GPU performance remains to be checked on the user's
 installation.
+
+## Drive 3D v0.8.1: shared light-rail station throats
+
+A custom 27-leg NLR service exposed overlapping NJPAC running rails where
+it shares an approach with another light-rail service. Directed endpoint
+groups at real station nodes now identify a fan of connected arrivals or
+departures. The more substantial through alignment owns a common lead
+(up to 52 m, proportional on short edges); other connected lanes follow
+it before easing out onto their mapped branch. Spatial rail pieces omit
+the duplicate lead, and power-rail geometry is omitted through its
+transition. No new connections are invented. Existing virtual wye
+ports and standalone balloon geometry are unchanged.
+
+Light-rail platforms on network-mode services have a nominal 84 m maximum
+length and are selected or shortened using clearance from the actual
+nearby rail segments. Their signs and passengers respect those same
+ranges, the model selects the clear platform side for opening doors, and
+the camera and scenery use the same lane tangent as the rendered track.
+Platform and junction dimensions are illustrative; at-grade branch
+crossings beyond the station can remain where the inferred topology
+requires them. True switch gear, multi-level infrastructure, and exact
+turnback operation are not modeled by this repair.
+
+The optional `BNS_CUSTOM_DRIVE_MAP` environment variable for
+`node tools/test-game.js` loads a user-owned save privately, runs all
+available directional services, verifies snapshot stop order, direction
+restrictions, joined endpoints, shared-lead deduplication, safe platform
+ranges and loop rotations, and checks that serialization is unchanged.
+The supplied private save is not committed. It passed 256 directional
+runs and 36 closed-route departure checks, including the actual 14.87 km
+custom NLR circuit. A synthetic station-fan engine regression checks the
+shared lead and safe platform geometry independently of the private map.
+Offscreen before/after renders reproduced the reported NJPAC scene and
+showed the cleaner through station approach. User browser visual testing
+is still required.

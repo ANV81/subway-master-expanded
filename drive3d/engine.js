@@ -53,7 +53,10 @@ function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.po
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
 function surfaceMode(s){return BNSDriveRoute.surfaceMode(route,s)}
-function pose(s){let p=horizontal(s),a=horizontal(s-2),b=horizontal(s+2),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2])){f=norm([b[0]-p[0],0,b[1]-p[1]]);if(!Math.hypot(f[0],f[2]))f=[0,0,-1]}return {p:[p[0],elevation(s),p[1]],f,r:[-f[2],0,f[0]]}}
+function pose(s){if(route.useNetwork){
+    const p=BNSDriveRoute.networkPoseAt(route,s);
+    return {p:[p.x,elevation(s),p.z],f:[p.fx,0,p.fz],r:[p.rx,0,p.rz]};
+}let p=horizontal(s),a=horizontal(s-2),b=horizontal(s+2),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2])){f=norm([b[0]-p[0],0,b[1]-p[1]]);if(!Math.hypot(f[0],f[2]))f=[0,0,-1]}return {p:[p[0],elevation(s),p[1]],f,r:[-f[2],0,f[0]]}}
 function point(s,x,y,absolute=false){let p=pose(s);return [p.p[0]+p.r[0]*x,absolute?y:p.p[1]+y,p.p[2]+p.r[2]*x]}
 function shade(c,s){return c.map(v=>clamp(v*s,0,1))}
 function tri(a,b,c,col,mat=0,uv=[[0,0],[0,0],[0,0]]){let n=norm(cross(vsub(b,a),vsub(c,a)));for(let [i,p] of [a,b,c].entries())scene.push(...p,...col,...n,mat,...uv[i])}
@@ -125,7 +128,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     // Keep third rails clear of real route junctions. The running rails
     // themselves continue to their common, direction-specific endpoints.
     const j=route.network.junctions;
-    if(!(j.has(lane.from)&&s<25||j.has(lane.to)&&e>lane.length-25)){
+    if(!(j.has(lane.from)&&s<Math.max(25,lane.leads[0]?.reach||0)||j.has(lane.to)&&e>lane.length-Math.max(25,lane.leads[1]?.reach||0))){
         networkPrism(lane,s,e,1.18,1.34,.24,.38,[.23,.25,.26],1);
         networkPrism(lane,s,e,1.12,1.4,.38,.46,[.44,.39,.29],3);
     }
@@ -508,8 +511,8 @@ for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind=
 }
 for(const st of route.visualStations){let s=st.s;if(s<start||s>=end)continue;let p=sceneProfile(s);
  for(let center of p.platforms){let side=center>0?1:-1,x=center+side*.83;
- for(let q of [-48,-16,16,48])if(s+q>route.trackStart+4&&s+q<route.trackEnd-4){signAt(s+q,x,st,side)}
- for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23)person(z,xx,j+3*side);}
+ for(let q of (route.platformPlans?[-24,0,24]:[-48,-16,16,48]))if(s+q>route.trackStart+4&&s+q<route.trackEnd-4&&(!route.platformPlans||sceneProfile(s+q).platforms.includes(center))){signAt(s+q,x,st,side)}
+ for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&(!route.platformPlans||sceneProfile(z).platforms.includes(center)))person(z,xx,j+3*side);}
  }
  if(st.served)for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
 
@@ -547,7 +550,7 @@ function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38
  let cen=point(s+.02,x,y+1.47),radx=.114;for(let i=0;i<6;i++){let t0=-Math.PI/2+i*Math.PI/6,t1=t0+Math.PI/6;for(let j=0;j<10;j++){let a=j*2*Math.PI/10,b=a+2*Math.PI/10;let p=(t,theta)=>vadd(cen,[radx*Math.cos(t)*Math.cos(theta),.151*Math.sin(t),radx*Math.cos(t)*Math.sin(theta)]);quad(p(t0,a),p(t0,b),p(t1,b),p(t1,a),i>=4?[.19,.15,.12]:skin);}}
 }
 function trainMesh(s,door=0){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
-let count=route.carCount,doorSide=sceneProfile(s).layout==='outside-express'?-1:1;
+let count=route.carCount,profile=sceneProfile(s),doorSide=profile.layout==='outside-express'||(route.platformPlans&&profile.platforms.length&&!profile.platforms.some(x=>x>0))?-1:1;
 
 for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=pose(mid),a=horizontal(mid-6.7),b=horizontal(mid+6.7),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
 let pt=(x,y,z)=>[A.p[0]+r[0]*x+f[0]*z,A.p[1]+y+z*slope,A.p[2]+r[2]*x+f[2]*z];

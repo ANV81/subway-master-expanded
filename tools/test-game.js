@@ -71,6 +71,17 @@ function assertNoInactiveLinks(run) {
 }
 
 (async () => {
+  // Optional private map test; the save is loaded locally and never
+  // embedded in, or required by, the repository's regular test suite.
+  if(process.env.BNS_CUSTOM_DRIVE_MAP){
+    const custom=await makeGame();
+    try {
+      load(custom.run,JSON.parse(fs.readFileSync(process.env.BNS_CUSTOM_DRIVE_MAP,'utf8')));
+      require('./test-drive3d-custom')(custom.run);
+      assert.deepEqual(custom.errors,[],'Unexpected custom map runtime errors');
+    } finally {custom.dom.window.close();}
+    return;
+  }
   const failed = await makeGame(true);
   assert.equal(failed.run('startup_ready'), false);
   assert.match(failed.run("$('#startup-status').text()"), /Could not load/);

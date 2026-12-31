@@ -53,11 +53,20 @@ function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.po
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
 function surfaceMode(s){return BNSDriveRoute.surfaceMode(route,s)}
+let sceneAnchor=null;
 function pose(s){if(route.useNetwork){
-    const p=BNSDriveRoute.networkPoseAt(route,s);
+    const p=sceneAnchor===null?BNSDriveRoute.networkPoseAt(route,s):BNSDriveRoute.vehiclePoseAt(route,s,sceneAnchor);
     return {p:[p.x,elevation(s),p.z],f:[p.fx,0,p.fz],r:[p.rx,0,p.rz]};
 }let p=horizontal(s),a=horizontal(s-2),b=horizontal(s+2),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2])){f=norm([b[0]-p[0],0,b[1]-p[1]]);if(!Math.hypot(f[0],f[2]))f=[0,0,-1]}return {p:[p[0],elevation(s),p[1]],f,r:[-f[2],0,f[0]]}}
 function point(s,x,y,absolute=false){let p=pose(s);return [p.p[0]+p.r[0]*x,absolute?y:p.p[1]+y,p.p[2]+p.r[2]*x]}
+function vehiclePose(anchor,s){
+    if(!route.useNetwork)return pose(s);
+    const p=BNSDriveRoute.vehiclePoseAt(route,s,anchor);
+    return {p:[p.x,elevation(s),p.z],f:[p.fx,0,p.fz],r:[p.rx,0,p.rz]};
+}
+function vehiclePoint(anchor,s,x,y){
+    const p=vehiclePose(anchor,s);return [p.p[0]+p.r[0]*x,p.p[1]+y,p.p[2]+p.r[2]*x];
+}
 function shade(c,s){return c.map(v=>clamp(v*s,0,1))}
 function tri(a,b,c,col,mat=0,uv=[[0,0],[0,0],[0,0]]){let n=norm(cross(vsub(b,a),vsub(c,a)));for(let [i,p] of [a,b,c].entries())scene.push(...p,...col,...n,mat,...uv[i])}
 function quad(a,b,c,d,col,mat=0,uv=null){if(!uv){let w=Math.hypot(...vsub(b,a)),h=Math.hypot(...vsub(c,b));uv=[[0,0],[w,0],[w,h],[0,h]]}tri(a,b,c,col,mat,[uv[0],uv[1],uv[2]]);tri(a,c,d,col,mat,[uv[0],uv[2],uv[3]])}
@@ -128,7 +137,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     // Keep third rails clear of real route junctions. The running rails
     // themselves continue to their common, direction-specific endpoints.
     const j=route.network.junctions;
-    if(!(j.has(lane.from)&&s<Math.max(25,lane.leads[0]?.reach||0)||j.has(lane.to)&&e>lane.length-Math.max(25,lane.leads[1]?.reach||0))){
+    if(!(j.has(lane.from)&&s<Math.max(25,lane.leads[0]?.reach||0)||j.has(lane.to)&&e>lane.length-Math.max(25,lane.leads[1]?.reach||0)||lane.terminalApproaches[0]&&s<lane.terminalApproaches[0].reach||lane.terminalApproaches[1]&&e>lane.length-lane.terminalApproaches[1].reach)){
         networkPrism(lane,s,e,1.18,1.34,.24,.38,[.23,.25,.26],1);
         networkPrism(lane,s,e,1.12,1.4,.38,.46,[.44,.39,.29],3);
     }
@@ -166,9 +175,9 @@ function drawNetwork(s,day,budget=3){
     for(const [key,ch] of networkCache)if(!keep.has(key)){gl.deleteBuffer(ch.buffer);networkCache.delete(key)}
     for(const cell of wanted){
         let ch=networkCache.get(cell.key);
-        if(!ch&&budget>0){scene=[];for(const p of cell.pieces)networkRailPiece(p);
+        if(!ch&&budget>0){scene=[];for(const p of cell.pieces)networkRailPiece(p);for(const b of cell.bumpers||[])networkBumper(b);
             const data=new Float32Array(scene),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-            ch={buffer,count:data.length/STRIDE};networkCache.set(cell.key,ch);scene=[];budget--;}
+            ch={buffer,count:data.length/STRIDE,bumpers:(cell.bumpers||[]).length};networkCache.set(cell.key,ch);scene=[];budget--;}
         if(ch)drawBuffer(ch.buffer,ch.count);
     }
 }
@@ -184,16 +193,24 @@ function networkClear(s,x,radius){
 function corridorBounds(p){return [Math.min(p.left,...p.platforms.map(x=>x-2.55)),Math.max(p.right,...p.platforms.map(x=>x+2.55))]}
 function tunnelRoof(p){return p.transition?Math.max(5.56,...p.rails.map(r=>r.y+4)):5.56}
 function sceneDay(s){return [-20,-10,0,10,20].reduce((value,d)=>value+(BNSDriveRoute.isUnderground(route,s+d)?0:.2),0)}
-function bumper(s,x,out){
+function bumper(s,x,out,project=point,cuboid=box){
  let steel=[.25,.30,.31],base=[.45,.43,.38];
- box(s,x,-.06,2.40,.22,1.65,base,false,12);
+ cuboid(s,x,-.06,2.40,.22,1.65,base,false,12);
  for(let side of [-1,1]){
-    box(s,x+side*.76,.13,.24,1.23,.28,steel);
-    beam(point(s-out*1.25,x+side*.76,.2),point(s,x+side*.76,1.30),.18,steel);
+    cuboid(s,x+side*.76,.13,.24,1.23,.28,steel);
+    beam(project(s-out*1.25,x+side*.76,.2),project(s,x+side*.76,1.30),.18,steel);
  }
- box(s,x,1.05,2.18,.32,.34,[.64,.16,.10]);
- for(let i=0;i<5;i++)box(s-out*.18,x-.84+i*.42,1.08,.17,.24,.035,[.93,.89,.77],false,8);
- box(s-out*.20,x,1.39,.24,.26,.07,[.95,.14,.075],false,8);
+ cuboid(s,x,1.05,2.18,.32,.34,[.64,.16,.10]);
+ for(let i=0;i<5;i++)cuboid(s-out*.18,x-.84+i*.42,1.08,.17,.24,.035,[.93,.89,.77],false,8);
+ cuboid(s-out*.20,x,1.39,.24,.26,.07,[.95,.14,.075],false,8);
+}
+function networkBumper({lane,at,out}){
+    // End-of-track scenery belongs to the physical buffer's world cell.
+    // Provide an at-grade apron beyond the station, not a floating stub.
+    const grade=BNSDriveRoute.networkGrade(route,lane,at);
+    if(grade>-2.3&&grade<1.1)networkPrism(lane,lane.length,at+25,-45,45,-1.65,-1.4,[.37,.41,.32],14);
+    bumper(at,0,out,(s,x,y)=>networkPoint(lane,s,x,y),
+        (s,x,y,w,h,l,c,abs,mat)=>networkPrism(lane,s-l/2,s+l/2,x-w/2,x+w/2,y,y+h,c,mat));
 }
 function box(s,x,y,w,h,l,c,abs=false,mat=0){prism(s-l/2,s+l/2,x-w/2,x+w/2,y,y+h,c,abs,mat)}
 function flat(s0,s1,x0,x1,y,c,abs=false,mat=0){quad(point(s0,x0,y,abs),point(s0,x1,y,abs),point(s1,x1,y,abs),point(s1,x0,y,abs),c,mat)}
@@ -348,8 +365,10 @@ function onDeck(kind,st,x,s,margin){
  platformObjects.push({kind,key,lo,hi});return true;
 }
 const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.33,.42,.44],wall=[.42,.45,.43],ballast=[.28,.28,.26],tie=[.26,.19,.13],warning=[.92,.7,.16],walk=[.55,.54,.49],lamp=[.98,.94,.81];
-for(let s=start;s<end;s+=4){
- let e=Math.min(s+4,end),y=elevation(s+2),profile=sceneProfile(s+2),under=profile.kind==='tunnel',station=profile.station;
+for(let s=start;s<end;){
+ let e=Math.min(s+4,end,...route.turnbackStops.filter(st=>st.s>s+.00001).map(st=>st.s));
+ let middle=(s+e)/2;sceneAnchor=middle;
+ let y=elevation(middle),profile=sceneProfile(middle),under=profile.kind==='tunnel',station=profile.station;
  let {tracks,platforms}=profile,pa=sceneProfile(s),pb=sceneProfile(e);
  let [leftA,rightA]=corridorBounds(pa),[leftB,rightB]=corridorBounds(pb);
  sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-.125,ballast,false,2);
@@ -434,6 +453,7 @@ for(let s=start;s<end;s+=4){
  let a=point(s,x0,x>0?4.36:4.70),b=point(s,x1,x>0?4.70:4.36),c=point(e,x1,x>0?4.70:4.36),d=point(e,x0,x>0?4.36:4.70);quad(a,b,c,d,roof,13);quad(vadd(d,[0,.08,0]),vadd(c,[0,.08,0]),vadd(b,[0,.08,0]),vadd(a,[0,.08,0]),shade(roof,1.2),13);
  prism(s,e,outside-.06,outside+.06,1.17,1.27,steelDark);prism(s,e,outside-.06,outside+.06,2.18,2.28,steel);prism(s,e,outside-.035,outside+.035,1.68,1.73,steel);
  }else{prism(s,e,x0,x1,5.35,5.46,[.5,.51,.49],false,12)}}}
+ sceneAnchor=null;s=e;
 }
 for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind==='tunnel',station=p.station;
  if(under){
@@ -476,6 +496,9 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
  }
 }
 for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind==='water')continue;
+ // A rigid building, road or fence must never be swept across the
+ // instantaneous 180-degree change of heading at a terminal.
+ if(route.turnbackStops.some(st=>Math.abs(st.s-s)<34))continue;
  if(p.kind==='airport'){
     for(let side of [-1,1]){
         const a=side<0?-70:11,b=side<0?-11:70;
@@ -530,11 +553,17 @@ for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind=
  }
 }
 for(const st of route.visualStations){let s=st.s;if(s<start-90||s>end+90)continue;let p=sceneProfile(s);
- for(let center of p.platforms){let side=center>0?1:-1,x=center+side*.83;
+ for(let center of route.platformPlans?[...new Set((route.platformPlans.get(st.s)||[]).map(p=>p.x))]:p.platforms){let side=center>0?1:-1,x=center+side*.83;
  for(let q of (route.platformPlans?[-24,0,24]:[-48,-16,16,48]))if(s+q>route.trackStart+4&&s+q<route.trackEnd-4&&onDeck('sign',st,center,s+q,3.2)){signAt(s+q,x,st,side)}
  for(let j=0;j<5;j++){let z=s-42+19*j,xx=center-side*.45+.5*noise(s+j+side);if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&onDeck('person',st,center,z,.5))person(z,xx,j+3*side);}
  }
- if(st.served&&s>=start&&s<end)for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+ if(st.served&&s>=start&&s<end){
+    // At the reversing marker, keep the entire stop board in the
+    // arriving track's frame instead of spanning two opposite tangents.
+    if(st.turnback)sceneAnchor=s>0?s-.01:s+.01;
+    for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+    sceneAnchor=null;
+ }
 
 }
     for(const [enabled,at,out] of [[route.terminalEnds.start,route.trackStart+1,-1],[route.terminalEnds.end,route.trackEnd-1,1]]){
@@ -572,7 +601,7 @@ function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38
 function trainMesh(s,door=0){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
 let count=route.carCount,profile=sceneProfile(s),doorSide=profile.layout==='outside-express'||(route.platformPlans&&profile.platforms.length&&!profile.platforms.some(x=>x>0))?-1:1;
 
-for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=pose(mid),a=horizontal(mid-6.7),b=horizontal(mid+6.7),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
+for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=vehiclePose(s,mid),a=vehiclePose(s,mid-6.7).p,b=vehiclePose(s,mid+6.7).p,f=norm([b[0]-a[0],0,b[2]-a[2]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
 let pt=(x,y,z)=>[A.p[0]+r[0]*x+f[0]*z,A.p[1]+y+z*slope,A.p[2]+r[2]*x+f[2]*z];
 function bxl(x,y,z,w,h,l,c,mat=0){let x0=x-w/2,x1=x+w/2,z0=z-l/2,z1=z+l/2;let a=pt(x0,y,z0),b=pt(x1,y,z0),c1=pt(x1,y,z1),d=pt(x0,y,z1),e=pt(x0,y+h,z0),f=pt(x1,y+h,z0),g=pt(x1,y+h,z1),h1=pt(x0,y+h,z1);quad(e,f,g,h1,c,mat);quad(a,b,f,e,shade(c,.91),mat);quad(b,c1,g,f,c,mat);quad(c1,d,h1,g,shade(c,.89),mat);quad(d,a,e,h1,c,mat);quad(a,d,c1,b,shade(c,.78),mat);}
 function slice(y,x0,x1,z0,z1,c,mat){quad(pt(x0,y,z0),pt(x1,y,z0),pt(x1,y,z1),pt(x0,y,z1),c,mat)}
@@ -618,7 +647,7 @@ if(i<count-1)bxl(0,.36,-8.21,1.16,.68,.65,black);
 return new Float32Array(scene)}
 function drawBuffer(buf,count,offset=0){gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(let [k,size,offset] of [['aPos',3,0],['aColor',3,12],['aNormal',3,24],['aMat',1,36],['aUV',2,40]]){if(loc[k]>=0){gl.enableVertexAttribArray(loc[k]);gl.vertexAttribPointer(loc[k],size,gl.FLOAT,false,STRIDE*4,offset)}}gl.drawArrays(gl.TRIANGLES,offset,count)}
 const CAMERAS=['cab','front','nose','side','external','orbit'];let orbitAngle=-.85,orbitDrag=null,meshAt=NaN,meshDoor=NaN,meshCount=0;
-function cameraPose(s){let under=BNSDriveRoute.isUnderground(route,s),eye,target;
+function cameraPose(s){let under=BNSDriveRoute.isUnderground(route,s),eye,target;const point=(at,x,y)=>vehiclePoint(s,at,x,y);
  if(camera==='external'){let tail=route.carCount*16.65;eye=point(s-tail-12,under?-.7:-3.5,under?3.4:6.4);target=point(s-tail+10,0,1.9)}
  else if(camera==='nose'){eye=point(s+10.5,under?-1.8:-2.6,under?3.1:3.9);target=point(s-3,0,1.8)}
  else if(camera==='side'){eye=point(s-9,under?2.28:3.9,under?2.4:2.9);target=point(s-1,0,1.9)}
@@ -631,7 +660,7 @@ const signalColors={stop:[1,.075,.045],caution:[1,.72,.07],clear:[.11,1,.49]};
 function drawOperationalSignals(s,day){
     const range=mix(210,570,day),blocks=[];
     for(let b=Math.max(ops.spacing,Math.floor((s-100)/ops.spacing)*ops.spacing);b<total&&b<s+range;b+=ops.spacing)
-        blocks.push([b,BNSDriveOps.signalAspect(ops,b,lead)]);
+        if(!route.turnbackStops.some(st=>Math.abs(st.s-b)<30))blocks.push([b,BNSDriveOps.signalAspect(ops,b,lead)]);
     const key=blocks.map(b=>b.join(':')).join('|');
     if(key!==signalKey){
         signalKey=key;scene=[];
@@ -659,17 +688,17 @@ function drawLeadTrain(s,day){
 }
 function render(){if(!gl||!state)return;let width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5)),height=Math.round(canvas.clientHeight*Math.min(devicePixelRatio,1.5));if(width===0||height===0)return;if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);let s=state.s,{eye,target}=cameraPose(s);let day=sceneDay(s),fog=[mix(.075,.69,day),mix(.095,.73,day),mix(.105,.72,day)];gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.disable(gl.DEPTH_TEST);gl.useProgram(skyProgram);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc.aSky);gl.vertexAttribPointer(skyLoc.aSky,2,gl.FLOAT,false,8,0);gl.uniform1f(skyLoc.uDay,day);gl.uniform1f(skyLoc.uHeading,Math.atan2(target[0]-eye[0],target[2]-eye[2]));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
- gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='side'?67:66)*rad,width/height,.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uHead,point(s+.2,0,.95));gl.uniform3fv(loc.uHeadDir,pose(s).f);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(s,day);drawOperationalSignals(s,day);drawLeadTrain(s,day);
+ gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='side'?67:66)*rad,width/height,.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uHead,vehiclePoint(s,s+.2,0,.95));gl.uniform3fv(loc.uHeadDir,vehiclePose(s,s).f);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(s,day);drawOperationalSignals(s,day);drawLeadTrain(s,day);
  if(camera!=='cab'&&camera!=='front'){let d=state.doorAnim??0;if(meshRoute!==route||!Number.isFinite(meshAt)||Math.abs(s-meshAt)>.28||Math.abs(d-meshDoor)>.018){let mesh=trainMesh(s,d);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);meshCount=mesh.length/STRIDE;meshAt=s;meshDoor=d;meshRoute=route}drawBuffer(dynamicBuffer,meshCount)}
 }
 let meshRoute=null;
 const notchLabels=['Full service','Service brake','Light brake','Coast','Power 1','Power 2','Power 3'];
 function setMessage(title,desc){state.message=[title,desc]}
-function setNotch(n,manual=true){if(state.ended)return;if(state.emergency){setMessage('Emergency brake active','Bring the train to a full stop and release the emergency brake first.');return}if(manual){state.auto=false}if(n>0&&(state.doors||state.doorAnim>.025)){setMessage('Door interlock','Close the doors before applying power.');return}state.notch=clamp(n,-3,3)}
-function handleDoors(manual=true){if(state.ended)return;if(manual)state.auto=false;if(state.doors){state.doors=false;state.dwell=0;if(state.departPending){state.departPending=false;state.served++;state.target++;if(state.target>=stopD.length){state.ended=true;state.notch=0;setMessage('Run complete','All driving stops finished. Restart or return to the map to select another service.');return}setMessage('Ready to depart','Doors secured. Apply power when ready.')}return}if(state.speed>.12){setMessage('Door interlock','Stop the train before attempting to open the doors.');return}let dist=stopD[state.target]-state.s;if(Math.abs(dist)>8){setMessage('Not at a platform','Stop within 26 ft of the next station marker to open the doors.');return}state.doors=true;state.notch=0;state.speed=0;state.accel=0;state.accuracy=Math.abs(dist);state.departPending=true;state.dwell=ops.profile.dwell;setMessage('Platform stop served','Doors open. Close them before departing.')}
+function setNotch(n,manual=true){if(state.ended||state.turnbackPending!==null)return;if(state.emergency){setMessage('Emergency brake active','Bring the train to a full stop and release the emergency brake first.');return}if(manual){state.auto=false}if(n>0&&(state.doors||state.doorAnim>.025)){setMessage('Door interlock','Close the doors before applying power.');return}state.notch=clamp(n,-3,3)}
+function handleDoors(manual=true){if(state.ended||state.turnbackPending!==null)return;if(manual)state.auto=false;if(state.doors){state.doors=false;state.dwell=0;if(state.departPending){state.departPending=false;state.served++;const visit=state.target++;if(state.target>=stopD.length){state.ended=true;state.notch=0;setMessage('Run complete','All driving stops finished. Restart or return to the map to select another service.');return}if(route.stops[visit].turnback){state.turnbackPending=visit;state.turnbackDelay=2;state.notch=0;setMessage('Terminal turnback','Doors secured. Changing to the opposite cab.');return}setMessage('Ready to depart','Doors secured. Apply power when ready.')}return}if(state.speed>.12){setMessage('Door interlock','Stop the train before attempting to open the doors.');return}let dist=stopD[state.target]-state.s;if(Math.abs(dist)>8){setMessage('Not at a platform','Stop within 26 ft of the next station marker to open the doors.');return}state.doors=true;state.notch=0;state.speed=0;state.accel=0;state.accuracy=Math.abs(dist);state.departPending=true;state.dwell=ops.profile.dwell;setMessage(route.stops[state.target].terminal?'Terminal reached':'Platform stop served',route.stops[state.target].turnback?'Doors open. The train will change ends when the doors close.':'Doors open. Close them before departing.')}
 function setEmergency(){if(state.ended)return;if(state.emergency&&state.speed<.1){state.emergency=false;state.notch=0;setMessage('Emergency released','Train secure. Resume when ready.');return}state.auto=false;state.emergency=true;state.notch=-3;setMessage('Emergency brake','Full emergency braking applied. Release when stopped.')}
 function resetState(startIndex){
-    state={s:stopD[startIndex],speed:0,accel:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,accuracy:null,protected:false,elapsed:0,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']};
+    state={s:BNSDriveRoute.turnbackDeparture(route,startIndex),speed:0,accel:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,turnbackPending:null,turnbackDelay:0,turnbacks:0,accuracy:null,protected:false,elapsed:0,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']};
     lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
 }
 function toggleTraffic(){
@@ -709,6 +738,13 @@ function update(dt){
     const auth=BNSDriveOps.authority(ops,a.s,lead);
     if(a.doors){a.dwell=Math.max(0,a.dwell-dt);if(a.auto&&a.dwell<=0)handleDoors(false);a.speed=0;a.accel=0;a.protected=false;return;}
     if(a.doorAnim>.025){a.speed=0;a.accel=0;return;}
+    if(a.turnbackPending!==null){
+        a.speed=0;a.accel=0;a.notch=0;a.protected=false;
+        if(a.emergency)return;
+        if((a.turnbackDelay-=dt)>0)return;
+        a.s=BNSDriveRoute.turnbackDeparture(route,a.turnbackPending,a.s);a.turnbackPending=null;a.turnbacks++;
+        meshAt=NaN;setMessage('Cab changed','Ready to depart in the opposite direction.');return;
+    }
     if(a.auto){
         if(dist<=1.3&&dist>=-1.3&&a.speed<.28){
             // Final low-speed positioning avoids stopping centimetres short
@@ -718,14 +754,15 @@ function update(dt){
         const desired=BNSDriveOps.targetSpeed(ops,a.s,target,lead);
         a.notch=BNSDriveOps.autoNotch(a.speed,desired);
     }
-    const protection=Math.min(BNSDriveOps.permittedAt(ops,a.s)+.75,BNSDriveOps.stopSpeed(auth.remaining,1.2));
+    const terminal=route.stops[a.target].turnback;
+    const protection=Math.min(BNSDriveOps.permittedAt(ops,a.s)+.75,BNSDriveOps.stopSpeed(auth.remaining,1.2),terminal?BNSDriveOps.stopSpeed(dist,.6):Infinity);
     a.protected=!a.emergency&&(a.speed>protection+.30||protection<.05&&a.notch>0);
     const old=a.s;
     BNSDriveOps.stepMotion(ops,a,a.protected?-3:a.notch,dt,a.emergency);
     // Training simulator's fail-safe: never cross a red authority or collide
     // with the leading train, even if manual power is held at a red signal.
     if(Number.isFinite(auth.stop)&&a.s>auth.stop){a.s=Math.max(old,auth.stop-.1);a.speed=0;a.accel=0;a.protected=true;}
-    if(a.auto&&a.s>=target&&target<=auth.stop){
+    if((a.auto||terminal)&&a.s>=target&&target<=auth.stop){
         a.s=target;a.speed=0;a.accel=0;
     }
     if(a.s>=total+8){a.s=total+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return;}
@@ -735,9 +772,9 @@ function update(dt){
 function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stopD[a.target]-a.s:0,mph=Math.round(a.speed/0.44704),notch=a.emergency?'EMERG':notchLabels[a.notch+3];
  const limit=Math.round(BNSDriveOps.limitAt(ops,a.s)/BNSDriveOps.MPH),auth=BNSDriveOps.authority(ops,a.s,lead);
  $('limit').textContent=limit+' MPH';$('speed').textContent=mph;$('speed').style.color=mph>limit+1?'#ff9385':'';$('desk-speed').textContent=String(mph).padStart(2,'0')+' MPH';$('desk-notch').textContent=a.emergency?'E':a.notch===0?'N':a.notch>0?'P'+a.notch:'B'+(-a.notch);$('controller-name').textContent=notch;
- for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
- $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
- let name=a.ended?'Run ended':route.stops[a.target].name; $('next-top').textContent=name;$('next-monitor').textContent=name;
+ for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||a.turnbackPending!==null||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
+ $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.turnbackPending!==null||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
+ let name=a.ended?'Run ended':route.stops[a.target].name+(route.stops[a.target].terminal?' · Terminal':''); $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
  let y=elevation(a.s),p=sceneProfile(a.s);
  $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · express corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
@@ -752,7 +789,7 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  $('signal-distance').textContent=signal.s===null?'End of route':Math.round(signal.distance*3.28084)+' ft ahead';
  $('traffic').textContent=trafficEnabled?'Traffic on':'Traffic off';$('traffic').setAttribute('aria-pressed',String(trafficEnabled));
  $('traffic-state').textContent=lead&&lead.active?Math.max(0,Math.round((lead.s-route.carCount*16.65-a.s)*3.28084))+' ft to train ahead':trafficEnabled?'Track clear':'Traffic disabled';
- $('dwell-time').textContent=a.doors?Math.ceil(a.dwell)+' s':a.protected?'Brake protection':a.auto?'Auto driving':'Manual';
+ $('dwell-time').textContent=a.turnbackPending!==null?'Changing cabs':a.doors?Math.ceil(a.dwell)+' s':a.protected?'Brake protection':a.auto?'Auto driving':'Manual';
  let percent=clamp(Math.round((a.s-stopD[a.startIndex])/(total-stopD[a.startIndex])*100),0,100);$('progress').style.width=percent+'%';$('progress-label').textContent=percent+'% of run · '+(Math.max(0,total-stopD[a.startIndex])/1000).toFixed(1)+' km';
  $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.protected?'Brake protection':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Waiting for signal':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.protected?'Speed or signal protection is applying braking.':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Automatic driving will resume when the block clears.':a.message[1];updateLever();updateDial(mph);drawMini();}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -786,7 +823,7 @@ function setupControls(){
  canvas.addEventListener('pointermove',e=>{if(orbitDrag&&e.pointerId===orbitDrag.id)orbitAngle=orbitDrag.a+(e.clientX-orbitDrag.x)*.012});
  const releaseOrbit=()=>{orbitDrag=null;canvas.style.cursor=camera==='orbit'?'grab':'default'};canvas.addEventListener('pointerup',releaseOrbit);canvas.addEventListener('pointercancel',releaseOrbit);canvas.addEventListener('lostpointercapture',releaseOrbit);
 }
-function updateLever(){let a=state,lever=$('lever'),text=a.emergency?'Emergency':notchLabels[a.notch+3];$('lever-grip').style.top=(9+(3-a.notch)*82/6)+'%';lever.setAttribute('aria-valuenow',a.notch);lever.setAttribute('aria-valuetext',text);lever.setAttribute('aria-disabled',a.ended||a.emergency);lever.classList.toggle('locked',a.ended||a.emergency)}
+function updateLever(){let a=state,lever=$('lever'),text=a.emergency?'Emergency':notchLabels[a.notch+3];$('lever-grip').style.top=(9+(3-a.notch)*82/6)+'%';lever.setAttribute('aria-valuenow',a.notch);lever.setAttribute('aria-valuetext',text);lever.setAttribute('aria-disabled',a.ended||a.emergency||a.turnbackPending!==null);lever.classList.toggle('locked',a.ended||a.emergency||a.turnbackPending!==null)}
 function updateDial(mph){$('dial-needle').style.transform='translate(-50%,0) rotate('+(45+clamp(mph,0,80)/80*270)+'deg)'}
 function drawMini(){let mini=$('mini'),ctx=mini.getContext('2d');if(!ctx)return;let w=mini.width,h=mini.height,margin=27;ctx.clearRect(0,0,w,h);ctx.fillStyle='#0e1e24';ctx.fillRect(0,0,w,h);
  let {minX:minx,maxX:maxx,minZ:minz,maxZ:maxz}=route.bounds,dx=Math.max(maxx-minx,10),dz=Math.max(maxz-minz,10),scale=Math.min((w-2*margin)/dx,(h-2*margin)/dz),cx=(minx+maxx)/2,cz=(minz+maxz)/2,px=p=>[w/2+(p[0]-cx)*scale,h/2+(p[1]-cz)*scale];ctx.strokeStyle='#263a41';ctx.lineWidth=1;for(let x=20;x<w;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}for(let y=20;y<h;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}

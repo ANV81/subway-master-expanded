@@ -1187,3 +1187,39 @@ clearance through the station, including private custom-save geometry
 when supplied. Offscreen rendering shows the Broad Street station
 between its independent approach and paired extension; Windows/browser
 validation remains necessary.
+
+
+## Drive 3D v0.8.3: marked terminal turnbacks and buffers
+
+The map snapshot now preserves terminal markings at served visits of a
+closed itinerary. Only an arrival and departure along the same physical
+edge in opposite directions trigger a cab change. The physical buffer
+requires a one-edge dead-end node in the authored network, rather than
+a station name, service endpoint label or generic loop seam. An
+independent balloon or shared through station therefore does not acquire
+a bumper across a continuing track.
+
+The renderer merges opposite directed lanes into one inferred terminal
+lead, deduplicates running rails, extends the lead beyond the marker and
+adds a red-and-white buffer block. It anchors platform decks and station
+props to the actual shared lead, suppresses malformed cross-turn scenery,
+and samples the vehicle and camera using the arrival or departure
+tangent. Dimensions are schematic, not surveyed. The normal single
+circuit finish at the selected departure remains unchanged.
+
+Terminal stop protection prevents a manual overrun. After boarding and
+door closure, the cab-change interlock holds the train still for two
+seconds and switches driving ends without teleporting the consist along
+the track. Auto drive resumes toward the next visit; manual drive waits
+for power. Simulated lead trains change ends too, with approaching
+traffic held outside the occupied terminal throat.
+
+Regression coverage includes the map snapshot bridge, deduplicated
+terminal rails, buffer meshes, stable consist position, opposite cab
+heading, player/AI turnbacks, manual stop protection and completed
+automatic circuits. Private-save validation of the actual 14.87 km NLR
+itinerary exercised 27 starting visits and 52 intermediate cab changes
+with no skipped stops (traffic disabled for these full circuit runs).
+Offscreen renders confirm both South St and Verona Av buffers; live
+Windows/browser validation is still necessary. The private save is not
+included in the repository.

@@ -31,6 +31,11 @@ module.exports=function testCustomDriveNetwork(run){
             assert(!pieces.some(p=>p.lane===lane&&(side?p.hi>lane.length-lead.length+1e-5:p.lo<lead.length-1e-5)),
                 route.name+' duplicated shared lead mesh');
         }
+        for(const st of route.turnbackStops.filter(st=>st.bufferStop)){
+            assert(net.terminalBuffers.some(b=>b.node===st.id),route.name+' marked physical terminal buffer');
+            const i=route.stops.indexOf(st);
+            if(i<route.stops.length-1)assert(model.turnbackDeparture(route,i)>st.s,route.name+' cab change');
+        }
         for(const node of net.pairedStationJunctions){
             pairedStations++;
             const lanes=[...net.nodes.get(node)].flatMap(i=>net.edges[i].lanes).filter(l=>l.pairedApproaches[l.from===node?0:1]);

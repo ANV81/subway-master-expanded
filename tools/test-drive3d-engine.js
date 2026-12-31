@@ -300,6 +300,81 @@ assert(run('route.useNetwork&&route.wrapLoop'));
 assert(run('chunkCache.has(chunkIndex(total-.0001))&&chunkCache.has(chunkIndex(0))'),'Complete scenery is loaded on both sides of a network circuit seam');
 assert(run('chunkCache.size<=MAX_SCENE_CHUNKS&&Array.from(chunkCache.values()).every(ch=>(ch.platformObjects||[]).every(p=>ch.platformDecks.get(p.key).some(r=>r.lo<=p.lo+.001&&r.hi>=p.hi-.001)))'));
 }
+// A retraced terminal inside a closed route is a real stopping and
+// changing-ends event, not an instant reversal of the front of the train.
+{
+const a=[40.75,-73.98],b=[40.754,-73.98],c=[40.758,-73.98],path=[a,b,c,b,a],ids=[10,11,12,11,10];
+// Exercise the map-to-viewer bridge with real terminal marking logic. A
+// marked shared through stop must not get a cab change or a buffer.
+const coords=new Map([[10,a],[11,b],[12,c]]);
+const station=id=>({active:true,name:'Stop '+id,marker:{getLatLng:()=>({lat:coords.get(id)[0],lng:coords.get(id)[1]})}});
+const line={id:1,name:'Synthetic terminal export',html:'T',css:'',category:'light_rail',
+    draw_map:ids,loop_path:{points:ids,direction:'forward',terminals:[10,11,12]},
+    tracks:[{},{},{},{}],track_reversed:[false,false,true,true]};
+const bridge=vm.createContext({line,N_lines:[line],$:()=>{},window:{addEventListener(){}},
+    trip_trace_service_route:()=>ids.slice(1).map((to,i)=>({from:ids[i],to,line,parts:[{from:ids[i],to,track:line.tracks[i]}]})),
+    trip_trace_station:station,get_track_point:station,get_route_category:r=>r.category,
+    bullet_text:()=>line.html,is_diamond_bullet:()=>false,trip_trace_distance:()=>440,
+    track_edge_key:(u,v)=>[u,v].sort().join(':')});
+for(const file of ['subway-loop.js','subway-drive.js'])
+    vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../js',file),'utf8'),bridge);
+bridge.drive3d_part_sampler=part=>({length:440,position:t=>{
+    const u=coords.get(part.from),v=coords.get(part.to);
+    return {lat:u[0]+(v[0]-u[0])*t,lng:u[1]+(v[1]-u[1])*t};
+}});
+const exported=JSON.parse(vm.runInContext('JSON.stringify(drive3d_snapshot(line,false))',bridge));
+assert(exported.network,'A standalone physical turnback also exports a shared network');
+assert.deepEqual(exported.stops.filter(st=>st.turnback).map(st=>st.id),[10,12,10]);
+assert(exported.stops.filter(st=>st.id===11).every(st=>st.terminal&&!st.turnback&&!st.bufferStop));
+assert.equal(model.build(exported).network.terminalBuffers.length,2);
+const terminalLoop={version:1,service:{...fixture.service,category:'light_rail',name:'Marked terminal circuit',closed:true},
+ path,stops:path.map((p,i)=>({id:ids[i],name:'Stop '+ids[i],pointIndex:i,lat:p[0],lng:p[1],
+    terminal:ids[i]!==11,turnback:ids[i]!==11,bufferStop:ids[i]!==11})),
+ network:{edges:[{a:10,b:11,path:[a,b],services:[[1],[1]]},{a:11,b:12,path:[b,c],services:[[1],[1]]}],
+ visits:[[0,1,0,0],[1,2,1,0],[2,3,1,1],[3,4,0,1]],links:[[0,0,1,0],[1,1,0,1]]}};
+const terminal=model.build(terminalLoop),ops=require('../drive3d/operations.js').build(terminal),at=terminal.stopD[2];
+assert.equal(terminal.network.terminalBuffers.length,2);
+assert.equal(terminal.trackStart,0);assert.equal(terminal.trackEnd,terminal.total);
+assert(!terminal.wrapLoop,'A retraced terminal is not a through seam');
+for(const buffer of terminal.network.terminalBuffers){
+ const lane=buffer.lane,opposite=terminal.network.edges[lane.edge].lanes.find(l=>l!==lane),shared=lane.terminalApproaches[1].length;
+ const pieces=[...terminal.network.cells.values()].flatMap(c=>c.pieces);
+ assert(pieces.some(p=>p.lane===lane&&p.hi>lane.length+10),'Track continues to the visible buffer');
+ assert(!pieces.some(p=>p.lane===opposite&&p.lo<shared-.0001),'Do not draw the same terminal rail twice');
+ for(let d=0;d<=shared;d+=5){
+  const p=model.lanePose(lane,lane.length-d),q=model.lanePose(opposite,d);
+  assert(Math.hypot(p.x-q.x,p.z-q.z)<.0001);
+ }
+}
+assert.equal(model.sceneAt(terminal,at-20).layout,'single');
+assert.equal(model.sceneAt(terminal,at+20).layout,'single');
+const depart=model.turnbackDeparture(terminal,2),length=terminal.carCount*16.65-.55;
+const p=model.vehiclePoseAt(terminal,at-length/2,at),q=model.vehiclePoseAt(terminal,depart-length/2,depart);
+assert(Math.hypot(p.x-q.x,p.z-q.z)<.005,'Consist stays on the same physical track when the cab changes');
+assert(p.fx*q.fx+p.fz*q.fz<-.99,'The cab changes to the opposite driving direction');
+const arriving=model.vehiclePoseAt(terminal,at+10,at);
+assert(Math.hypot(arriving.x-model.vehiclePoseAt(terminal,at,at).x,arriving.z-model.vehiclePoseAt(terminal,at,at).z)>9.9);
+const leading={s:at,speed:0,accel:0,target:2,doors:false,doorAnim:0,dwell:0,active:true};
+const trafficOps=require('../drive3d/operations.js');
+trafficOps.updateLead(ops,leading,.025);assert(leading.doors&&leading.turnbackPending===2);
+for(let i=0;i<1000&&leading.turnbackPending!=null;i++)trafficOps.updateLead(ops,leading,.025);
+assert(Math.abs(leading.s-depart)<.001,'AI also changes cabs after dwell');
+assert(trafficOps.authority(ops,at-190,leading).stop<at-100,'Hold arriving traffic outside an occupied terminal throat');
+sandbox.terminalLoop=terminalLoop;
+run('configureRoute(terminalLoop);buildSignAtlas();trafficEnabled=false;lead=null;state.s=stopD[2]-1;state.target=2;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');
+assert(run('Array.from(networkCache.values()).some(c=>c.bumpers>0)'),'Buffer mesh actually uploaded');
+run('handleDoors()');
+assert(run('state.doors&&state.speed===0'));
+run('handleDoors();setNotch(3);update(.1)');
+assert(run('state.turnbackPending===2&&state.speed===0&&state.notch===0'));
+run('for(let i=0;i<40;i++)update(.1);updateUI();render()');
+assert(run('state.turnbackPending===null&&state.turnbacks===1&&state.target===3&&state.speed===0'));
+assert(run('Math.abs(state.s-BNSDriveRoute.turnbackDeparture(route,2,stopD[2]-1))<.001'));
+run('configureRoute(terminalLoop);trafficEnabled=false;lead=null;state.s=stopD[2]-3;state.target=2;state.speed=6;state.notch=3;for(let i=0;i<800;i++)update(.025)');
+assert(run('state.s<=stopD[2]+.000001&&state.speed===0&&state.target===2&&!state.ended'),'Terminal protection prevents an overrun even with manual power held');
+run('configureRoute({...terminalLoop,departureIndex:1});buildSignAtlas();trafficEnabled=false;lead=null;state.auto=true;for(let i=0;i<150000&&!state.ended;i++)update(.025);updateUI()');
+assert(run('state.ended&&state.missed===0&&state.served===route.stops.length-1&&state.turnbacks===2'),'One complete automatic circuit includes both internal terminal reversals');
+}
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks and skipped-station door checks passed.');

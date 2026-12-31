@@ -24,6 +24,97 @@
         const radius=(l+r)/(2*angle);
         return clamp(Math.floor(Math.sqrt(radius*1.05)/MPH/5)*5,10,max);
     }
+
+    // Two distant visits can occupy the same physical rail or intersect at
+    // a switch. Build paired conflict intervals in world coordinates, not
+    // the monotonically increasing itinerary distance. Adjacent 4 m lanes
+    // are intentionally separate. Grade-separated crossings are separate.
+    function physicalConflicts(route){
+        if(!route.useNetwork&&!route.closed)return [];
+        const STEP=2.5,R=3.8,CELL=5,grid=new Map(),pairs=new Map(),L=route.carCount*16.65;
+        const terminal=route.turnbackStops.filter(st=>st.bufferStop&&route.useNetwork).map(st=>{
+            const a=Route.networkVisit(route,Math.max(0,st.s-.001)),b=Route.networkVisit(route,Math.min(route.total,st.s+.001));
+            const ar=a.lane.terminalApproaches[1],br=b.lane.terminalApproaches[0];
+            return {id:st.id,lo:st.s-(ar?ar.reach*(a.hi-a.lo)/a.lane.length:0)-8,
+                hi:st.s+(br?br.reach*(b.hi-b.lo)/b.lane.length:0)+8};
+        });
+        const nodeAt=s=>terminal.find(t=>s>=t.lo&&s<=t.hi)?.id;
+        const n=Math.ceil(route.total/STEP);
+        for(let i=0;i<=n;i++){
+            const s=Math.min(i*STEP,route.total),p=Route.samplesAt(route,s),y=Route.elevation(route,s);
+            const v=route.useNetwork?Route.networkVisit(route,s):null;
+            const visit=v?v.lo:Math.floor(s/100);
+            const cx=Math.floor(p.x/CELL),cz=Math.floor(p.z/CELL);
+            const node=nodeAt(s);
+            for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++){
+                for(const q of grid.get(x+','+z)||[]){
+                    if(s-q.s<L+15||Math.abs(y-q.y)>2.8||Math.hypot(p.x-q.x,p.z-q.z)>=R)continue;
+                    // Terminal switches and berths have their own lock.
+                    if(node!==undefined&&node===q.node)continue;
+                    const key=q.visit+':'+visit;
+                    let c=pairs.get(key);
+                    if(!c){c={a0:q.s,a1:q.s,b0:s,b1:s};pairs.set(key,c);}
+                    else {c.a0=Math.min(c.a0,q.s);c.a1=Math.max(c.a1,q.s);c.b0=Math.min(c.b0,s);c.b1=Math.max(c.b1,s);}
+                }
+            }
+            const key=cx+','+cz;if(!grid.has(key))grid.set(key,[]);grid.get(key).push({...p,s,y,visit,node});
+        }
+        return [...pairs.values()].map(c=>({a0:Math.max(0,c.a0-25),a1:Math.min(route.total,c.a1+25),b0:Math.max(0,c.b0-25),b1:Math.min(route.total,c.b1+25)}));
+    }
+    function terminalZones(route){
+        if(!route.useNetwork)return [];
+        const L=route.carCount*16.65;
+        return route.turnbackStops.filter(st=>st.bufferStop).map(st=>{
+            const term=route.network.terminals.get(st.id);
+            const a=Route.networkVisit(route,Math.max(0,st.s-.001)),b=Route.networkVisit(route,Math.min(route.total,st.s+.001));
+            const ar=a.lane.to===st.id?a.lane.terminalApproaches[1]:null,br=b.lane.from===st.id?b.lane.terminalApproaches[0]:null;
+            const arScale=ar?(a.hi-a.lo)/a.lane.length:1,brScale=br?(b.hi-b.lo)/b.lane.length:1;
+            return {st,count:term?.count||1,enter:st.s-(ar?.reach||0)*arScale-14,
+                parkedFrom:st.s-(ar?.length||0)*arScale+L+5,parkedTo:st.s+(br?br.length*brScale-5:.01),
+                exit:st.s+((br?.reach||0)+L)*brScale+14};
+        });
+    }
+    const berthAt=(train,z)=>train?.berths?.[z.st.s]||0;
+    const inside=(train,z)=>!!train&&train.s>=z.enter&&train.s<=z.exit;
+    const parked=(train,z)=>inside(train,z)&&train.s>=z.parkedFrom&&train.s<=z.parkedTo&&train.speed<.3;
+    const occupying=(ops,train,z)=>ops.terminals.find(q=>q.st.id===z.st.id&&inside(train,q));
+    // The route is locked before entering the turnout. A second berth is
+    // granted only if the leader is stopped completely behind the throat.
+    function dispatch(ops,player,lead){
+        if(!player||!lead?.active)return;
+        player.berths||={};lead.berths||={};
+        for(const z of ops.terminals){
+            if(z.count!==2||player.s<z.enter-26||player.s>=z.enter||player.berths[z.st.s]!==undefined)continue;
+            const other=occupying(ops,lead,z);
+            if(other&&parked(lead,other)&&(lead.doors||lead.turnbackPending!=null)){
+                player.berths[z.st.s]=1-berthAt(lead,other);
+            }
+        }
+    }
+    // The train body is rendered as rigid cars. Use the same car samples
+    // to reject physical overlap even when itinerary distances disagree.
+    function physicalOverlap(route,a,b){
+        if(!a||!b?.active)return false;
+        const pose=(train,s)=>route.useNetwork?Route.vehiclePoseAt(route,s,train.s,train.berths):Route.samplesAt(route,s);
+        const p=pose(a,a.s),q=pose(b,b.s),L=route.carCount*16.65;
+        if(Math.hypot(p.x-q.x,p.z-q.z)>2*L+20)return false;
+        function cars(t){
+            const arr=[];
+            for(let i=0;i<route.carCount;i++){
+                const mid=t.s-8.15-i*16.65,c=pose(t,mid),u=pose(t,mid-6.7),v=pose(t,mid+6.7),n=Math.hypot(v.x-u.x,v.z-u.z)||1;
+                arr.push({x:c.x,z:c.z,y:Route.elevation(route,mid),fx:(v.x-u.x)/n,fz:(v.z-u.z)/n});
+            }
+            return arr;
+        }
+        for(const u of cars(a))for(const v of cars(b)){
+            if(Math.abs(u.y-v.y)>3.55||Math.hypot(u.x-v.x,u.z-v.z)>18)continue;
+            const axes=[[u.fx,u.fz],[-u.fz,u.fx],[v.fx,v.fz],[-v.fz,v.fx]];
+            if(axes.every(([x,z])=>Math.abs((u.x-v.x)*x+(u.z-v.z)*z)<
+                8.25*(Math.abs(u.fx*x+u.fz*z)+Math.abs(v.fx*x+v.fz*z))+
+                1.47*(Math.abs(-u.fz*x+u.fx*z)+Math.abs(-v.fz*x+v.fx*z))))return true;
+        }
+        return false;
+    }
     function build(route){
         const profile={...PROFILES[route.category]||PROFILES.unassigned};
         const spacing=Math.max(150,route.carCount*16.65+50);
@@ -38,7 +129,7 @@
         // Backward propagation ensures automation brakes before lower limits,
         // rather than waiting until it has already entered the restricted curve.
         for(let i=n-2;i>=0;i--)envelope[i]=Math.min(limits[i],Math.sqrt(envelope[i+1]**2+2*.65*STEP));
-        return {profile,spacing,limits,envelope,route};
+        return {profile,spacing,limits,envelope,route,conflicts:physicalConflicts(route),terminals:terminalZones(route)};
     }
     function limitAt(ops,s){
         const i=clamp(Math.floor(s/STEP),0,ops.limits.length-1);
@@ -61,30 +152,37 @@
         if(boundary>=ops.route.total)return {s:null,aspect:'clear',distance:Infinity};
         return {s:boundary,aspect:signalAspect(ops,boundary,lead),distance:boundary-s};
     }
-    function authority(ops,s,lead){
-        const next=nextSignal(ops,s,lead);
+    function authority(ops,s,lead,player=null){
+        let next=nextSignal(ops,s,lead);
         let stop=Infinity;
         if(lead&&lead.active){
             // Protect the rear of the leading train even on a very short
             // block or when it is in the same block as the player.
             stop=lead.s-ops.route.carCount*16.65-25;
-            // A train departing a dead-end stub physically approaches
-            // the next arriving train on the shared terminal lead.
-            // Reserve the complete throat until the leading consist clears.
-            for(const st of ops.route.turnbackStops){
-                if(!st.bufferStop||st.s<=s||st.s>=ops.route.total||!ops.route.useNetwork)continue;
-                const v=Route.networkVisit(ops.route,st.s-.001),a=v.lane.terminalApproaches[1];
-                const w=Route.networkVisit(ops.route,st.s+.001),b=w.lane.terminalApproaches[0];
-                if(!a||!b)continue;
-                const enter=st.s-a.reach*(v.hi-v.lo)/v.lane.length,clear=st.s+(b.reach+ops.route.carCount*16.65)*(w.hi-w.lo)/w.lane.length;
-                if(lead.s>=enter&&lead.s<clear)stop=Math.min(stop,enter-5);
+            let separate=false;
+            // Terminal occupancy is physical, including different visits
+            // at the start/end seam. Reserve the throat until the train's
+            // rear clears it. Opposite berthed trains may coexist.
+            for(const z of ops.terminals){
+                if(s>z.exit||s<z.enter-ops.spacing*4)continue;
+                const other=occupying(ops,lead,z);if(!other)continue;
+                const different=z.count===2&&player?.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
+                if(different&&s<=z.st.s&&(s>=z.parkedFrom||lead.s>=other.parkedFrom&&lead.s<=other.parkedTo)){separate=true;stop=Infinity;next={s:z.st.s,aspect:'clear',distance:z.st.s-s};}
+                else if(different&&s>z.st.s&&s<=z.parkedTo){separate=true;stop=z.parkedTo;}
+                else if(s<z.enter)stop=Math.min(stop,z.enter-1);
             }
-            if(next.s!==null){
+            const L=ops.route.carCount*16.65;
+            for(const c of ops.conflicts){
+                if(s<c.a0&&lead.s>=c.a0&&lead.s-L<=c.b1)stop=Math.min(stop,c.a0-1);
+            }
+            if(!separate&&next.s!==null){
                 for(let b=next.s;b<ops.route.total&&b<=next.s+ops.spacing*3;b+=ops.spacing){
                     if(signalAspect(ops,b,lead)==='stop'){stop=Math.min(stop,b-4);break;}
                 }
             }
         }
+        if(Number.isFinite(stop)&&stop>=s&&stop-s<ops.spacing&&
+            (next.s===null||stop<next.s-4))return {next:{s:stop,aspect:'stop',distance:stop-s},stop,remaining:stop-s};
         return {next,stop,remaining:stop-s};
     }
     function stopSpeed(distance,margin=.8){
@@ -92,8 +190,8 @@
         if(distance<=margin)return 0;
         return Math.sqrt(2*.64*Math.max(0,distance-margin));
     }
-    function targetSpeed(ops,s,station,lead){
-        const auth=authority(ops,s,lead);
+    function targetSpeed(ops,s,station,lead,player=null){
+        const auth=authority(ops,s,lead,player);
         let speed=Math.min(permittedAt(ops,s)-.22,stopSpeed(station-s),stopSpeed(auth.remaining,1.2));
         // Approach a yellow aspect at a restrained speed. It is then safe to
         // obey the red block further ahead without abrupt emergency braking.
@@ -130,16 +228,35 @@
         if(next.s===null)return null;
         const min=Math.max(start+trainLength+55,next.s+trainLength+8);
         if(min>=ops.route.total-10)return null;
+        const unsafe=front=>ops.conflicts.some(c=>start>=c.a0&&start-trainLength<=c.a1&&front>=c.b0&&front-trainLength<=c.b1);
         const i=Route.upperStop(ops.route,min);
-        if(i<d.length&&d[i]-start<365&&i<d.length-1&&!ops.route.stops[i].turnback)
+        if(i<d.length&&d[i]-start<365&&i<d.length-1&&!ops.route.stops[i].turnback&&!unsafe(d[i]))
             return {s:d[i],speed:0,accel:0,target:i+1,dwell:ops.profile.dwell+5,doors:true,doorAnim:1,active:true,finishing:false,turnbackPending:null};
         const front=Math.min(ops.route.total-5,Math.max(min,start+trainLength+150));
         // Do not initialize a train halfway through a terminal's shared
         // throat or on its returning lane while the player is approaching.
-        if(ops.route.turnbackStops.some(st=>st.s>start&&Math.abs(front-st.s)<trainLength+135))return null;
+        if(unsafe(front)||ops.route.turnbackStops.some(st=>st.s>start&&Math.abs(front-st.s)<trainLength+135))return null;
         return {s:front,speed:0,accel:0,target:Route.upperStop(ops.route,front),dwell:0,doors:false,doorAnim:0,active:true,finishing:false,turnbackPending:null};
     }
-    function updateLead(ops,lead,dt){
+    function leadConflictStop(ops,lead,player){
+        if(!player)return Infinity;
+        let stop=Infinity,L=ops.route.carCount*16.65;
+        for(const z of ops.terminals){
+            if(!inside(player,z)&&!(player.berths?.[z.st.s]!==undefined&&player.s>=z.enter-26&&player.s<z.enter))continue;
+            for(const other of ops.terminals){
+                if(other.st.id!==z.st.id||lead.s>other.exit)continue;
+                const alt=z.count===2&&player.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
+                if(alt&&lead.s>=other.parkedFrom&&lead.s<=other.parkedTo&&player.s<z.parkedFrom){
+                    stop=Math.min(stop,other.parkedTo);
+                }else if(!alt&&lead.s<other.enter&&lead.s>other.enter-ops.spacing*4)stop=Math.min(stop,other.enter-1);
+            }
+        }
+        for(const c of ops.conflicts){
+            if(lead.s<c.b0&&player.s>=c.a0&&player.s-L<=c.a1)stop=Math.min(stop,c.b0-1);
+        }
+        return stop;
+    }
+    function updateLead(ops,lead,dt,player=null){
         if(!lead||!lead.active)return;
         let goal=lead.doors?1:0;
         lead.doorAnim=clamp(lead.doorAnim+Math.sign(goal-lead.doorAnim)*Math.min(Math.abs(goal-lead.doorAnim),dt*1.8),0,1);
@@ -151,21 +268,26 @@
         if(lead.doorAnim>.025)return;
         if(lead.turnbackPending!=null){
             if((lead.turnbackDelay-=dt)>0)return;
-            lead.s=Route.turnbackDeparture(ops.route,lead.turnbackPending,lead.s);
+            const old=lead.s;lead.s=Route.turnbackDeparture(ops.route,lead.turnbackPending,lead.s);
+            if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;return;}
             lead.turnbackPending=null;lead.speed=0;lead.accel=0;return;
         }
         const d=ops.route.stopD,station=d[lead.target];
         if(lead.target>=d.length){lead.active=false;return;}
-        if(station-lead.s<=1.3&&lead.speed<.28){
+        if(station-lead.s<=1.3&&lead.speed<.28&&station<=leadConflictStop(ops,lead,player)){
+            const old=lead.s;lead.s=station;if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;return;}
             lead.s=station;lead.speed=0;lead.accel=0;lead.doors=true;lead.dwell=ops.profile.dwell+3;
             const visit=lead.target++;lead.finishing=lead.target>=d.length;
             if(!lead.finishing&&ops.route.stops[visit].turnback){lead.turnbackPending=visit;lead.turnbackDelay=2;}
             return;
         }
-        stepMotion(ops,lead,autoNotch(lead.speed,targetSpeed(ops,lead.s,station,null)),dt);
+        const hold=leadConflictStop(ops,lead,player),old=lead.s;
+        stepMotion(ops,lead,autoNotch(lead.speed,Math.min(targetSpeed(ops,lead.s,station,null),stopSpeed(hold-lead.s,1.2))),dt);
+        if(lead.s>hold){lead.s=Math.max(old,hold-.1);lead.speed=0;lead.accel=0;}
+        if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;lead.speed=0;lead.accel=0;}
         // Low-speed final approach is deliberately clamped to the stopping
         // marker. This also handles extremely close authored stations.
         if(lead.s>=station){lead.s=station;lead.speed=0;lead.accel=0;}
     }
-    return {MPH,build,limitAt,permittedAt,signalAspect,nextSignal,authority,stopSpeed,targetSpeed,autoNotch,stepMotion,createLead,updateLead};
+    return {MPH,build,dispatch,physicalOverlap,limitAt,permittedAt,signalAspect,nextSignal,authority,stopSpeed,targetSpeed,autoNotch,stepMotion,createLead,updateLead};
 });

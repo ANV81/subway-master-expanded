@@ -15,7 +15,11 @@ module.exports=function testCustomDriveNetwork(run){
         networks++;
         const net=route.network;
         const pieces=[...net.cells.values()].flatMap(c=>c.pieces);
-        assert.equal(net.lanes.size,net.edges.reduce((a,e)=>a+e.services.filter(s=>s.length).length,0));
+        assert.equal(net.lanes.size,net.edges.reduce((n,e)=>n+e.lanes.length,0));
+                for(const e of net.edges)for(const dir of [0,1]){
+                    const ids=e.lanes.filter(l=>l.dir===dir).flatMap(l=>l.services);
+                    assert.deepEqual(ids.slice().sort((a,b)=>a-b),e.services[dir].slice().sort((a,b)=>a-b),'Each directional service is assigned once to a physical track group');
+                }
         for(const [a,b] of net.stitched){
             const u=net.lanes.get(a),v=net.lanes.get(b);
             assert(close(model.lanePose(u,u.length),model.lanePose(v,0)),route.name+' joined rail centers');

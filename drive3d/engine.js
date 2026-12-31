@@ -59,9 +59,9 @@ function pose(s){if(route.useNetwork){
     return {p:[p.x,elevation(s),p.z],f:[p.fx,0,p.fz],r:[p.rx,0,p.rz]};
 }let p=horizontal(s),a=horizontal(s-2),b=horizontal(s+2),f=norm([b[0]-a[0],0,b[1]-a[1]]);if(!Math.hypot(f[0],f[2])){f=norm([b[0]-p[0],0,b[1]-p[1]]);if(!Math.hypot(f[0],f[2]))f=[0,0,-1]}return {p:[p[0],elevation(s),p[1]],f,r:[-f[2],0,f[0]]}}
 function point(s,x,y,absolute=false){let p=pose(s);return [p.p[0]+p.r[0]*x,absolute?y:p.p[1]+y,p.p[2]+p.r[2]*x]}
-function vehiclePose(anchor,s){
+function vehiclePose(anchor,s,train=state){
     if(!route.useNetwork)return pose(s);
-    const p=BNSDriveRoute.vehiclePoseAt(route,s,anchor);
+    const p=BNSDriveRoute.vehiclePoseAt(route,s,anchor,train?.berths);
     return {p:[p.x,elevation(s),p.z],f:[p.fx,0,p.fz],r:[p.rx,0,p.rz]};
 }
 function vehiclePoint(anchor,s,x,y){
@@ -152,7 +152,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     }else if(grade<-2.3&&!lane.selected){
         // Branch tunnel lining stays open near an actual junction so the
         // other running rails can be seen leaving the main bore.
-        if(!(j.has(lane.from)&&s<70||j.has(lane.to)&&e>lane.length-70)){
+        if(!(j.has(lane.from)&&s<Math.max(70,(lane.leads[0]?.reach||0)+25)||j.has(lane.to)&&e>lane.length-Math.max(70,(lane.leads[1]?.reach||0)+25))){
             for(const x of [-2.6,2.6])networkPrism(lane,s,e,x-.14,x+.14,-.35,5.5,[.35,.37,.36],16);
             networkPrism(lane,s,e,-2.74,2.74,5.5,5.72,[.32,.34,.33],16);
         }
@@ -447,11 +447,11 @@ for(let s=start;s<end;){
  flat(s,e,left-3,right+2.3,-1.32,[.23,.26,.27],true,10);flat(s,e,mid-.04,mid+.04,-1.29,[.76,.67,.29],true);
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
- if(station){for(let x of platforms){recordDeck(station,x,s,e);let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
- if((profile.layout==='four'||profile.layout==='outside-express')&&station.served)prism(s,e,x>0?x1-.33:x0,x>0?x1:x0+.33,1.14,1.19,warning,false,11);
+ if(station){for(let x of platforms){const terminalIsland=route.useNetwork&&route.network.terminals.get(station.id)?.count===2;recordDeck(station,x,s,e);let x0=x-1.72,x1=x+1.72;prism(s,e,x0,x1,-.35,1.13,concrete,false,12);flat(s,e,x0,x1,1.137,walk,false,5);prism(s,e,x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,false,11);
+ if(terminalIsland||(profile.layout==='four'||profile.layout==='outside-express')&&station.served)prism(s,e,x>0?x1-.33:x0,x>0?x1:x0+.33,1.14,1.19,warning,false,11);
  if(!under){let inside=x>0?x0:x1,outside=x>0?x1:x0;prism(s,e,inside-.07,inside+.07,4.2,4.46,steelDark);prism(s,e,outside-.07,outside+.07,4.53,4.78,steelDark);
  let a=point(s,x0,x>0?4.36:4.70),b=point(s,x1,x>0?4.70:4.36),c=point(e,x1,x>0?4.70:4.36),d=point(e,x0,x>0?4.36:4.70);quad(a,b,c,d,roof,13);quad(vadd(d,[0,.08,0]),vadd(c,[0,.08,0]),vadd(b,[0,.08,0]),vadd(a,[0,.08,0]),shade(roof,1.2),13);
- prism(s,e,outside-.06,outside+.06,1.17,1.27,steelDark);prism(s,e,outside-.06,outside+.06,2.18,2.28,steel);prism(s,e,outside-.035,outside+.035,1.68,1.73,steel);
+ if(!terminalIsland){prism(s,e,outside-.06,outside+.06,1.17,1.27,steelDark);prism(s,e,outside-.06,outside+.06,2.18,2.28,steel);prism(s,e,outside-.035,outside+.035,1.68,1.73,steel);}
  }else{prism(s,e,x0,x1,5.35,5.46,[.5,.51,.49],false,12)}}}
  sceneAnchor=null;s=e;
 }
@@ -598,10 +598,11 @@ function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38
  cylBetween(point(s+.02,x,y+1.28),point(s+.02,x,y+1.38),.055,skin,0,8);
  let cen=point(s+.02,x,y+1.47),radx=.114;for(let i=0;i<6;i++){let t0=-Math.PI/2+i*Math.PI/6,t1=t0+Math.PI/6;for(let j=0;j<10;j++){let a=j*2*Math.PI/10,b=a+2*Math.PI/10;let p=(t,theta)=>vadd(cen,[radx*Math.cos(t)*Math.cos(theta),.151*Math.sin(t),radx*Math.cos(t)*Math.sin(theta)]);quad(p(t0,a),p(t0,b),p(t1,b),p(t1,a),i>=4?[.19,.15,.12]:skin);}}
 }
-function trainMesh(s,door=0){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
+function trainMesh(s,door=0,train=state){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
 let count=route.carCount,profile=sceneProfile(s),doorSide=profile.layout==='outside-express'||(route.platformPlans&&profile.platforms.length&&!profile.platforms.some(x=>x>0))?-1:1;
-
-for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=vehiclePose(s,mid),a=vehiclePose(s,mid-6.7).p,b=vehiclePose(s,mid+6.7).p,f=norm([b[0]-a[0],0,b[2]-a[2]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
+const terminal=ops.terminals.find(z=>s>=z.parkedFrom&&s<=z.parkedTo&&z.count===2);
+if(terminal)doorSide=(s<=terminal.st.s?1:-1)*(train?.berths?.[terminal.st.s]===1?-1:1);
+for(let i=0;i<count;i++){let front=s-.15-i*16.65,mid=front-8.0,A=vehiclePose(s,mid,train),a=vehiclePose(s,mid-6.7,train).p,b=vehiclePose(s,mid+6.7,train).p,f=norm([b[0]-a[0],0,b[2]-a[2]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(elevation(mid+6.7)-elevation(mid-6.7))/13.4;
 let pt=(x,y,z)=>[A.p[0]+r[0]*x+f[0]*z,A.p[1]+y+z*slope,A.p[2]+r[2]*x+f[2]*z];
 function bxl(x,y,z,w,h,l,c,mat=0){let x0=x-w/2,x1=x+w/2,z0=z-l/2,z1=z+l/2;let a=pt(x0,y,z0),b=pt(x1,y,z0),c1=pt(x1,y,z1),d=pt(x0,y,z1),e=pt(x0,y+h,z0),f=pt(x1,y+h,z0),g=pt(x1,y+h,z1),h1=pt(x0,y+h,z1);quad(e,f,g,h1,c,mat);quad(a,b,f,e,shade(c,.91),mat);quad(b,c1,g,f,c,mat);quad(c1,d,h1,g,shade(c,.89),mat);quad(d,a,e,h1,c,mat);quad(a,d,c1,b,shade(c,.78),mat);}
 function slice(y,x0,x1,z0,z1,c,mat){quad(pt(x0,y,z0),pt(x1,y,z0),pt(x1,y,z1),pt(x0,y,z1),c,mat)}
@@ -679,9 +680,11 @@ function drawOperationalSignals(s,day){
     if(signalCount)drawBuffer(signalBuffer,signalCount);
 }
 function drawLeadTrain(s,day){
-    if(!lead||!lead.active||lead.s-route.carCount*16.65>s+mix(200,565,day)||lead.s<s-110)return;
+    if(!lead||!lead.active)return;
+    const p=vehiclePose(s,s).p,q=vehiclePose(lead.s,lead.s,lead).p;
+    if(Math.hypot(p[0]-q[0],p[2]-q[2])>mix(200,565,day)+route.carCount*16.65)return;
     if(!Number.isFinite(leadAt)||Math.abs(lead.s-leadAt)>.65||Math.abs(lead.doorAnim-leadDoor)>.035){
-        const mesh=trainMesh(lead.s,lead.doorAnim);gl.bindBuffer(gl.ARRAY_BUFFER,trafficBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);
+        const mesh=trainMesh(lead.s,lead.doorAnim,lead);gl.bindBuffer(gl.ARRAY_BUFFER,trafficBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);
         leadCount=mesh.length/STRIDE;leadAt=lead.s;leadDoor=lead.doorAnim;
     }
     if(leadCount)drawBuffer(trafficBuffer,leadCount);
@@ -698,19 +701,20 @@ function setNotch(n,manual=true){if(state.ended||state.turnbackPending!==null)re
 function handleDoors(manual=true){if(state.ended||state.turnbackPending!==null)return;if(manual)state.auto=false;if(state.doors){state.doors=false;state.dwell=0;if(state.departPending){state.departPending=false;state.served++;const visit=state.target++;if(state.target>=stopD.length){state.ended=true;state.notch=0;setMessage('Run complete','All driving stops finished. Restart or return to the map to select another service.');return}if(route.stops[visit].turnback){state.turnbackPending=visit;state.turnbackDelay=2;state.notch=0;setMessage('Terminal turnback','Doors secured. Changing to the opposite cab.');return}setMessage('Ready to depart','Doors secured. Apply power when ready.')}return}if(state.speed>.12){setMessage('Door interlock','Stop the train before attempting to open the doors.');return}let dist=stopD[state.target]-state.s;if(Math.abs(dist)>8){setMessage('Not at a platform','Stop within 26 ft of the next station marker to open the doors.');return}state.doors=true;state.notch=0;state.speed=0;state.accel=0;state.accuracy=Math.abs(dist);state.departPending=true;state.dwell=ops.profile.dwell;setMessage(route.stops[state.target].terminal?'Terminal reached':'Platform stop served',route.stops[state.target].turnback?'Doors open. The train will change ends when the doors close.':'Doors open. Close them before departing.')}
 function setEmergency(){if(state.ended)return;if(state.emergency&&state.speed<.1){state.emergency=false;state.notch=0;setMessage('Emergency released','Train secure. Resume when ready.');return}state.auto=false;state.emergency=true;state.notch=-3;setMessage('Emergency brake','Full emergency braking applied. Release when stopped.')}
 function resetState(startIndex){
-    state={s:BNSDriveRoute.turnbackDeparture(route,startIndex),speed:0,accel:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,turnbackPending:null,turnbackDelay:0,turnbacks:0,accuracy:null,protected:false,elapsed:0,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']};
-    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
+    state={s:BNSDriveRoute.turnbackDeparture(route,startIndex),speed:0,accel:0,notch:0,doors:false,doorAnim:0,auto:false,emergency:false,paused:false,target:startIndex+1,startIndex,served:0,missed:0,ended:false,dwell:0,departPending:false,turnbackPending:null,turnbackDelay:0,turnbacks:0,accuracy:null,protected:false,berths:{},elapsed:0,message:['Ready to depart','Choose power or Auto drive. Stop within 26 ft of a station, then open the doors.']};
+    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;if(BNSDriveOps.physicalOverlap(route,state,lead))lead=null;leadAt=NaN;signalKey=null;
 }
 function toggleTraffic(){
     trafficEnabled=!trafficEnabled;
-    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
+    lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;if(BNSDriveOps.physicalOverlap(route,state,lead))lead=null;leadAt=NaN;signalKey=null;
     updateUI();render();
 }
-let departureSnapshot=null;
+let departureSnapshot=null,terminalTrackMode=2;
 function configureRoute(snapshot){
-    departureSnapshot=snapshot;
+    departureSnapshot=snapshot;terminalTrackMode=snapshot.terminalTracks===1?1:2;
+    $('terminal-tracks').value=String(terminalTrackMode);
     const i=Number.isInteger(snapshot.departureIndex)&&snapshot.departureIndex>=0&&snapshot.departureIndex<snapshot.stops.length-1?snapshot.departureIndex:0;
-    buildPath(BNSDriveRoute.rotateSnapshot(snapshot,i));
+    buildPath(BNSDriveRoute.rotateSnapshot({...snapshot,terminalTracks:terminalTrackMode},i));
     document.documentElement.style.setProperty('--route',route.color);
     document.documentElement.style.setProperty('--route-text',route.textColor);
     let bullet=$('top-bullet'),label=document.createElement('span');
@@ -722,6 +726,7 @@ function configureRoute(snapshot){
     const visits=new Map(),options=snapshot.stops.slice(0,-1);options.forEach(st=>visits.set(st.id,(visits.get(st.id)||0)+1));
     $('start').replaceChildren(...options.map((st,j)=>new Option(st.name+(visits.get(st.id)>1?' → '+snapshot.stops[j+1].name:''),j)));
     $('start').value=String(i);$('terrain').value='auto';
+    $('terminal-tracks').disabled=!route.turnbackStops.some(st=>st.bufferStop&&route.network?.terminals.get(st.id)?.length>=route.carCount*16.65+10);
     $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
     resetState(route.closed?0:i);
 }
@@ -733,25 +738,26 @@ function update(dt){
     a.doorAnim=clamp((a.doorAnim||0)+Math.sign(goal-(a.doorAnim||0))*Math.min(Math.abs(goal-(a.doorAnim||0)),dt*1.8),0,1);
     if(a.ended)return;
     a.elapsed+=dt;
-    BNSDriveOps.updateLead(ops,lead,dt);
+    BNSDriveOps.dispatch(ops,a,lead);
+    BNSDriveOps.updateLead(ops,lead,dt,a);
     let target=stopD[a.target],dist=target-a.s;
-    const auth=BNSDriveOps.authority(ops,a.s,lead);
+    const auth=BNSDriveOps.authority(ops,a.s,lead,a);
     if(a.doors){a.dwell=Math.max(0,a.dwell-dt);if(a.auto&&a.dwell<=0)handleDoors(false);a.speed=0;a.accel=0;a.protected=false;return;}
     if(a.doorAnim>.025){a.speed=0;a.accel=0;return;}
     if(a.turnbackPending!==null){
         a.speed=0;a.accel=0;a.notch=0;a.protected=false;
         if(a.emergency)return;
         if((a.turnbackDelay-=dt)>0)return;
-        a.s=BNSDriveRoute.turnbackDeparture(route,a.turnbackPending,a.s);a.turnbackPending=null;a.turnbacks++;
+        const old=a.s;a.s=BNSDriveRoute.turnbackDeparture(route,a.turnbackPending,a.s);if(BNSDriveOps.physicalOverlap(route,a,lead)){a.s=old;return;}a.turnbackPending=null;a.turnbacks++;
         meshAt=NaN;setMessage('Cab changed','Ready to depart in the opposite direction.');return;
     }
     if(a.auto){
-        if(dist<=1.3&&dist>=-1.3&&a.speed<.28){
+        if(dist<=1.3&&dist>=-1.3&&a.speed<.28&&target<=auth.stop){
             // Final low-speed positioning avoids stopping centimetres short
             // forever on very short authored segments.
-            a.s=target;a.speed=0;a.accel=0;handleDoors(false);return;
+            const old=a.s;a.s=target;if(BNSDriveOps.physicalOverlap(route,a,lead)){a.s=old;return;}a.speed=0;a.accel=0;handleDoors(false);return;
         }
-        const desired=BNSDriveOps.targetSpeed(ops,a.s,target,lead);
+        const desired=BNSDriveOps.targetSpeed(ops,a.s,target,lead,a);
         a.notch=BNSDriveOps.autoNotch(a.speed,desired);
     }
     const terminal=route.stops[a.target].turnback;
@@ -765,19 +771,22 @@ function update(dt){
     if((a.auto||terminal)&&a.s>=target&&target<=auth.stop){
         a.s=target;a.speed=0;a.accel=0;
     }
+    if(BNSDriveOps.physicalOverlap(route,a,lead)){a.s=old;a.speed=0;a.accel=0;a.protected=true;setMessage('Track occupied','Waiting for the other train to clear the route.');}
     if(a.s>=total+8){a.s=total+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return;}
     if(a.s>target+8&&a.target<stopD.length-1){a.missed++;a.target++;setMessage('Station missed','Continue to the next stop. Restart to practice this station.');}
     else if(a.s>target+8&&a.target===stopD.length-1){a.speed=0;a.notch=0;a.ended=true;setMessage('Terminal overrun','You passed the stopping marker. Restart to improve your braking.');}
 }
 function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stopD[a.target]-a.s:0,mph=Math.round(a.speed/0.44704),notch=a.emergency?'EMERG':notchLabels[a.notch+3];
- const limit=Math.round(BNSDriveOps.limitAt(ops,a.s)/BNSDriveOps.MPH),auth=BNSDriveOps.authority(ops,a.s,lead);
+ const limit=Math.round(BNSDriveOps.limitAt(ops,a.s)/BNSDriveOps.MPH),auth=BNSDriveOps.authority(ops,a.s,lead,a);
  $('limit').textContent=limit+' MPH';$('speed').textContent=mph;$('speed').style.color=mph>limit+1?'#ff9385':'';$('desk-speed').textContent=String(mph).padStart(2,'0')+' MPH';$('desk-notch').textContent=a.emergency?'E':a.notch===0?'N':a.notch>0?'P'+a.notch:'B'+(-a.notch);$('controller-name').textContent=notch;
  for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||a.turnbackPending!==null||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
  $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.turnbackPending!==null||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
- let name=a.ended?'Run ended':route.stops[a.target].name+(route.stops[a.target].terminal?' · Terminal':''); $('next-top').textContent=name;$('next-monitor').textContent=name;
+ let name=a.ended?'Run ended':route.stops[a.target].name+(route.stops[a.target].terminal?' · Terminal':'');
+ if(!a.ended&&route.network?.terminals.get(route.stops[a.target].id)?.count===2)name+=' · Track '+(1+(a.berths?.[route.stops[a.target].s]||0)); $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
- let y=elevation(a.s),p=sceneProfile(a.s);
- $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · express corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count===2&&a.s>=z.enter&&a.s<=z.exit);
+ $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · 4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ if(terminalZone)$('env').textContent='Two-track terminal · Track '+(1+(a.berths?.[terminalZone.st.s]||0))+' · approx.';
  if(route.useNetwork){
    const v=BNSDriveRoute.networkVisit(route,a.s),shared=new Set(route.network.edges[v.lane.edge].services.flat()).size;
    if(BNSDriveRoute.nearNetworkJunction(route,a.s,90))$('env').textContent+=' · junction';
@@ -788,7 +797,10 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  $('signal-aspect').setAttribute('data-aspect',aspect);
  $('signal-distance').textContent=signal.s===null?'End of route':Math.round(signal.distance*3.28084)+' ft ahead';
  $('traffic').textContent=trafficEnabled?'Traffic on':'Traffic off';$('traffic').setAttribute('aria-pressed',String(trafficEnabled));
- $('traffic-state').textContent=lead&&lead.active?Math.max(0,Math.round((lead.s-route.carCount*16.65-a.s)*3.28084))+' ft to train ahead':trafficEnabled?'Track clear':'Traffic disabled';
+ if(lead&&lead.active){
+   const u=vehiclePose(a.s,a.s,a).p,v=vehiclePose(lead.s,lead.s,lead).p,world=Math.hypot(u[0]-v[0],u[2]-v[2]),along=lead.s-a.s-route.carCount*16.65;
+   $('traffic-state').textContent=world+route.carCount*16.65<along||along<0?'Train nearby · '+Math.round(world*3.28084)+' ft':Math.max(0,Math.round(along*3.28084))+' ft to train ahead';
+ }else $('traffic-state').textContent=trafficEnabled?'Track clear':'Traffic disabled';
  $('dwell-time').textContent=a.turnbackPending!==null?'Changing cabs':a.doors?Math.ceil(a.dwell)+' s':a.protected?'Brake protection':a.auto?'Auto driving':'Manual';
  let percent=clamp(Math.round((a.s-stopD[a.startIndex])/(total-stopD[a.startIndex])*100),0,100);$('progress').style.width=percent+'%';$('progress-label').textContent=percent+'% of run · '+(Math.max(0,total-stopD[a.startIndex])/1000).toFixed(1)+' km';
  $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.protected?'Brake protection':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Waiting for signal':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.protected?'Speed or signal protection is applying braking.':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Automatic driving will resume when the block clears.':a.message[1];updateLever();updateDial(mph);drawMini();}
@@ -799,13 +811,13 @@ function restart(){
     if(!Number.isInteger(i)||i<0||i>=departureSnapshot.stops.length-1)i=0;
     if(departureSnapshot.service.closed){
         const terrain=route.terrain;
-        buildPath(BNSDriveRoute.rotateSnapshot(departureSnapshot,i));
+        buildPath(BNSDriveRoute.rotateSnapshot({...departureSnapshot,terminalTracks:terminalTrackMode},i));
         route.terrain=terrain;ops=BNSDriveOps.build(route);buildSignAtlas();
         resetState(0);
     }else resetState(i);
     buildScene();updateUI();render();
 }
-function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{route.terrain=$('terrain').value;ops=BNSDriveOps.build(route);buildScene();updateUI();render()};$('start').onchange=restart;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
+function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{route.terrain=$('terrain').value;ops=BNSDriveOps.build(route);buildScene();updateUI();render()};$('start').onchange=restart;$('terminal-tracks').onchange=()=>{terminalTrackMode=Number($('terminal-tracks').value)===1?1:2;restart()};window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
 let last=performance.now(),lastUI=0;
 function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}
 function setupControls(){

@@ -81,19 +81,68 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
             if(a===b||!track||!get_track_point(a)?.active||!get_track_point(b)?.active)return;
             var edge=graph.get(key);
             if(!edge){
-                edge={key,a,b,part:{from:a,to:b,track,reverse:!!r.track_reversed[i-1]},length:trip_trace_distance(a,b),services:[new Set(),new Set()]};
+                edge={key,a,b,part:{from:a,to:b,track,reverse:!!r.track_reversed[i-1]},length:trip_trace_distance(a,b),services:[new Set(),new Set()],express:[new Set(),new Set()]};
                 graph.set(key,edge);incident(a,key);incident(b,key);
             }
             var dir=Number((reverse?b:a)!==edge.a);
             edge.services[dir].add(r.id);parts.push({key,dir});
         }
         if(reverse)parts.reverse();
-        if(parts.length)journeys.push({parts,closed:loop_is_closed(r)});
+        if(parts.length)journeys.push({parts,closed:loop_is_closed(r),service:r.id,stops:new Set(r.stations||[])});
     }
     [line,...related].forEach(r=>{addJourney(r,false);addJourney(r,true);});
+    // Infer express/local groups only between common served stations on
+    // an actually shared, continuous directed corridor. A service identity
+    // is not itself a track: the distinction requires a real skipped stop.
+    if(category==='subway'){
+        for(var j of journeys)for(var k of journeys){
+            if(j.service===k.service)continue;
+            var positions=new Map(k.parts.map((p,i)=>[p.key+':'+p.dir,i]));
+            var common=-1,skipped=false,otherSkipped=false,prev=-2;
+            for(var i=0;i<j.parts.length;i++){
+                var p=j.parts[i],idx=positions.get(p.key+':'+p.dir),e=graph.get(p.key),from=p.dir?e.b:e.a,to=p.dir?e.a:e.b;
+                if(idx===undefined||idx!==prev+1){common=-1;skipped=false;otherSkipped=false;}
+                if(idx!==undefined){
+                    if(j.stops.has(from)&&k.stops.has(from)){common=i;skipped=false;otherSkipped=false;}
+                    if(common>=0){
+                        if(k.stops.has(to)&&!j.stops.has(to))skipped=true;
+                        if(j.stops.has(to)&&!k.stops.has(to))otherSkipped=true;
+                        if(j.stops.has(to)&&k.stops.has(to)){
+                            if(skipped&&!otherSkipped)for(var n=common;n<=i;n++)graph.get(j.parts[n].key).express[j.parts[n].dir].add(j.service);
+                            common=-1;skipped=false;otherSkipped=false;
+                        }
+                    }
+                }
+                prev=idx===undefined?-2:idx;
+            }
+        }
+        // At a four-track station fan, keep service groups separate through
+        // the platform on all incident approaches. A two-track branch is
+        // allowed to split into local/express just outside the station.
+        for(var [node,incident] of nodes){
+            if(incident.size<3||!Number.isInteger(node))continue;
+            var es=[...incident].map(key=>graph.get(key));
+            for(var dir=0;dir<2;dir++){
+                var expressServices=new Set(),localServices=new Set();
+                for(var e of es)for(var d=0;d<2;d++){
+                    if(Number((d?e.a:e.b)===node)!==dir||!e.express[d].size||e.express[d].size===e.services[d].size)continue;
+                    for(var id of e.services[d])(e.express[d].has(id)?expressServices:localServices).add(id);
+                }
+                if(!expressServices.size||!localServices.size)continue;
+                // Apply only to edges sharing both actual service groups.
+                for(var e of es)for(var d=0;d<2;d++){
+                    if(Number((d?e.a:e.b)===node)===dir)continue;
+                    var ex=[...e.services[d]].filter(id=>expressServices.has(id)),loc=[...e.services[d]].filter(id=>localServices.has(id));
+                    if(ex.length&&loc.length)for(var id of ex)e.express[d].add(id);
+                }
+            }
+        }
+    }
+    function slot(edge,dir,service){return edge.express[dir].size>0&&edge.express[dir].size<edge.services[dir].size&&edge.express[dir].has(service)?1:0;}
     // Directly shared routes can also run identically end-to-end. There
     // is no new branch mesh to draw in that case.
-    if(!terminalNetwork&&!Array.from(nodes.values()).some(es=>es.size>2))return null;
+    var expressNetwork=[...selected].some(key=>graph.get(key)?.express.some((g,i)=>g.size>0&&g.size<graph.get(key).services[i].size));
+    if(!terminalNetwork&&!expressNetwork&&!Array.from(nodes.values()).some(es=>es.size>2))return null;
     var distance=new Map(),queue=[],keep=new Set(selected);
     selected.forEach(key=>{var e=graph.get(key);if(e)for(var id of [e.a,e.b])if(!distance.has(id)){distance.set(id,0);queue.push([id,0]);}});
     // The bounded relaxation is independent of map zoom and does not
@@ -107,17 +156,18 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
             if(nd<=720&&(!distance.has(next)||nd<distance.get(next))){distance.set(next,nd);queue.push([next,nd]);}
         }
     }
-    if(keep.size>2400||!terminalNetwork&&!Array.from(keep).some(k=>!selected.has(k)))return null;
+    if(keep.size>2400||!terminalNetwork&&!expressNetwork&&!Array.from(keep).some(k=>!selected.has(k)))return null;
     var edges=[],index=new Map();
     for(var key of keep){
         var e=graph.get(key);if(!e)return null;
         var sampler=drive3d_part_sampler(e.part),n=Math.max(2,Math.min(4096,Math.ceil(Math.max(1,sampler.length)/DRIVE3D_SAMPLE_METRES))),path=[];
         for(var j=0;j<=n;j++){var p=sampler.position(j/n);path.push([p.lat,p.lng]);}
-        index.set(key,edges.length);edges.push({a:e.a,b:e.b,path,services:e.services.map(s=>Array.from(s).sort((a,b)=>a-b))});
+        index.set(key,edges.length);edges.push({a:e.a,b:e.b,path,services:e.services.map(s=>Array.from(s).sort((a,b)=>a-b)),express:e.express.map(s=>Array.from(s).sort((a,b)=>a-b))});
     }
     var visits=partSpans.map(p=>{
         var key=track_edge_key(p.from,p.to),edge=graph.get(key);
-        return [p.lo,p.hi,index.get(key),Number(p.from!==edge.a)];
+        var d=Number(p.from!==edge.a),g=slot(edge,d,line.id);
+        return g?[p.lo,p.hi,index.get(key),d,g]:[p.lo,p.hi,index.get(key),d];
     });
     var links=[],seen=new Set();
     journeys.forEach(function(journey){
@@ -125,11 +175,14 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
         for(var i=0;i<limit;i++){
             var a=parts[i],b=parts[(i+1)%n];
             if(a.key===b.key||!index.has(a.key)||!index.has(b.key))continue;
-            var link=[index.get(a.key),a.dir,index.get(b.key),b.dir],key=JSON.stringify(link);
+            var ga=slot(graph.get(a.key),a.dir,journey.service),gb=slot(graph.get(b.key),b.dir,journey.service);
+            var link=ga||gb?[index.get(a.key),a.dir,index.get(b.key),b.dir,ga,gb]:[index.get(a.key),a.dir,index.get(b.key),b.dir],key=JSON.stringify(link);
             if(!seen.has(key)){seen.add(key);links.push(link);}
         }
     });
-    return {edges,visits,links};
+    var stationServices=new Map();
+    for(var r of [line,...related])for(var id of r.stations||[]){if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
+    return {edges,visits,links,stationServices:[...stationServices]};
 }
 
 // Terminal markings are tied to actual served itinerary visits, not just

@@ -327,7 +327,7 @@ assert(exported.network,'A standalone physical turnback also exports a shared ne
 assert.deepEqual(exported.stops.filter(st=>st.turnback).map(st=>st.id),[10,12,10]);
 assert(exported.stops.filter(st=>st.id===11).every(st=>st.terminal&&!st.turnback&&!st.bufferStop));
 assert.equal(model.build(exported).network.terminalBuffers.length,2);
-const terminalLoop={version:1,service:{...fixture.service,category:'light_rail',name:'Marked terminal circuit',closed:true},
+const terminalLoop={version:1,terminalTracks:1,service:{...fixture.service,category:'light_rail',name:'Marked terminal circuit',closed:true},
  path,stops:path.map((p,i)=>({id:ids[i],name:'Stop '+ids[i],pointIndex:i,lat:p[0],lng:p[1],
     terminal:ids[i]!==11,turnback:ids[i]!==11,bufferStop:ids[i]!==11})),
  network:{edges:[{a:10,b:11,path:[a,b],services:[[1],[1]]},{a:11,b:12,path:[b,c],services:[[1],[1]]}],
@@ -374,7 +374,49 @@ run('configureRoute(terminalLoop);trafficEnabled=false;lead=null;state.s=stopD[2
 assert(run('state.s<=stopD[2]+.000001&&state.speed===0&&state.target===2&&!state.ended'),'Terminal protection prevents an overrun even with manual power held');
 run('configureRoute({...terminalLoop,departureIndex:1});buildSignAtlas();trafficEnabled=false;lead=null;state.auto=true;for(let i=0;i<150000&&!state.ended;i++)update(.025);updateUI()');
 assert(run('state.ended&&state.missed===0&&state.served===route.stops.length-1&&state.turnbacks===2'),'One complete automatic circuit includes both internal terminal reversals');
+// Two terminal berths use real separate rail meshes and an island
+// platform. Force a dispatch while a leader is at the stop marker.
+const twin=model.build({...terminalLoop,terminalTracks:2}),twinOps=trafficOps.build(twin);
+assert.equal(twin.network.terminalBuffers.length,4);
+const tz=twinOps.terminals.find(z=>z.st.id===12),other={s:at,speed:0,doors:true,doorAnim:1,dwell:13,target:3,active:true,turnbackPending:2,turnbackDelay:2};
+assert.equal(tz.count,2);
+const following={s:tz.enter-12,speed:0,berths:{}};
+trafficOps.dispatch(twinOps,following,other);
+assert.equal(following.berths[at],1,'Dispatch chooses the unused terminal track');
+assert(trafficOps.authority(twinOps,following.s,other,following).stop>=at,'A second berth receives an arrival authority');
+const alternate={s:at,speed:0,berths:{[at]:1}},opposite=model.vehiclePoseAt(twin,at-length/2,at,alternate.berths);
+assert(Math.hypot(p.x-opposite.x,p.z-opposite.z)>8,'Separate terminal berth centres');
+assert(!trafficOps.physicalOverlap(twin,alternate,other),'Both trains fit side by side');
+assert(trafficOps.physicalOverlap(twin,{s:at,speed:0,berths:{}},other),'Physical footprint detects a second train on the same track');
+const reversed=model.vehiclePoseAt(twin,depart-length/2,depart,alternate.berths);
+assert(Math.hypot(reversed.x-opposite.x,reversed.z-opposite.z)<.01,'Alternate berth keeps the same consist through a cab change');
+run('configureRoute({...terminalLoop,terminalTracks:2});buildSignAtlas();trafficEnabled=true;let tz=ops.terminals.find(z=>z.st.id===12);state.s=tz.enter-12;state.target=2;state.auto=true;lead={s:stopD[2],speed:0,accel:0,target:3,doors:true,doorAnim:1,dwell:13,active:true,turnbackPending:2,turnbackDelay:2};');
+assert(run('(()=>{for(let n=0;n<14000&&!state.ended;n++){update(.05);if(BNSDriveOps.physicalOverlap(route,state,lead))return false;}return state.ended&&state.turnbacks===1&&state.missed===0&&state.berths[stopD[2]]===1})()'),'Automatic alternate berth arrival, turnback and departure complete without overlapping');
+}
+// A four-track corridor is inferred from actual stopping patterns on
+// common directed edges, including the fan BEFORE the platform.
+{
+const points={1:[40.740,-73.981],2:[40.744,-73.981],3:[40.748,-73.980],4:[40.752,-73.980],5:[40.756,-73.980],6:[40.760,-73.980],7:[40.743,-73.987],8:[40.747,-73.985]};
+const st=id=>({active:true,name:'Station '+id,marker:{getLatLng:()=>({lat:points[id][0],lng:points[id][1]})}});
+const defs=[[1,[1,2,3,4,5,6],[1,2,3,4,5,6]],[2,[1,2,3,4,5,6],[1,2,3,6]],[3,[7,8,3,4,5,6],[7,8,3,4,5,6]],[4,[7,8,3,4,5,6],[7,8,3,6]]];
+const lines=defs.map(([id,draw_map,stations])=>({id,name:'Service '+id,html:String(id),category:'subway',draw_map,stations,tracks:draw_map.slice(1).map(()=>({})),track_reversed:draw_map.slice(1).map(()=>false)}));
+const ctx=vm.createContext({N_lines:lines,N_stations:points,get_track_point:st,trip_trace_station:st,trip_trace_distance:()=>440,get_route_category:r=>r.category,bullet_text:s=>s,is_diamond_bullet:()=>false,track_edge_key:(a,b)=>[a,b].sort().join(':'),$:()=>{},window:{addEventListener(){}}});
+for(const file of ['subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
+ctx.trip_trace_station=st;ctx.trip_trace_distance=()=>440;
+ctx.drive3d_part_sampler=p=>({length:440,position:t=>({lat:points[p.from][0]+(points[p.to][0]-points[p.from][0])*t,lng:points[p.from][1]+(points[p.to][1]-points[p.from][1])*t})});
+for(const line of lines){
+ ctx.line=line;const snapshot=JSON.parse(vm.runInContext('JSON.stringify(drive3d_snapshot(line,false))',ctx)),r=model.build(snapshot);
+ const junction=r.stops.find(s=>s.id===3),after=model.networkVisit(r,junction.s+12);
+ assert.equal(r.network.edges[after.lane.edge].lanes.length,4,'Two locals and two expresses use four distinct tracks');
+ assert.equal(after.lane.slot,line.id%2===0?1:0);
+ assert.equal(model.trackGeometryAt(r,junction.s+12).layout,'four');
+ const plans=r.platformPlans.get(junction.s);assert.equal(plans.length,2,'Two island platforms');
+ for(const p of plans)for(let s=p.lo;s<=p.hi;s+=2)assert(model.platformClear(r,s,p.x),'Platforms stay clear of each running rail');
+ const edge=r.network.edges[after.lane.edge],centres=edge.lanes.map(l=>model.lanePose(l,l.from===3?10:l.length-10));
+ for(let j=0;j<centres.length;j++)for(let k=j+1;k<centres.length;k++)assert(Math.hypot(centres[j].x-centres[k].x,centres[j].z-centres[k].z)>3.9,'Trunk lanes remain distinct');
+ if(line.id===2){sandbox.fourTrack=snapshot;run('configureRoute(fourTrack);buildSignAtlas();trafficEnabled=false;lead=null;state.s=route.stops.find(s=>s.id===3).s-21;buildScene();cameraMode("front");for(let i=0;i<12;i++)render()');assert(run('sceneProfile(state.s).layout==="four"'));}
+}
 }
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, physical collision protection and skipped-station door checks passed.');

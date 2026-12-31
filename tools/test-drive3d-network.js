@@ -33,7 +33,11 @@ module.exports = function testDriveNetwork(run, window, label) {
             if(route.useNetwork){
                 const net=route.network,keys=net.edges.map(e=>JSON.stringify([e.a,e.b].sort()));
                 assert.equal(new Set(keys).size,keys.length,'One edge per shared physical alignment');
-                assert.equal(net.lanes.size,net.edges.reduce((n,e)=>n+e.services.filter(s=>s.length).length,0));
+                assert.equal(net.lanes.size,net.edges.reduce((n,e)=>n+e.lanes.length,0));
+                for(const e of net.edges)for(const dir of [0,1]){
+                    const ids=e.lanes.filter(l=>l.dir===dir).flatMap(l=>l.services);
+                    assert.deepEqual(ids.slice().sort((a,b)=>a-b),e.services[dir].slice().sort((a,b)=>a-b),'Each directional service is assigned once to a physical track group');
+                }
                 for(const [a,b] of net.stitched){
                     const from=net.lanes.get(a),to=net.lanes.get(b),p=model.lanePose(from,from.length),q=model.lanePose(to,0);
                     assert(Math.hypot(p.x-q.x,p.z-q.z)<.0001,'Connected lanes meet at a common rail center');

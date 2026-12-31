@@ -1390,8 +1390,10 @@ common rendered approaches and route categories, including express pass-throughs
 Suggestions are deliberately provisional; shared approaches do not prove that
 services use the same platforms. Review any station, assign each service to a
 named physical group and optionally set an illustrative relative level (7 m per
-step). Apply explicitly to save; Restore automatic removes the override. Opening
-or canceling the editor does not change the save.
+step). Apply explicitly to save; the editor remains open with the same station,
+search and filter so multiple stations can be configured consecutively. Restore
+automatic removes the override. Opening or canceling the editor does not change
+the save.
 
 Existing station IDs, passenger routing, fares, demand, transfers, and map
 markers are unchanged. Optional station `platform_groups` records contain

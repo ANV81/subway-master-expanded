@@ -352,7 +352,9 @@ layout where a marked reversing dead end has room for the complete
 train and its approach; choose Single track to preserve a single berth.
 A dispatcher can route the player into the free berth while the AI
 train is safely berthed, then hold departure until the shared throat
-is clear. The setting restarts the run and does not alter the map.
+is clear. Changing the terminal layout preserves the current run and does not
+alter the map. A change is queued while a train occupies or reserves a
+terminal approach; it applies once both trains clear the affected area.
 
 Shared subway corridors can now distinguish local and express track
 groups from stop patterns between common served stations. Where the

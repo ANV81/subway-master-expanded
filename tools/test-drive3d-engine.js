@@ -392,6 +392,50 @@ const reversed=model.vehiclePoseAt(twin,depart-length/2,depart,alternate.berths)
 assert(Math.hypot(reversed.x-opposite.x,reversed.z-opposite.z)<.01,'Alternate berth keeps the same consist through a cab change');
 run('configureRoute({...terminalLoop,terminalTracks:2});buildSignAtlas();trafficEnabled=true;let tz=ops.terminals.find(z=>z.st.id===12);state.s=tz.enter-12;state.target=2;state.auto=true;lead={s:stopD[2],speed:0,accel:0,target:3,doors:true,doorAnim:1,dwell:13,active:true,turnbackPending:2,turnbackDelay:2};');
 assert(run('(()=>{for(let n=0;n<14000&&!state.ended;n++){update(.05);if(BNSDriveOps.physicalOverlap(route,state,lead))return false;}return state.ended&&state.turnbacks===1&&state.missed===0&&state.berths[stopD[2]]===1})()'),'Automatic alternate berth arrival, turnback and departure complete without overlapping');
+
+// Changing the terminal selector must never replace the live player/AI
+// session. Exercise the real control handler in both directions.
+run(`configureRoute({...terminalLoop,terminalTracks:2});buildSignAtlas();trafficEnabled=true;
+route.terrain='surface';$('terrain').value='surface';cameraMode('orbit');
+state.s=stopD[1]+10;state.target=2;state.speed=8;state.accel=.4;state.notch=2;state.auto=true;state.paused=true;state.served=1;state.elapsed=85;state.accuracy=.6;
+lead={s:stopD[1]+120,speed:5,accel:.1,target:2,doors:false,doorAnim:0,dwell:0,active:true,berths:{}};
+var livePlayer=state,liveLead=lead,liveStateJSON=JSON.stringify(state),liveLeadJSON=JSON.stringify(lead),liveStopD=JSON.stringify(stopD),liveTotal=total;
+$('terminal-tracks').value='1';$('terminal-tracks').onchange();`);
+assert(run('terminalTrackMode===1&&pendingTerminalTrackMode===null&&route.network.terminalBuffers.length===2'),'Switch safely to single track during a run');
+assert(run('state===livePlayer&&lead===liveLead&&JSON.stringify(state)===liveStateJSON&&JSON.stringify(lead)===liveLeadJSON'),'Player and AI progress, speed, doors and controller are unchanged');
+assert(run("JSON.stringify(stopD)===liveStopD&&total===liveTotal&&route.terrain==='surface'&&camera==='orbit'&&$('start').value==='0'"));
+run(`state.paused=false;liveStateJSON=JSON.stringify(state);$('terminal-tracks').value='2';$('terminal-tracks').onchange();`);
+assert(run('terminalTrackMode===2&&pendingTerminalTrackMode===null&&route.network.terminalBuffers.length===4&&JSON.stringify(state)===liveStateJSON&&JSON.stringify(lead)===liveLeadJSON'),'Switch back to two tracks without resetting a running train');
+// Removing an occupied alternate berth must wait; it must not teleport
+// either consist. Cancellation and automatic application use the UI.
+run(`state.s=stopD[2];state.berths={[stopD[2]]:1};state.speed=0;state.doors=true;state.paused=true;
+lead.s=stopD[2];lead.speed=0;lead.doors=true;lead.target=3;
+liveStateJSON=JSON.stringify(state);liveLeadJSON=JSON.stringify(lead);
+$('terminal-tracks').value='1';$('terminal-tracks').onchange();tick(0);`);
+assert(run('terminalTrackMode===2&&pendingTerminalTrackMode===1&&route.network.terminalBuffers.length===4&&JSON.stringify(state)===liveStateJSON&&JSON.stringify(lead)===liveLeadJSON'),'Occupied berth queues the change intact');
+assert.match(elem('terminal-track-status').textContent,/queued/);
+run("$('terminal-tracks').value='2';$('terminal-tracks').onchange()");
+assert(run('pendingTerminalTrackMode===null&&terminalTrackMode===2'),'Choose the current mode to cancel');
+run(`$('terminal-tracks').value='1';$('terminal-tracks').onchange();
+state.s=stopD[3];state.doors=false;state.target=4;lead.s=stopD[3]+110;lead.doors=false;lead.target=4;tick(0);`);
+assert(run('terminalTrackMode===1&&pendingTerminalTrackMode===null&&state===livePlayer&&lead===liveLead&&state.s===stopD[3]&&lead.s===stopD[3]+110&&state.elapsed===85&&state.paused&&state.target===4&&Object.keys(state.berths).length===0'),'Queued layout applies after both trains clear, without a restart');
+assert.equal(elem('terminal-track-status').textContent,'');
+// An unoccupied, fresh primary departure can choose its layout immediately.
+run(`trafficEnabled=false;configureRoute({...terminalLoop,terminalTracks:2});buildSignAtlas();var freshPlayer=state;for(let i=0;i<120;i++)update(.025);
+$('terminal-tracks').value='1';$('terminal-tracks').onchange();`);
+assert(run('terminalTrackMode===1&&pendingTerminalTrackMode===null&&state===freshPlayer&&state.elapsed>2'),'Fresh departure does not wait for movement');
+// Keep rotated departures and handle a rebuild exception with the last
+// valid route intact rather than restarting or letting the exception escape.
+run(`configureRoute({...terminalLoop,terminalTracks:2,departureIndex:1});buildSignAtlas();
+state.s=stopD[2];state.target=3;state.elapsed=71;state.paused=true;var rotatedPlayer=state,rotatedRoute=route,rotatedStops=JSON.stringify(stopD);
+var savedBuild=BNSDriveRoute.build;
+BNSDriveRoute.build=()=>{throw Error('Synthetic rebuild failure')};
+try{$('terminal-tracks').value='1';$('terminal-tracks').onchange()}finally{BNSDriveRoute.build=savedBuild;}`);
+assert(run('terminalTrackMode===2&&pendingTerminalTrackMode===null&&route===rotatedRoute&&state===rotatedPlayer&&state.elapsed===71'),'Failed layout rebuild retains the active run');
+assert.match(elem('terminal-track-status').textContent,/unchanged/);
+run("$('terminal-tracks').value='1';$('terminal-tracks').onchange()");
+assert(run("terminalTrackMode===1&&state===rotatedPlayer&&state.elapsed===71&&JSON.stringify(stopD)===rotatedStops&&$('start').value==='1'"),'Rotated departure keeps the same itinerary');
+
 }
 // A four-track corridor is inferred from actual stopping patterns on
 // common directed edges, including the fan BEFORE the platform.

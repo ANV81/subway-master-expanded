@@ -1013,7 +1013,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("find_line_by_name('SIRR').category"), 'subway');
     assert.equal(run("get_route_category(find_line_by_name('AirTrain JFK-Howard'))"), 'airtrain');
     assert.equal(run("$('#edit-line-panel').css('display')"), 'none');
-    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn,loop-btn,track-alignment-btn', 'Track alignment follows Delete Line in the menu');
+    assert.equal(run("$('#additional-options > .game-button').map(function(){return this.id}).get().join(',')"), 'add-lines,custom-line,add-express-btn,add-connector-btn,edit-line-btn,delete-line-btn,loop-btn,station-complex-toggle,track-alignment-btn', 'Station complexes and track alignment stay in the line tools menu');
     assert.equal(run("$('#edit-line-btn').css('display')"), 'none', 'No editor without a custom main line');
     assert.equal(run("$('#delete-line-btn').css('display')"), 'none', 'No delete action without a custom route');
     run("$('#edit-line-btn').trigger('click')");
@@ -2845,6 +2845,71 @@ function assertNoInactiveLinks(run) {
     assert(run("$('#alignment-remove-stale').prop('disabled')"));
     run("$('#alignment-close').trigger('click')");
     console.log('Network-wide stale alignment maintenance, review, single/bulk removal, cancellation, healthy-lock preservation and reload passed.');
+
+    // One passenger complex, two physical corridors. A terminal in one
+    // group must not continue through the unrelated platform group's tracks.
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var cxA=add_custom_line('Complex A','subway-line-long','#123456','#FFFFFF','subway'),
+        cxB=add_custom_line('Complex B','subway-line-long','#234567','#FFFFFF','subway'),
+        cxC=add_custom_line('Complex C','subway-line-long','#345678','#FFFFFF','subway');
+      [[40.70,-74],[40.71,-74],[40.71,-74.012],[40.71,-73.988]].forEach((p,i)=>
+        N_stations.push(new Station(p[0],p[1],'Complex '+i,'None<br />None')));
+      [0,1].forEach(id=>[cxA,cxB].forEach(l=>l.insert_station_at_pos(id,l.stations.length)));
+      [2,1,3].forEach(id=>cxC.insert_station_at_pos(id,cxC.stations.length));
+      sync_line_color_groups();redraw_all_lines();recalculate_all_ridership(RIDERSHIP_ADD);enter_game();`);
+    const cxBefore=snapshot(run),cxScore=score(run);
+    const cxSnapshot=source=>JSON.parse(run('JSON.stringify('+source+')'));
+    assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false,'Legacy combined node has a through approach');
+    assert.equal(run('station_complex_audit().find(r=>r.id===1).suggested.length'),2);
+    const cxPassenger=cxSnapshot('find_trip_trace_route(0,3).map(e=>[e.from,e.to,e.line.id])');
+    run('station_complex_open(1)');
+    assert(run("$('#station-complex-dialog').prop('open')"));
+    assert.equal(run("$('#station-complex-services select').length"),3);
+    run("$('#station-complex-search').val('Nonexistent station').trigger('input')");
+    assert(run("$('#station-complex-apply').prop('disabled')"));
+    run("$('#station-complex-search').val('Complex 1').trigger('input')");
+    assert.equal(run("$('#station-complex-services select').length"),3);
+    run("handle_map_click({latlng:L.latLng(40.7,-74.03)})");
+    assert.deepEqual(snapshot(run),cxBefore,'Editor modal must block map construction');
+    run("$('#station-complex-close').trigger('click')");
+    assert.deepEqual(snapshot(run),cxBefore,'Cancel must not write suggested groups');
+    run(`station_complex_open(1);
+      var cxGroup=station_complex_editor.groups.findIndex(g=>g.services.some(s=>s.id===cxA.id));
+      var cxLevel=$('#station-complex-groups select').eq(cxGroup)[0];cxLevel.value='-1';cxLevel.dispatchEvent(new Event('change',{bubbles:true}));
+      $('#station-complex-apply').trigger('click');`);
+    assert(!run("$('#station-complex-dialog').prop('open')"));
+    assert.equal(run('N_stations[1].platform_groups.length'),2);
+    assert(run('station_complex_topology().node(1,cxA.id)===station_complex_topology().node(1,cxB.id)'));
+    assert(run('station_complex_topology().node(1,cxA.id)!==station_complex_topology().node(1,cxC.id)'));
+    const cxAForward=cxSnapshot('drive3d_snapshot(cxA,false)'),cxAReverse=cxSnapshot('drive3d_snapshot(cxA,true)'),cxCForward=cxSnapshot('drive3d_snapshot(cxC,false)');
+    assert(cxAForward.terminalEnds.end&&cxAReverse.terminalEnds.start);
+    assert.equal(cxAForward.stops.at(-1).id,1);
+    assert.notEqual(cxAForward.stops.at(-1).node,1);
+    assert.equal(cxAForward.stops.at(-1).level,-1);
+    assert.notEqual(cxAForward.stops.at(-1).node,cxCForward.stops[1].node);
+    assert(cxAForward.network.edges.every(e=>!e.services.flat().includes(cxCForward.service.id)));
+    const cxModel=require('../drive3d/route.js'),cxRoute=cxModel.build(cxAForward);
+    assert(cxRoute.terminalEnds.end&&cxRoute.useNetwork);
+    assert.equal(cxModel.elevation(cxRoute,cxRoute.total),cxRoute.autoGrade.at(-1)-7);
+    assert.equal(cxModel.elevation(cxRoute,0),cxRoute.autoGrade[0]);
+    assert.deepEqual(cxSnapshot('find_trip_trace_route(0,3).map(e=>[e.from,e.to,e.line.id])'),cxPassenger);
+    assert.deepEqual(score(run),cxScore);
+    const cxSaved=snapshot(run);
+    assert.deepEqual(cxSaved.lines,cxBefore.lines);assert.deepEqual(cxSaved.transfers,cxBefore.transfers);
+    load(run,cxSaved);
+    assert.deepEqual(snapshot(run),cxSaved);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C')");
+    assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),true);
+    // Invalid or duplicated assignments are rejected before replacing a network.
+    const cxInvalid=JSON.parse(JSON.stringify(cxSaved));cxInvalid.stations[1].platform_groups[1].services.push(cxInvalid.stations[1].platform_groups[0].services[0]);
+    assert.throws(()=>load(run,cxInvalid),/Invalid station/);
+    assert.deepEqual(snapshot(run),cxSaved);
+    run("delete_line(cxB)");
+    assert(run('N_stations[1].platform_groups.every(g=>g.services.every(s=>s.name!=="Complex B"))'));
+    run("station_complex_open(1); $('#station-complex-reset').trigger('click')");
+    assert.equal(run('N_stations[1].platform_groups'),undefined);
+    assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false);
+    console.log('Station complex audit, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
 
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);

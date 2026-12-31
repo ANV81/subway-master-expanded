@@ -9,7 +9,7 @@ function create_station_marker(id, latlng_orig) {
     // created. Suppress that callback only while the trip picker is active.
     var open_station_popup = station._openPopup;
     station._openPopup = function(e) {
-        if (!trip_trace_is_open() && !track_alignment_is_open() && !loop_is_open()) open_station_popup.call(this, e);
+        if (!trip_trace_is_open() && !track_alignment_is_open() && !loop_is_open() && !station_complex_is_open()) open_station_popup.call(this, e);
     };
 
     station.on('click', function(s_e) {
@@ -20,6 +20,7 @@ function create_station_marker(id, latlng_orig) {
             L.DomEvent.stopPropagation(s_e);
             L.DomEvent.stopPropagation(s_e.originalEvent);
         }
+        if (station_complex_is_open()) return;
         if (loop_pick_station(id) || track_alignment_pick_station(id) || trip_trace_pick_station(id)) return;
 
         // Preserve the original brief popup grace period without detaching
@@ -82,7 +83,7 @@ function create_station_marker(id, latlng_orig) {
 }
 
 function handle_map_click(e) {
-    if (!can_start_game() || !N_game_started || trip_trace_is_open()) return;
+    if (!can_start_game() || !N_game_started || trip_trace_is_open() || station_complex_is_open()) return;
     if (loop_map_click(e) || track_alignment_map_click(e)) return;
     if (N_transfer_state === 1 || Date.now() < map_build_block_until) return;
 

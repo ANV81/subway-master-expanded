@@ -1382,3 +1382,29 @@ listener already owns the requested port, the launcher still asks the
 operating system for an available port. The smoke test checks two BNS
 instances, an unrelated TCP listener, a competing reuse-enabled socket,
 and real HTTP readiness without relying on port 8001 being free.
+
+### Station complexes (physical corridor groups)
+
+The **Station complexes** control audits multi-service station markers using
+common rendered approaches and route categories, including express pass-throughs.
+Suggestions are deliberately provisional; shared approaches do not prove that
+services use the same platforms. Review any station, assign each service to a
+named physical group and optionally set an illustrative relative level (7 m per
+step). Apply explicitly to save; Restore automatic removes the override. Opening
+or canceling the editor does not change the save.
+
+Existing station IDs, passenger routing, fares, demand, transfers, and map
+markers are unchanged. Optional station `platform_groups` records contain
+`{name, level, services:[{id,name}]}`. The Drive 3D bridge assigns synthetic
+physical nodes per group, separately from the passenger station ID, so rail
+edges, shared-service inference and terminal checks no longer join independent
+groups simply because their station ID is equal. Unassigned services at a
+configured station remain separate pending review. Deleted service IDs are
+removed from assignments before reuse.
+
+Levels are local illustrative grade offsets, not surveyed elevations or
+clearance guarantees; existing source-informed scenery zones may still use
+their specialized layouts. Grouping does not survey individual platforms,
+track counts, parallel lateral offsets, or complex station footprints.
+Old saves without groups retain their existing behavior; review and apply
+groups only where appropriate. No private custom map is bundled.

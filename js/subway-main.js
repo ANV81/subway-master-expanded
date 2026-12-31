@@ -169,6 +169,7 @@ function initialize_game_state() {
     game_generation++;
     map_build_block_until=0;
     trip_trace_close();
+    station_complex_close();
     loop_close();
     reset_track_alignment_state();
     close_express_panel();
@@ -322,6 +323,7 @@ var CUSTOM_CITY_NAME = "";
 $(function() {
 
     initialize_trip_trace();
+    initialize_station_complex_editor();
     initialize_transfer_selection();
     initialize_edit_line_controls();
     initialize_express_controls();

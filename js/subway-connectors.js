@@ -567,6 +567,7 @@ function delete_line(line) {
   var kept = [];
   for (var i = 0; i < targets.length; i++) {
     var t = targets[i];
+    station_complex_remove_service(t.line.id);
     kept = kept.concat(clear_line_stations(t.line));
     remove_line_button(t.line, t.kind);
     remove_line_from_groups(t.line);

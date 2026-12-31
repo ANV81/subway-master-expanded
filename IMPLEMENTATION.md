@@ -1223,3 +1223,56 @@ with no skipped stops (traffic disabled for these full circuit runs).
 Offscreen renders confirm both South St and Verona Av buffers; live
 Windows/browser validation is still necessary. The private save is not
 included in the repository.
+
+
+## Drive 3D v0.8.4: physical traffic, double berths and local/express groups
+
+The occupancy model now adds spatial conflict intervals for repeated
+network alignments and route crossings. A leading train gets priority
+when the following train has not entered an earlier conflict interval.
+When the following train already occupies the earlier interval, the
+leader waits before entering the conflicting later interval. A final
+rigid-car footprint intersection guard prevents both AI and player
+movement into an occupied physical envelope, including a cab change.
+Physical checks account for elevation and preserve safe side-by-side
+passing. The display reports nearby opposing trains in world distance.
+The model still simulates one AI train per run, not a system-wide
+timetable or full signalling interlocking.
+
+For network-backed, marked dead-end reversals, the viewer's Terminal
+tracks selector permits an inferred second berth where the entire
+consist and a turnout fit in the approach. Both berths have physical
+rails and individual buffers, with an island platform between them.
+The player is assigned the free berth before entering the shared
+throat when the leading train is safely parked; the assignment remains
+fixed through the cab change. The dispatcher reserves approach and
+departure movements so trains cannot use the same throat concurrently.
+Single-track mode retains the earlier geometry. Terminal counts are not
+authored/surveyed data, and this feature does not add extra through-line
+connections or turnbacks to open-route ends. The setting is read-only
+with respect to the save.
+
+The map-to-viewer bridge now derives distinct local/express slots on
+common runs from asymmetric skipped stops between shared served
+stations. Optional group indices in edge visits and links preserve the
+selected service's running track; old four-field records still work.
+Physical rails and shared leads are drawn once. At multi-branch subway
+stations, the shared lead aligns to its trunk and extends far enough
+that the island platform begins only after the rails join. Platform
+plans distinguish express-served islands from local-only outer
+platforms, and branch tunnel walls/columns are omitted through the
+full junction transition. This fixes the Franklin Av 2/3/4/5 corridor
+configuration in the supplied custom map. The result is schematic:
+grade-separated junctions and exact switchwork are not inferred from
+a flat authored centerline.
+
+Coverage includes synthetic end-to-end dispatch into a free berth,
+stable cab change, opposing occupancy protection, four-track service
+assignment, platform clearance, and all 27 departure visits of the
+user's private NLR circuit with traffic enabled. Offscreen engine
+rendering of the Franklin stop and two-berth Verona terminal provides
+visual checks; the Franklin fixture uses the saved station coordinates
+and linear edge sampling in the headless bridge instead of the
+browser's actual cubic tracks. The full game suite requires jsdom;
+live browser confirmation remains necessary. The private saved game
+is not committed.

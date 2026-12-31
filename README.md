@@ -344,6 +344,24 @@ two-second cab change; simulated traffic follows the same turnback rule.
 A terminal marking on a through track does not create an obstruction.
 Completing the chosen full circuit still ends the run.
 
+**Physical traffic and four-track station approaches (v0.8.4).** Traffic
+protection considers actual train footprints, repeated/crossing
+alignments and terminal throat occupancy, not only distance along the run.
+The new **Terminal tracks** setting defaults to an inferred two-berth
+layout where a marked reversing dead end has room for the complete
+train and its approach; choose Single track to preserve a single berth.
+A dispatcher can route the player into the free berth while the AI
+train is safely berthed, then hold departure until the shared throat
+is clear. The setting restarts the run and does not alter the map.
+
+Shared subway corridors can now distinguish local and express track
+groups from stop patterns between common served stations. Where the
+groups join at a station, their common running rails are deduplicated
+through the platform; platforms are restricted to the merged area and
+checked against the neighboring rails. This models the four-track
+Franklin Av corridor while preserving the service itineraries. Track
+counts, turnout positions and grades are inferred, not surveyed.
+
 To test a private custom save without adding it to the repository, run
 `BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
 (or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the

@@ -53,14 +53,14 @@
             singleSpans:rotateSpans(snapshot.singleSpans),pairedSpans:rotateSpans(snapshot.pairedSpans),
             network:snapshot.network?{...snapshot.network,visits:snapshot.network.visits.flatMap(v=>{
                 if(v[0]<cut&&v[1]>cut)return []; // served visits are edge boundaries
-                return [v[1]<=cut?[last-cut+v[0],last-cut+v[1],v[2],v[3]]:[v[0]-cut,v[1]-cut,v[2],v[3]]];
+                return [v[1]<=cut?[last-cut+v[0],last-cut+v[1],...v.slice(2)]:[v[0]-cut,v[1]-cut,...v.slice(2)]];
             }).sort((a,b)=>a[0]-b[0])}:null,departureIndex:0};
     }
 
     // Directed physical lanes are independent of service identities.
     // A lane end is stitched only to another end used by a real itinerary;
     // the two directions of one edge may never collapse into one junction.
-    const laneKey=(edge,dir)=>edge+':'+dir;
+    const laneKey=(edge,dir,slot=0)=>edge+':'+dir+(slot?':'+slot:'');
     const unit=(x,z)=>{const n=Math.hypot(x,z)||1;return [x/n,z/n];};
     function metricPolyline(points){
         let s=0,last=null,out=[];
@@ -91,8 +91,8 @@
         const p=baseLaneCenter(lane,s);
         for(const side of [0,1]){
             const lead=lane.leads[side],d=side?lane.length-s:s;
-            if(!lead||lead.owner===lane||d>=lead.reach)continue;
-            const q=baseLaneCenter(lead.owner,side?lead.owner.length-d:d),w=1-smooth((d-lead.length)/(lead.reach-lead.length));
+            if(!lead||!lead.anchor&&lead.owner===lane||d>=lead.reach)continue;
+            const q=lead.anchor?{x:lead.anchor.x+lead.fx*(side?-d:d),z:lead.anchor.z+lead.fz*(side?-d:d)}:baseLaneCenter(lead.owner,side?lead.owner.length-d:d),w=1-smooth((d-lead.length)/(lead.reach-lead.length));
             p.x+=(q.x-p.x)*w;p.z+=(q.z-p.z)*w;
         }
         // Two independent one-way legs can leave a paired station throat.
@@ -112,6 +112,12 @@
             const q=polyAt(lane.base,s),w=1-smooth((d-term.length)/(term.reach-term.length));
             p.x+=(q.x-p.x)*w;p.z+=(q.z-p.z)*w;
         }
+        if(lane.terminalVariant!==undefined){
+            const side=lane.terminalVariant,term=lane.terminalApproaches[side],d=side?lane.length-s:s;
+            const a=polyAt(lane.base,s-1.5),b=polyAt(lane.base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
+            const w=8.24*(side?1:-1)*(1-smooth((d-term.length)/(term.reach-term.length)));
+            p.x-=fz*w;p.z+=fx*w;
+        }
         return p;
     }
     function lanePose(lane,s){
@@ -127,7 +133,7 @@
             dz*(1-aWeight-bWeight)+lane.tangent[0][1]*aWeight+lane.tangent[1][1]*bWeight);
         return {x:p.x+fx*(s-at),z:p.z+fz*(s-at),fx,fz,rx:-fz,rz:fx};
     }
-    function buildSharedNetwork(data,project,atIndex,category,bufferStops){
+    function buildSharedNetwork(data,project,atIndex,category,bufferStops,terminalTracks,trainLength){
         if(!data||!Array.isArray(data.edges)||data.edges.length>2400||!Array.isArray(data.visits)||!Array.isArray(data.links))return null;
         const lanes=new Map(),edges=[],ends=[],parents=[],groups=[],nodes=new Map(),nodePositions=new Map();
         function nodeEdge(node,i){if(!nodes.has(node))nodes.set(node,new Set());nodes.get(node).add(i);}
@@ -137,15 +143,20 @@
             const poly=metricPolyline(e.path.map(project));if(poly.length<2)return null;
             const edge={a:e.a,b:e.b,services:e.services,lanes:[],length:poly.at(-1).s};edges.push(edge);
             nodeEdge(e.a,i);nodeEdge(e.b,i);nodePositions.set(e.a,poly[0]);nodePositions.set(e.b,poly.at(-1));
-            for(let dir=0;dir<2;dir++){
-                if(!e.services[dir].length)continue;
+            const serviceGroups=e.services.map((ids,d)=>{
+                const ex=Array.isArray(e.express?.[d])?ids.filter(id=>e.express[d].includes(id)):[];
+                return ex.length&&ex.length<ids.length?[ids.filter(id=>!ex.includes(id)),ex]:[ids];
+            });
+            edge.four=serviceGroups.some(g=>g.length===2);
+            for(let dir=0;dir<2;dir++)for(let slot=0;slot<serviceGroups[dir].length;slot++){
+                if(!serviceGroups[dir][slot].length)continue;
                 const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
-                const lane={id:laneKey(i,dir),edge:i,dir,base,length:edge.length,offset:e.services[1-dir].length?2:0,
-                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],terminalApproaches:[null,null]};
+                const lane={id:laneKey(i,dir,slot),edge:i,dir,slot,base,length:edge.length,offset:serviceGroups[dir].length===2?(slot?2:9):e.services[1-dir].length?2:0,
+                    services:serviceGroups[dir][slot],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],terminalApproaches:[null,null]};
                 for(const side of [0,1]){
                     const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
                     const id=ends.length,entry={lane,side,x:p.x-fz*lane.offset,z:p.z+fx*lane.offset,fx,fz,node:side?lane.to:lane.from};
-                    ends.push(entry);parents.push(id);groups.push(new Set([lane.edge]));lane.ends.push(id);lane.tangent.push([fx,fz]);
+                    ends.push(entry);parents.push(id);groups.push(new Set([lane.edge+':'+lane.dir]));lane.ends.push(id);lane.tangent.push([fx,fz]);
                 }
                 lanes.set(lane.id,lane);edge.lanes.push(lane);
             }
@@ -153,12 +164,12 @@
         function root(i){while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;}
         const stitched=[];
         for(const link of data.links){
-            if(!Array.isArray(link)||link.length!==4||!link.every(Number.isInteger))continue;
-            const a=lanes.get(laneKey(link[0],link[1])),b=lanes.get(laneKey(link[2],link[3]));
+            if(!Array.isArray(link)||![4,6].includes(link.length)||!link.every(Number.isInteger))continue;
+            const a=lanes.get(laneKey(link[0],link[1],link[4])),b=lanes.get(laneKey(link[2],link[3],link[5]));
             if(!a||!b||a.edge===b.edge||a.to!==b.from)continue;
             const u=root(a.ends[1]),v=root(b.ends[0]);
             if(u!==v){
-                if([...groups[u]].some(i=>groups[v].has(i)))continue;
+                if([...groups[u]].some(i=>{const [edge,dir]=i.split(':');return groups[v].has(edge+':'+(1-Number(dir)));}))continue;
                 parents[v]=u;for(const i of groups[v])groups[u].add(i);
             }
             stitched.push([a.id,b.id]);
@@ -166,22 +177,23 @@
         const sets=new Map();
         ends.forEach((e,i)=>{const r=root(i);if(!sets.has(r))sets.set(r,[]);sets.get(r).push(e);});
         for(const members of sets.values()){
-            const anchors=members.filter(e=>e.lane.offset>0),chosen=anchors.length?anchors:members;
+            const trunk=category==='subway'&&nodes.get(members[0].node)?.size>2?members.filter(e=>edges[e.lane.edge].four&&members.filter(m=>m.side===e.side).length===1):[];
+            const anchors=members.filter(e=>e.lane.offset>0),chosen=trunk.length?trunk:anchors.length?anchors:members;
             const x=chosen.reduce((s,e)=>s+e.x,0)/chosen.length,z=chosen.reduce((s,e)=>s+e.z,0)/chosen.length;
             const [fx,fz]=unit(chosen.reduce((s,e)=>s+e.fx,0),chosen.reduce((s,e)=>s+e.fz,0));
             for(const e of members){e.lane.delta[e.side]=[x-e.x,z-e.z];e.lane.tangent[e.side]=Math.hypot(fx,fz)>.1?[fx,fz]:[e.fx,e.fz];}
             // A shared physical lead is distinct from a virtual wye port
             // or a single-track independent balloon leg. Only joined lane
             // directions actually used by itineraries may share it.
-            if(category==='light_rail'&&typeof members[0].node==='number'&&nodes.get(members[0].node)?.size>2){
+            if(['light_rail','subway'].includes(category)&&typeof members[0].node==='number'&&nodes.get(members[0].node)?.size>2){
                 for(const side of [0,1]){
                     const fan=members.filter(e=>e.side===side);
                     if(fan.length<2||!members.some(e=>e.side!==side))continue;
                     const owner=fan.slice().sort((a,b)=>Number(b.lane.offset!==0)-Number(a.lane.offset!==0)||
                         b.lane.services.length-a.lane.services.length||b.lane.length-a.lane.length||a.lane.edge-b.lane.edge)[0].lane;
-                    const shortest=Math.min(...fan.map(e=>e.lane.length)),length=Math.min(52,shortest*.20),reach=Math.min(length+58,shortest*.43);
+                    const shortest=Math.min(...fan.map(e=>e.lane.length)),length=Math.min(category==='subway'?96:52,shortest*(category==='subway'?.32:.20)),reach=Math.min(length+(category==='subway'?70:58),shortest*(category==='subway'?.64:.43));
                     if(length<8||reach<=length+2)continue;
-                    for(const e of fan)e.lane.leads[side]={owner,length,reach};
+                    for(const e of fan)e.lane.leads[side]={owner,length,reach,...(category==='subway'?{anchor:{x,z},fx,fz}: {})};
                 }
             }
         }
@@ -213,7 +225,7 @@
         }
         // Only an authored reversing visit at a true one-edge physical
         // stub earns a buffer. Do not block a shared through station.
-        const terminalBuffers=[];
+        const terminalBuffers=[],terminalVariants=[],terminals=new Map();
         for(const node of bufferStops){
             const incident=nodes.get(node);
             if(incident?.size!==1)continue;
@@ -222,16 +234,28 @@
             const length=Math.min(72,edge.length*.42),reach=Math.min(length+60,edge.length*.82);
             if(length<5||reach<=length)continue;
             const owner=edge.lanes.find(l=>l.to===node);
+            // An optional second platform is generated only when the full
+            // consist fits behind the stop marker and the mapped approach
+            // leaves room for a separated turnout. It is an inferred layout.
+            const count=terminalTracks===2&&length>=trainLength+10&&reach-length>=47?2:1;
+            const term={node,owner,length,reach,count};
+            terminals.set(node,term);
             for(const lane of edge.lanes){
                 const side=lane.to===node?1:0;
-                lane.terminalApproaches[side]={owner,length,reach};
+                lane.terminalApproaches[side]=term;
+                if(count===2){
+                    const alt={...lane,id:lane.id+':berth:'+node,terminalVariant:side,selected:true};
+                    (lane.variants||(lane.variants=new Map())).set(node,alt);
+                    terminalVariants.push(alt);
+                }
             }
-            terminalBuffers.push({node,lane:owner,at:owner.length+11,out:1});
+            terminalBuffers.push({node,lane:owner,at:owner.length+11,out:1,berth:0});
+            if(count===2)terminalBuffers.push({node,lane:owner.variants.get(node),at:owner.length+11,out:1,berth:1});
         }
         const visits=[];
         for(const v of data.visits){
-            if(!Array.isArray(v)||v.length!==4||!v.every(Number.isInteger)||v[0]<0||v[1]>=atIndex.length||v[1]<=v[0])return null;
-            const lane=lanes.get(laneKey(v[2],v[3]));
+            if(!Array.isArray(v)||![4,5].includes(v.length)||!v.every(Number.isInteger)||v[0]<0||v[1]>=atIndex.length||v[1]<=v[0])return null;
+            const lane=lanes.get(laneKey(v[2],v[3],v[4]));
             if(!lane)return null;
             visits.push({lo:atIndex[v[0]],hi:atIndex[v[1]],lane});
         }
@@ -241,12 +265,14 @@
         // Each lane appears once in the spatial renderer, including a
         // repeatedly traveled trunk and opposite-direction shared loops.
         const cells=new Map(),SIZE=120;
-        for(const lane of lanes.values()){
+        for(const lane of [...lanes.values(),...terminalVariants]){
             lane.selected=used.has(lane.edge);
             // The shared through lead is rendered once by its owner.
             // Stop a secondary mesh exactly at the point where it diverges.
             const skip=side=>Math.max(0,...[lane.leads[side],lane.terminalApproaches[side]].filter(a=>a&&a.owner!==lane).map(a=>a.length));
-            const start=skip(0),end=lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0);
+                        const variant=lane.terminalVariant,term=variant===undefined?null:lane.terminalApproaches[variant];
+            const start=term?(variant?lane.length-term.reach:term.length):skip(0),
+                end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0);
             for(let s=start;s<end;s+=4){
                 const e=Math.min(s+4,end),p=lanePose(lane,(s+e)/2),a=lanePose(lane,s),b=lanePose(lane,e),
                     ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
@@ -264,7 +290,7 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers,terminals,stationServices:new Map(data.stationServices||[])};
     }
     function networkVisit(route,s){
         const vs=route.network?.visits;
@@ -286,16 +312,19 @@
     // Train/cab samples must remain on the current approach when a
     // look-ahead or car-length sample crosses an instantaneous turnback.
     // The scenery sampler still follows the entire authored itinerary.
-    function vehiclePoseAt(route,s,anchor){
+    function vehiclePoseAt(route,s,anchor,berths){
         if(!route.useNetwork)return null;
+        let chosen=null,stChosen=null;
         for(const st of route.turnbackStops){
-            const at=st.s;
-            if(Math.abs(anchor-at)>160)continue;
-            const arriving=at>0&&anchor<=at;
-            if(arriving&&s>=at||!arriving&&s<=at){
-                const v=networkVisit(route,arriving?at-.00001:at+.00001);
-                return lanePose(v.lane,(s-v.lo)/(v.hi-v.lo)*v.lane.length);
-            }
+            const at=st.s,term=route.network.terminals.get(st.id);
+            if(Math.abs(anchor-at)>Math.max(160,(term?.reach||0)+route.carCount*16.65+20))continue;
+            const arriving=at>0&&anchor<=at, v=networkVisit(route,arriving?at-.00001:at+.00001);
+            if(arriving&&s>=at||!arriving&&s<=at){chosen=v;stChosen=st;break;}
+            if(term?.count===2&&berths?.[at]===1&&s>=v.lo-.001&&s<=v.hi+.001){chosen=v;stChosen=st;break;}
+        }
+        if(chosen){
+            const lane=berths?.[stChosen.s]===1?chosen.lane.variants?.get(stChosen.id)||chosen.lane:chosen.lane;
+            return lanePose(lane,(s-chosen.lo)/(chosen.hi-chosen.lo)*lane.length);
         }
         return networkPoseAt(route,s);
     }
@@ -333,7 +362,12 @@
     function nearNetworkJunction(route,s,radius=48){
         if(!route.useNetwork)return false;
         const v=networkVisit(route,s),js=route.network.junctions;
-        return !!(v&&(js.has(v.lane.from)&&Math.abs(s-v.lo)<radius||js.has(v.lane.to)&&Math.abs(s-v.hi)<radius));
+        if(!v)return false;
+        const l=v.lane,scale=(v.hi-v.lo)/l.length;
+        // Enclose the entire physical fan, not a fixed 68 m around the
+        // node. Otherwise an approaching branch wall can cut through rails.
+        const reach=side=>Math.max(radius,(l.leads[side]?.reach||0)*scale+18,(l.pairedApproaches[side]?.reach||0)*scale+18);
+        return js.has(l.from)&&Math.abs(s-v.lo)<reach(0)||js.has(l.to)&&Math.abs(s-v.hi)<reach(1);
     }
     function build(snapshot) {
         if (!snapshot || snapshot.version !== 1 || !snapshot.service ||
@@ -505,7 +539,7 @@
             const a=route.trackSections[i],at=b.lo;
             return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
         }).filter(j=>j.hi-j.lo>.01);
-        route.network=route.sceneryZones.length?null:buildSharedNetwork(snapshot.network,project,atIndex,category,new Set(stops.filter(st=>st.bufferStop).map(st=>st.id)));
+        route.network=route.sceneryZones.length?null:buildSharedNetwork(snapshot.network,project,atIndex,category,new Set(stops.filter(st=>st.bufferStop).map(st=>st.id)),snapshot.terminalTracks,route.carCount*16.65);
         // Preserve the source-informed A express/stacked cross-sections
         // rather than overwriting them with inferred two-track geometry.
         route.useNetwork=!!route.network&&!route.sceneryZones.length;
@@ -515,7 +549,7 @@
             const actual=new Set(route.network.terminalBuffers.map(b=>b.node));
             for(const st of route.turnbackStops)st.bufferStop=actual.has(st.id);
         }
-        if(route.useNetwork&&route.category==='light_rail')route.platformPlans=planNetworkPlatforms(route);
+        if(route.useNetwork&&['light_rail','subway'].includes(route.category)){route.platformExtent=route.category==='light_rail'?42:88;route.platformPlans=planNetworkPlatforms(route);}
         route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
         samples.forEach(p => { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z);
@@ -680,6 +714,11 @@
                 lane.leads[1]&&lane.length-at<=lane.leads[1].length?lane.leads[1]:null;
             const paired=lane.pairedApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length);
             const terminal=lane.terminalApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length+.0001);
+            const edge=route.network.edges[lane.edge];
+            if(edge.four){
+                const rails=edge.lanes.map(l=>({id:l.id,x:(l.dir===lane.dir?l.offset:-l.offset)-lane.offset,y:0})).sort((a,b)=>a.x-b.x);
+                return {layout:'four',rails,transition:false};
+            }
             const layout=!terminal&&(paired||route.network.edges[(lead?.owner||lane).edge].lanes.length===2)?'double':'single';
             return {layout,rails:sectionRails({layout}),transition:false};
         }
@@ -720,13 +759,16 @@
         return true;
     }
     function planNetworkPlatforms(route){
-        const plans=new Map(),extent=42;
+        const plans=new Map(),extent=route.platformExtent||42;
         for(const st of route.visualStations){
             const layout=trackGeometryAt(route,st.s).layout;
             // A light-rail platform need not extend 176 m like a subway.
             // Try the normal platform side first, then an alternate or a
             // shortened platform that never extends across a branch.
-            const candidates=layout==='double'?[4.12,-8.12]:[4.12,-4.12];
+            const geo=trackGeometryAt(route,st.s);
+            const lane=networkVisit(route,st.s).lane,served=route.network.stationServices.get(st.id);
+            const expressServed=served?route.network.edges[lane.edge].lanes.some(l=>l.slot===1&&l.services.some(id=>served.includes(id))):st.served;
+            const candidates=layout==='four'?(expressServed?geo.rails.slice(1).map((r,i)=>(r.x+geo.rails[i].x)/2).filter((x,i)=>geo.rails[i+1].x-geo.rails[i].x>6.3):[geo.rails[0].x-4.12,geo.rails.at(-1).x+4.12]):layout==='double'?[4.12,-8.12]:[4.12,-4.12];
             const ranges=[];
             if(st.turnback&&route.network.terminalBuffers.some(b=>b.node===st.id)){
                 // A terminal nose marker lies near the buffer end of the
@@ -734,8 +776,9 @@
                 // approach independently, avoiding a deck over the tip.
                 for(const sign of [-1,1]){
                     if(st.s+sign*2<0||st.s+sign*2>route.total)continue;
-                    const extent=Math.min(42,sign<0?st.s:route.total-st.s);
-                    for(const x of [4.12,-4.12]){
+                    const extent=Math.min(route.platformExtent||42,sign<0?st.s:route.total-st.s);
+                    const dual=route.network.terminals.get(st.id)?.count===2;
+                    for(const x of dual?[-sign*4.12]:[4.12,-4.12]){
                         let d=2;
                         while(d+2<=extent&&[-1,0,1].every(q=>{
                             const at=st.s+sign*(d+2+q);
@@ -748,7 +791,11 @@
             }
             for(const x of candidates){
                 const paired=route.network.pairedStationJunctions.has(st.id);
-                const ok=d=>[-2,0,2].every(q=>(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&platformClear(route,st.s+d+q,x));
+                const fan=route.network.junctions.has(st.id)&&layout==='four';
+                const joined=at=>{const v=networkVisit(route,at),l=v.lane,side=l.to===st.id?1:l.from===st.id?0:-1;
+                    if(side<0)return false;const lead=l.leads[side];
+                    return !lead||Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)<=lead.length-.5;};
+                const ok=d=>[-2,0,2].every(q=>(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&(!fan||joined(st.s+d+q))&&platformClear(route,st.s+d+q,x));
                 if(!ok(0))continue;
                 let a=0,b=0;
                 while(a-2>=-extent&&ok(a-2))a-=2;
@@ -763,7 +810,7 @@
         return plans;
     }
     function sceneAt(route,s) {
-        let station=sceneStationAt(route,s,route.platformPlans?44:88);
+        let station=sceneStationAt(route,s,route.platformPlans?route.platformExtent+2:88);
         const zones=route.terrain==='auto'?route.sceneryZones.filter(z=>s>=z.lo&&s<=z.hi):[];
         const under=isUnderground(route,s),y=elevation(route,s);
         let kind=under?'tunnel':y<-.65?'cut':surfaceMode(route,s)?'surface':'urban';

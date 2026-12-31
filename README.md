@@ -273,6 +273,20 @@ actual building footprints are not reconstructed. The scenery override
 disables corridor-specific layout/terrain but retains the visual stations.
 The starting map and timetable/stop logic are unchanged.
 
+**Track continuity and open cuts (v0.6).** Tunnel supports now occupy the
+spaces between adjacent tracks, not just the center pair. Generated express,
+local and single-track cross sections taper through rail junctions; grounded
+open-cut tracks have a railway-level floor, retaining walls and daylight.
+The A's Washington Heights section models the lower express level past
+155 St and 163 St and the two outer express tracks at 168 St, with the
+boarding island on the left. The loaded map's one-way loop travel paths
+generate a single track where no reverse service shares the segment, keeping
+two tracks on the shared two-way stem (for example, NLR). Physical dead ends
+in the loaded network receive bumper blocks; turnback stations on through
+tracks and closed loops do not. All of these are illustrative track layouts,
+not surveyed infrastructure or operable switches. No saved-game or stop
+sequence changes are required.
+
 The cab's speed limit changes with the transit category, served-station
 approaches and track curvature. Auto drive anticipates restrictions and
 braking distances, automatically opens doors, waits for a category-based

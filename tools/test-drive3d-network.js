@@ -27,6 +27,25 @@ module.exports = function testDriveNetwork(run, window, label) {
                 assert.equal(st.served,false);
                 assert(!route.stopD.includes(st.s),'No extra dwell target');
             }
+            assert.equal(route.terminalEnds.start,snapshot.terminalEnds.start);
+            assert.equal(route.terminalEnds.end,snapshot.terminalEnds.end);
+            if(route.closed)assert(!route.terminalEnds.start&&!route.terminalEnds.end);
+            if(route.name==='NLR'){
+                const d=route.stopD;
+                assert.equal(route.singleZones.length,1,'One-way balloon loop; two-way stem');
+                assert.equal(model.sceneAt(route,(d[0]+d[1])/2).layout,'double');
+                assert.equal(model.sceneAt(route,(d[1]+d[2])/2).layout,'single');
+                assert.equal(model.sceneAt(route,(d.at(-2)+d.at(-1))/2).layout,'double');
+                assert.equal(model.sceneAt(route,(d[1]+d[2])/2).tracks.length,1);
+                assert.equal(route.trackJunctions.filter(j=>j.from.layout==='single'||j.to.layout==='single').length,2);
+            }
+            if(route.name==='SIRR'){
+                for(const st of route.stops.filter(st=>st.structure==='Open Cut')){
+                    assert.equal(model.sceneAt(route,st.s).kind,'cut');
+                    assert(!model.isUnderground(route,st.s));
+                    assert(model.elevation(route,st.s)<-3);
+                }
+            }
             if(route.name==='A'){
                 const station=(name)=>route.visualStations.find(st=>st.name.trim()===name);
                 const waters=route.waterZones;
@@ -47,6 +66,23 @@ module.exports = function testDriveNetwork(run, window, label) {
                 assert.equal(stacked.platforms.length,1);
                 assert.equal(Math.sign(stacked.platforms[0]),Math.sign(stacked.tracks[1]));
                 assert.equal(model.sceneAt(route,elevated.s).layout,'three');
+                const heights155=station('155 St'),heights163=station('163 St - Amsterdam Av'),upper168=route.stops.find(st=>st.structureId==='A09');
+                for(const st of [heights155,heights163]){
+                    assert(st&&!st.served);
+                    assert.equal(model.sceneAt(route,st.s).layout,'lower-express');
+                    assert.equal(model.sceneAt(route,st.s).platforms.length,0);
+                    assert(model.elevation(route,st.s)<-12);
+                }
+                assert.equal(model.sceneAt(route,upper168.s).layout,'outside-express');
+                assert.deepEqual(model.sceneAt(route,upper168.s).tracks,[-19,-11.5,-7.5,0]);
+                assert.deepEqual(model.sceneAt(route,upper168.s).platforms,[-15.25,-3.75]);
+                assert.equal(model.separatorColumns(route,local.s-220).length,3,'All three column rows');
+                assert(route.trackJunctions.some(j=>j.to.layout==='lower-express'||j.from.layout==='lower-express'));
+                for(const j of route.trackJunctions){
+                    const a=model.trackGeometryAt(route,j.at-1),b=model.trackGeometryAt(route,j.at+1);
+                    for(const rail of a.rails){const next=b.rails.find(r=>r.id===rail.id);assert(next&&Math.hypot(next.x-rail.x,next.y-rail.y)<2);}
+                    assert(a.rails.some(r=>r.id==='main'&&r.x===0&&r.y===0));
+                }
                 const broad=station('Broad Channel');
                 assert.equal(model.sceneAt(route,broad.s).kind,'coastal');
                 assert.equal(model.elevation(route,broad.s),0);

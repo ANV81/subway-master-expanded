@@ -32,10 +32,37 @@ function drive3d_part_sampler(part) {
     }};
 }
 
+// Infer visual track direction from the authored network, not service names.
+ // A one-way balloon's retraced stem (or another shared bidirectional
+ // service) retains two tracks. The map does not contain surveyed track counts.
+function drive3d_network_geometry() {
+    var directions = new Set(), neighbours = new Map();
+    function key(a,b) {return JSON.stringify([a,b]);}
+    function addNeighbour(a,b) {
+        if(!neighbours.has(a))neighbours.set(a,new Set());
+        neighbours.get(a).add(b);
+    }
+    N_lines.forEach(function(route) {
+        if(!route || route.name==='N/A' || !Array.isArray(route.draw_map))return;
+        for(var i=1;i<route.draw_map.length;i++){
+            var a=route.draw_map[i-1],b=route.draw_map[i];
+            if(a===b||!get_track_point(a)||!get_track_point(b))continue;
+            if(loop_allows(route,false))directions.add(key(a,b));
+            if(loop_allows(route,true))directions.add(key(b,a));
+            addNeighbour(a,b);addNeighbour(b,a);
+        }
+    });
+    return {
+        opposite: function(a,b){return directions.has(key(b,a));},
+        stub: function(id){return neighbours.has(id)&&neighbours.get(id).size===1;}
+    };
+}
+
 function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
-    var path = [], stops = [], landmarks = [];
+    var path = [], stops = [], landmarks = [], singleSpans = [], network = drive3d_network_geometry();
+    var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
@@ -62,10 +89,16 @@ function drive3d_snapshot(line, reverse, loopStart) {
                 // Never treat a draw_map pass-through or virtual junction
                 // as a station stop. Sample each existing curve directly.
                 var sampler = drive3d_part_sampler(part);
+                var startIndex = path.length ? path.length-1 : 0;
                 var samples = Math.max(2, Math.min(4096, Math.ceil(Math.max(1, sampler.length) / DRIVE3D_SAMPLE_METRES)));
                 for (var k = 0; k <= samples; k++) {
                     var index = pushPosition(sampler.position(k / samples));
                     if (i === 0 && j === 0 && k === 0) addStop(edge.from, index);
+                }
+                if(oneWay && !network.opposite(part.from,part.to) && path.length-1>startIndex){
+                    var previous=singleSpans[singleSpans.length-1];
+                    if(previous && previous[1]===startIndex)previous[1]=path.length-1;
+                    else singleSpans.push([startIndex,path.length-1]);
                 }
                 // Only actual active station endpoints, never virtual track
                 // points. These are visual-only visits; not boarding stops.
@@ -105,7 +138,12 @@ function drive3d_snapshot(line, reverse, loopStart) {
         },
         path: path,
         stops: stops,
-        landmarks: landmarks
+        landmarks: landmarks,
+        singleSpans: singleSpans,
+        terminalEnds: {
+            start: !loop_is_closed(line) && network.stub(stops[0].id),
+            end: !loop_is_closed(line) && network.stub(stops[stops.length-1].id)
+        }
     };
 }
 

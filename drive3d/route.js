@@ -11,7 +11,7 @@
         Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
     const color = (value, fallback) => /^#[\da-f]{6}$/i.test(String(value)) ? value : fallback;
 
-    const STRUCTURE_HEIGHT = {'Subway':-8,'Elevated':9,'Viaduct':9,'Open Cut':-1.9,'At Grade':0,'Embankment':3.6};
+    const STRUCTURE_HEIGHT = {'Subway':-8,'Elevated':9,'Viaduct':9,'Open Cut':-4.5,'At Grade':0,'Embankment':3.6};
     const normalized = s => String(s).toLowerCase().replace(/avenue/g,'av').replace(/street/g,'st').replace(/[^a-z0-9]/g,'');
     const structureIndex = new Map();
     for (const record of stationStructures) {
@@ -92,6 +92,13 @@
         const fallback = route.defaultTerrain === 'surface' ? 0 : route.defaultTerrain === 'elevated' ? 9 : -8;
         const matches = stops.map(st => eligible ? matchStructure(st, token) : null);
         route.structureMatches = matches.filter(Boolean).length;
+        route.terminalEnds = {start: !route.closed && snapshot.terminalEnds?.start===true,
+            end: !route.closed && snapshot.terminalEnds?.end===true};
+        route.trackStart=route.terminalEnds.start?-Math.max(110,route.carCount*16.65+18):-144;
+        route.trackEnd=route.terminalEnds.end?length+26:length+160;
+        route.singleZones=(Array.isArray(snapshot.singleSpans)?snapshot.singleSpans:[])
+            .filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isInteger)&&p[0]>=0&&p[1]>p[0]&&p[1]<atIndex.length)
+            .map(p=>({lo:atIndex[p[0]],hi:atIndex[p[1]]})).filter(z=>z.hi>z.lo);
         route.autoGrade = matches.map((m,i) => {
             if(m) return STRUCTURE_HEIGHT[m[3]];
             // Between nearby matched stops, use interpolation of reference
@@ -105,6 +112,12 @@
             }
             const near=a>=0&&stops[i].s-stops[a].s<650?a:b<stops.length&&stops[b].s-stops[i].s<650?b:-1;
             return near>=0?STRUCTURE_HEIGHT[matches[near][3]]:fallback;
+        });
+        route.autoGround=matches.map((m,i)=>{
+            if(m)return m[3]==='Subway';
+            const nearest=matches.map((v,j)=>v?{v,dist:Math.abs(stops[i].s-stops[j].s)}:null)
+                .filter(Boolean).sort((a,b)=>a.dist-b.dist)[0];
+            return nearest&&nearest.dist<1800?nearest.v[3]==='Subway':fallback===-8;
         });
         stops.forEach((stop,i)=>{
             const match=matches[i];
@@ -157,12 +170,19 @@
                     // Along Central Park West, the directions generally
                     // occupy separate levels. Keep two tracks on the
                     // visible level, with the local platform on the west.
-                    addZone('stacked',a,b,108,108);
+                    addZone('stacked',a,b);
                 }
+                else if(min>=9&&max<=12)addZone('heights',a,b);
                 else if(min>=59&&max<=65)addZone('elevatedQueens',a,b);
             }
         }
         route.waterZones=route.sceneryZones.filter(z=>z.kind==='water');
+        route.heightsZones=route.sceneryZones.filter(z=>z.kind==='heights');
+        route.trackSections=buildTrackSections(route);
+        route.trackJunctions=route.trackSections.slice(1).map((b,i)=>{
+            const a=route.trackSections[i],at=b.lo;
+            return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
+        }).filter(j=>j.hi-j.lo>.01);
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
         samples.forEach(p => { minX = Math.min(minX, p.x); minZ = Math.min(minZ, p.z);
             maxX = Math.max(maxX, p.x); maxZ = Math.max(maxZ, p.z); });
@@ -209,15 +229,30 @@
         const length = d[i] - d[i-1], buffer = Math.min(90, length * .20);
         const base = y[i-1] + (y[i] - y[i-1]) * smooth((s - d[i-1] - buffer) / (length - 2 * buffer));
         const water=route.waterZones.find(z=>s>=z.lo-180&&s<=z.hi+180);
-        if(!water)return base;
-        const weight=smooth((s-water.lo+180)/300)*smooth((water.hi-s+180)/300);
-        return base+Math.max(0,4.8-base)*weight;
+        let y0=base;
+        if(water){
+            const weight=smooth((s-water.lo+180)/300)*smooth((water.hi-s+180)/300);
+            y0+=Math.max(0,4.8-base)*weight;
+        }
+        const lower=route.heightsZones.find(z=>s>=z.lo&&s<=z.hi);
+        if(lower)y0-=6.4*smooth((s-lower.lo-105)/235)*smooth((lower.hi-s-105)/235);
+        return y0;
     }
 
+    // Open cuts remain outside even when the track lies below street level.
+    // Roof/sky classification is independent of elevation.
+    function isUnderground(route,s){
+        if(route.terrain!=='auto')return route.terrain==='tunnel';
+        if(elevation(route,s)>=-2.3)return false;
+        const i=upperStop(route,s),d=route.stopD;
+        if(i===0)return route.autoGround[0];
+        if(i===d.length)return route.autoGround.at(-1);
+        return route.autoGround[s-d[i-1]<=d[i]-s?i-1:i];
+    }
     function surfaceMode(route,s) {
         if(route.terrain!=='auto')return route.terrain==='surface';
         if(s===undefined)return route.defaultTerrain==='surface';
-        const y=elevation(route,s);return y>=-2.3&&y<4.1;
+        const y=elevation(route,s);return !isUnderground(route,s)&&y<4.1;
     }
     function sceneStationAt(route,s,radius=88){
         const a=route.visualStations;
@@ -227,35 +262,119 @@
         const st=!next?prev:!prev?next:next.s-s<s-prev.s?next:prev;
         return st&&Math.abs(s-st.s)<radius?st:null;
     }
+    // A continuous visual cross-section schedule. Physical track topology
+    // is not in the save format; these are corridor-informed representations.
+    function buildTrackSections(route){
+        const bands=[];
+        const add=(layout,lo,hi,priority)=>{if(hi>lo)bands.push({layout,lo:Math.max(-144,lo),hi:Math.min(route.total+160,hi),priority});};
+        for(const z of route.sceneryZones){
+            if(z.kind==='four')add('four',z.lo-152,z.hi+152,3);
+            if(z.kind==='stacked')add('stacked',z.lo,z.hi,1);
+            if(z.kind==='elevatedQueens')add('three',z.lo-152,z.hi+152,3);
+            if(z.kind==='heights')add('lower-express',z.lo,z.hi,1);
+        }
+        for(const st of route.stops){
+            if(route.sceneryZones.some(z=>z.kind==='stacked'&&(Math.abs(st.s-z.lo)<1||Math.abs(st.s-z.hi)<1)))
+                add('four',st.s-152,st.s+152,4);
+            if(route.heightsZones.some(z=>Math.abs(st.s-z.lo)<1||Math.abs(st.s-z.hi)<1))
+                add(st.structureId==='A09'?'outside-express':'four',st.s-152,st.s+152,5);
+        }
+        for(const z of route.singleZones)add('single',z.lo<.01?-144:z.lo,Math.abs(z.hi-route.total)<.01?route.total+160:z.hi,10);
+        const breaks=[...new Set([-144,route.total+160,...bands.flatMap(z=>[z.lo,z.hi])])].sort((a,b)=>a-b),sections=[];
+        for(let i=1;i<breaks.length;i++){
+            const lo=breaks[i-1],hi=breaks[i],mid=(lo+hi)/2;
+            const winner=bands.filter(z=>z.lo<=mid&&z.hi>=mid).sort((a,b)=>b.priority-a.priority)[0];
+            const layout=winner?.layout||'double',last=sections.at(-1);
+            if(last&&last.layout===layout)last.hi=hi;
+            else sections.push({lo,hi,layout});
+        }
+        sections.forEach(z=>{z.north=samplesAt(route,z.hi-1).z<samplesAt(route,z.lo+1).z;});
+        return sections;
+    }
+    function sectionAt(route,s){
+        if(route.terrain!=='auto'){
+            // Authored one-way geometry still applies under a scenery override.
+            const at=clamp(s,0,route.total),single=route.singleZones.some(z=>at>=z.lo&&at<=z.hi);
+            return {layout:single?'single':'double',north:false};
+        }
+        return route.trackSections.find(z=>s>=z.lo&&s<z.hi)||route.trackSections[s<0?0:route.trackSections.length-1];
+    }
+    function sectionRails(section){
+        const rail=(id,x,y=0)=>({id,x,y});
+        const main=rail('main',0),other=rail('other',-4);
+        switch(section.layout){
+            case 'single': return [main];
+            case 'four': return [rail('localLeft',-11.5),other,main,rail('localRight',7.5)];
+            case 'three': return [rail('localLeft',-8),other,main];
+            case 'stacked': return section.north?[main,other]:[main,rail('localRight',4)];
+            // The local pair rises away from the player's lower express level.
+            // Its invisible endpoints preserve continuity at the flying junction.
+            case 'lower-express': return [other,main,rail('localLeft',-4,6.4),rail('localRight',0,6.4)];
+            case 'outside-express': return [rail('other',-19),rail('localLeft',-11.5),rail('localRight',-7.5),main];
+            default:return [other,main];
+        }
+    }
+    function nearestRail(rails,point){
+        return rails.reduce((best,r)=>!best||Math.hypot(r.x-point.x,r.y-point.y)<Math.hypot(best.x-point.x,best.y-point.y)?r:best,null);
+    }
+    function trackGeometryAt(route,s){
+        const section=sectionAt(route,s);
+        const j=route.trackJunctions.find(j=>s>=j.lo&&s<=j.hi&&
+            (route.terrain==='auto'||j.from.layout==='single'||j.to.layout==='single'));
+        if(!j){
+            const rails=sectionRails(section).filter(r=>r.y<5.5);
+            return {layout:section.layout,rails,transition:false};
+        }
+        const a=sectionRails(route.terrain==='auto'?j.from:{...j.from,layout:j.from.layout==='single'?'single':'double'}),
+            b=sectionRails(route.terrain==='auto'?j.to:{...j.to,layout:j.to.layout==='single'?'single':'double'}),t=smooth((s-j.lo)/(j.hi-j.lo));
+        const ids=[...new Set([...a,...b].map(r=>r.id))],rails=[];
+        for(const id of ids){
+            const from=a.find(r=>r.id===id),to=b.find(r=>r.id===id),
+                left=from||nearestRail(a,to),right=to||nearestRail(b,from);
+            rails.push({id,x:left.x+(right.x-left.x)*t,y:left.y+(right.y-left.y)*t});
+        }
+        // Keep the upper tracks out of the completed lower tunnel; a junction
+        // samples the graded approach before the tracks disappear overhead.
+        return {layout:section.layout,rails,transition:true};
+    }
     function sceneAt(route,s) {
-        const station=sceneStationAt(route,s);
+        let station=sceneStationAt(route,s);
         const zones=route.terrain==='auto'?route.sceneryZones.filter(z=>s>=z.lo&&s<=z.hi):[];
-        const under=elevation(route,s)<-2.3;
-        let kind=under?'tunnel':surfaceMode(route,s)?'surface':'urban';
-        let layout='double';
-        if(!under){
+        const under=isUnderground(route,s),y=elevation(route,s);
+        let kind=under?'tunnel':y<-.65?'cut':surfaceMode(route,s)?'surface':'urban';
+        const geom=trackGeometryAt(route,s),layout=geom.layout;
+        if(!under&&kind!=='cut'){
             if(zones.some(z=>z.kind==='water'))kind='water';
-            else if(zones.some(z=>z.kind==='elevatedQueens')||route.terrain==='auto'&&station&&/^A(?:59|60|61|63|64|65)$/.test(station.structureId||'')&&elevation(route,s)>4.1){kind='queens';layout='three';}
+            else if(layout==='three')kind='queens';
             else if(zones.some(z=>z.kind==='open'))kind='open';
             else if(zones.some(z=>z.kind==='coastal'))kind='coastal';
-        }else if(zones.some(z=>z.kind==='four'))layout='four';
-        else if(zones.some(z=>z.kind==='stacked'))layout='stacked';
-        // Station approaches sit on the same illustrative cross section as
-        // their platform, including boundary stations of four-track zones.
-        if(under&&!zones.some(z=>z.kind==='stacked')&&station&&route.terrain==='auto'&&
-            route.sceneryZones.some(z=>(z.kind==='four'||z.kind==='stacked')&&
-                station.served&&station.s>=z.lo-110&&station.s<=z.hi+110))layout='four';
-        const northbound=samplesAt(route,s+4).z<samplesAt(route,s-4).z;
-        let tracks=layout==='four'?[-11.5,-4,0,7.5]:layout==='stacked'?[0,northbound?-4:4]:layout==='three'?[-8,-4,0]:[-4,0];
-        let platforms=[];
-        if(station){
+        }
+        if(layout==='lower-express'&&station&&!station.served)station=null;
+        let tracks=geom.rails.filter(r=>r.y<.45).map(r=>r.x),platforms=[];
+        if(station&&s>=route.trackStart&&s<=route.trackEnd){
             if(layout==='four'&&!station.served)platforms=[-15.7,11.7];
-            else if(layout==='stacked'&&!station.served)platforms=[northbound?-8.12:8.12];
+            else if(layout==='stacked'&&!station.served)platforms=[sectionAt(route,s).north?-8.12:8.12];
             else if(layout==='three')platforms=[-12.12,4.12];
+            else if(layout==='outside-express')platforms=[-15.25,-3.75];
+            else if(layout==='single')platforms=[4.12];
             else platforms=[-8.12,4.12];
         }
-        const left=Math.min(...tracks)-2.25,right=Math.max(...tracks)+2.25;
-        return {kind,layout,station,tracks,platforms,left,right};
+        // Tunnel envelopes include the junction's moving tracks, even before
+        // their centre lines are fully separated.
+        const left=Math.min(...geom.rails.map(r=>r.x))-2.25,right=Math.max(...geom.rails.map(r=>r.x))+2.25;
+        return {kind,layout,station,tracks,platforms,left,right,rails:geom.rails,transition:geom.transition};
     }
-    return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode,sceneAt,sceneStationAt};
+    function separatorColumns(route,s){
+        const p=sceneAt(route,s);
+        if(p.kind!=='tunnel')return [];
+        const tracks=p.rails.filter(r=>r.y<.45).sort((a,b)=>a.x-b.x),out=[];
+        for(let i=1;i<tracks.length;i++){
+            const gap=tracks[i].x-tracks[i-1].x,x=(tracks[i].x+tracks[i-1].x)/2;
+            if(gap<3.5||p.platforms.some(c=>Math.abs(c-x)<1.6))continue;
+            if([-1,1].some(d=>trackGeometryAt(route,s+d).rails.some(r=>r.y<4.2&&Math.abs(r.x-x)<1.72)))continue;
+            out.push(x);
+        }
+        return out;
+    }
+    return {build, samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

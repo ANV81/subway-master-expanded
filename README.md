@@ -335,6 +335,15 @@ are created. Platform furniture, signs and passengers are emitted only
 where their actual scenery chunk contains a supporting deck; closed
 network routes also load the preceding scenery at a circuit departure.
 
+**Marked-terminal turnbacks (v0.8.3).** A designated terminal within a
+closed itinerary is no longer treated as an ordinary through stop when
+the service retraces its arrival track. True physical dead ends get a
+single shared terminal lead and a visible buffer beyond the stop marker.
+Manual and automatic drivers must stop and secure the doors before a
+two-second cab change; simulated traffic follows the same turnback rule.
+A terminal marking on a through track does not create an obstruction.
+Completing the chosen full circuit still ends the run.
+
 To test a private custom save without adding it to the repository, run
 `BNS_CUSTOM_DRIVE_MAP=/path/to/save.json node tools/test-game.js`
 (or set `$env:BNS_CUSTOM_DRIVE_MAP` in PowerShell before running the

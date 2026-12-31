@@ -62,13 +62,14 @@ function drive3d_network_geometry() {
 // Trip Trace. A shared edge occurs once, irrespective of service count.
 // Include directly sharing services, then only their connected approaches
 // within a bounded distance of the selected itinerary.
-function drive3d_shared_network(line, partSpans) {
+function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
+    var terminalNetwork=physicalTurnbacks.length>0;
     var category=get_route_category(line), selected=new Set(partSpans.map(p=>track_edge_key(p.from,p.to)));
     var related=N_lines.filter(function(r){
         return r&&r.id!==line.id&&r.name!=='N/A'&&get_route_category(r)===category&&
             Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>i&&selected.has(track_edge_key(r.draw_map[i-1],p)));
     });
-    if(!related.length)return null;
+    if(!related.length&&!terminalNetwork)return null;
     var graph=new Map(),nodes=new Map(),journeys=[];
     function incident(id,edge){if(!nodes.has(id))nodes.set(id,new Set());nodes.get(id).add(edge);}
     function addJourney(r,reverse){
@@ -92,7 +93,7 @@ function drive3d_shared_network(line, partSpans) {
     [line,...related].forEach(r=>{addJourney(r,false);addJourney(r,true);});
     // Directly shared routes can also run identically end-to-end. There
     // is no new branch mesh to draw in that case.
-    if(!Array.from(nodes.values()).some(es=>es.size>2))return null;
+    if(!terminalNetwork&&!Array.from(nodes.values()).some(es=>es.size>2))return null;
     var distance=new Map(),queue=[],keep=new Set(selected);
     selected.forEach(key=>{var e=graph.get(key);if(e)for(var id of [e.a,e.b])if(!distance.has(id)){distance.set(id,0);queue.push([id,0]);}});
     // The bounded relaxation is independent of map zoom and does not
@@ -106,7 +107,7 @@ function drive3d_shared_network(line, partSpans) {
             if(nd<=720&&(!distance.has(next)||nd<distance.get(next))){distance.set(next,nd);queue.push([next,nd]);}
         }
     }
-    if(keep.size>2400||!Array.from(keep).some(k=>!selected.has(k)))return null;
+    if(keep.size>2400||!terminalNetwork&&!Array.from(keep).some(k=>!selected.has(k)))return null;
     var edges=[],index=new Map();
     for(var key of keep){
         var e=graph.get(key);if(!e)return null;
@@ -129,6 +130,34 @@ function drive3d_shared_network(line, partSpans) {
         }
     });
     return {edges,visits,links};
+}
+
+// Terminal markings are tied to actual served itinerary visits, not just
+// the first/last array elements. Returns the physical one-edge stubs.
+function drive3d_mark_terminal_visits(line,stops,partSpans,network){
+    // A designated terminal can be an INTERIOR visit of a closed path.
+    // Preserve the authored label, distinguish a genuine retraced visit
+    // from a through stop, and never put a bumper across a shared through
+    // track. The same first/last visit represents the circuit seam.
+    var physicalTurnbacks=[];
+    if(line.loop_path && loop_is_closed(line)){
+        var incoming=new Map(partSpans.map(p=>[p.hi,p])),outgoing=new Map(partSpans.map(p=>[p.lo,p]));
+        stops.forEach(function(st,i){
+            if(!loop_station_is_terminal(line,st.id))return;
+            st.terminal=true;
+            var before=i===0?partSpans[partSpans.length-1]:incoming.get(st.pointIndex),
+                after=i===stops.length-1?partSpans[0]:outgoing.get(st.pointIndex);
+            if(before&&after&&before.to===st.id&&after.from===st.id&&before.from===after.to){
+                st.turnback=true;
+                if(network.stub(st.id)){
+                    st.bufferStop=true;
+                    if(!physicalTurnbacks.includes(st.id))physicalTurnbacks.push(st.id);
+                }
+            }
+        });
+    }
+
+    return physicalTurnbacks;
 }
 
 function drive3d_snapshot(line, reverse, loopStart) {
@@ -208,6 +237,8 @@ function drive3d_snapshot(line, reverse, loopStart) {
         });
     }
 
+    var physicalTurnbacks=drive3d_mark_terminal_visits(line,stops,partSpans,network);
+
     // Copy only plain serializable values. The simulator receives no Line,
     // Station, Leaflet objects, demand data, or access to game mutations.
     return {
@@ -228,7 +259,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
         landmarks: landmarks,
         singleSpans: singleSpans,
         pairedSpans: pairedSpans,
-        network: drive3d_shared_network(line,partSpans),
+        network: drive3d_shared_network(line,partSpans,physicalTurnbacks),
         terminalEnds: {
             start: !loop_is_closed(line) && network.stub(stops[0].id),
             end: !loop_is_closed(line) && network.stub(stops[stops.length-1].id)

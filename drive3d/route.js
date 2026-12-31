@@ -103,11 +103,20 @@
             const {anchor,fx,fz,length,reach}=approach,t=side?-d:d,w=1-smooth((d-length)/(reach-length));
             p.x+=(anchor.x+fx*t-p.x)*w;p.z+=(anchor.z+fz*t-p.z)*w;
         }
+        // A physical stub is one continuous shared lead for arrival and
+        // departure. Both directions follow the same authored centreline
+        // through the terminal before easing onto their separate lanes.
+        for(const side of [0,1]){
+            const term=lane.terminalApproaches[side],d=side?lane.length-s:s;
+            if(!term||d>=term.reach)continue;
+            const q=polyAt(lane.base,s),w=1-smooth((d-term.length)/(term.reach-term.length));
+            p.x+=(q.x-p.x)*w;p.z+=(q.z-p.z)*w;
+        }
         return p;
     }
     function lanePose(lane,s){
         const at=clamp(s,0,lane.length),p=laneCenter(lane,at);
-        const lead=[0,1].some(side=>[lane.leads[side],lane.pairedApproaches[side]].some(a=>a&&(side?lane.length-at:at)<a.reach));
+        const lead=[0,1].some(side=>[lane.leads[side],lane.pairedApproaches[side],lane.terminalApproaches[side]].some(a=>a&&(side?lane.length-at:at)<a.reach));
         const a=lead?laneCenter(lane,Math.max(0,at-1.5)):polyAt(lane.base,at-1.5),
               b=lead?laneCenter(lane,Math.min(lane.length,at+1.5)):polyAt(lane.base,at+1.5),
               [dx,dz]=unit(b.x-a.x,b.z-a.z);
@@ -118,7 +127,7 @@
             dz*(1-aWeight-bWeight)+lane.tangent[0][1]*aWeight+lane.tangent[1][1]*bWeight);
         return {x:p.x+fx*(s-at),z:p.z+fz*(s-at),fx,fz,rx:-fz,rz:fx};
     }
-    function buildSharedNetwork(data,project,atIndex,category){
+    function buildSharedNetwork(data,project,atIndex,category,bufferStops){
         if(!data||!Array.isArray(data.edges)||data.edges.length>2400||!Array.isArray(data.visits)||!Array.isArray(data.links))return null;
         const lanes=new Map(),edges=[],ends=[],parents=[],groups=[],nodes=new Map(),nodePositions=new Map();
         function nodeEdge(node,i){if(!nodes.has(node))nodes.set(node,new Set());nodes.get(node).add(i);}
@@ -132,7 +141,7 @@
                 if(!e.services[dir].length)continue;
                 const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
                 const lane={id:laneKey(i,dir),edge:i,dir,base,length:edge.length,offset:e.services[1-dir].length?2:0,
-                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null]};
+                    services:e.services[dir],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],terminalApproaches:[null,null]};
                 for(const side of [0,1]){
                     const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
                     const id=ends.length,entry={lane,side,x:p.x-fz*lane.offset,z:p.z+fx*lane.offset,fx,fz,node:side?lane.to:lane.from};
@@ -202,6 +211,23 @@
             }
             pairedStationJunctions.add(node);
         }
+        // Only an authored reversing visit at a true one-edge physical
+        // stub earns a buffer. Do not block a shared through station.
+        const terminalBuffers=[];
+        for(const node of bufferStops){
+            const incident=nodes.get(node);
+            if(incident?.size!==1)continue;
+            const edge=edges[[...incident][0]];
+            if(edge.lanes.length!==2)continue;
+            const length=Math.min(72,edge.length*.42),reach=Math.min(length+60,edge.length*.82);
+            if(length<5||reach<=length)continue;
+            const owner=edge.lanes.find(l=>l.to===node);
+            for(const lane of edge.lanes){
+                const side=lane.to===node?1:0;
+                lane.terminalApproaches[side]={owner,length,reach};
+            }
+            terminalBuffers.push({node,lane:owner,at:owner.length+11,out:1});
+        }
         const visits=[];
         for(const v of data.visits){
             if(!Array.isArray(v)||v.length!==4||!v.every(Number.isInteger)||v[0]<0||v[1]>=atIndex.length||v[1]<=v[0])return null;
@@ -219,8 +245,8 @@
             lane.selected=used.has(lane.edge);
             // The shared through lead is rendered once by its owner.
             // Stop a secondary mesh exactly at the point where it diverges.
-            const start=lane.leads[0]&&lane.leads[0].owner!==lane?lane.leads[0].length:0,
-                  end=lane.leads[1]&&lane.leads[1].owner!==lane?lane.length-lane.leads[1].length:lane.length;
+            const skip=side=>Math.max(0,...[lane.leads[side],lane.terminalApproaches[side]].filter(a=>a&&a.owner!==lane).map(a=>a.length));
+            const start=skip(0),end=lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0);
             for(let s=start;s<end;s+=4){
                 const e=Math.min(s+4,end),p=lanePose(lane,(s+e)/2),a=lanePose(lane,s),b=lanePose(lane,e),
                     ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
@@ -228,12 +254,17 @@
                 cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});
             }
         }
+        for(const buffer of terminalBuffers){
+            const p=lanePose(buffer.lane,buffer.at),ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
+            if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
+            const cell=cells.get(key);(cell.bumpers||(cell.bumpers=[])).push(buffer);
+        }
         const nodeVisits=new Map(),edgeVisits=new Map();
         for(const v of visits){
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers};
     }
     function networkVisit(route,s){
         const vs=route.network?.visits;
@@ -251,6 +282,32 @@
     function networkPoseAt(route,s){
         const d=route.wrapLoop&&(s<0||s>=route.total)?((s%route.total)+route.total)%route.total:s;
         return networkPosition(route,d);
+    }
+    // Train/cab samples must remain on the current approach when a
+    // look-ahead or car-length sample crosses an instantaneous turnback.
+    // The scenery sampler still follows the entire authored itinerary.
+    function vehiclePoseAt(route,s,anchor){
+        if(!route.useNetwork)return null;
+        for(const st of route.turnbackStops){
+            const at=st.s;
+            if(Math.abs(anchor-at)>160)continue;
+            const arriving=at>0&&anchor<=at;
+            if(arriving&&s>=at||!arriving&&s<=at){
+                const v=networkVisit(route,arriving?at-.00001:at+.00001);
+                return lanePose(v.lane,(s-v.lo)/(v.hi-v.lo)*v.lane.length);
+            }
+        }
+        return networkPoseAt(route,s);
+    }
+    function turnbackDeparture(route,index,arrival=route.stopD[index]){
+        const st=route.stops[index],next=route.stopD[index+1];
+        if(!st?.turnback||!Number.isFinite(next))return st?.s??0;
+        let distance=route.carCount*16.65-.55+Math.max(0,st.s-arrival);
+        if(route.useNetwork){
+            const depart=networkVisit(route,st.s+.00001),arrive=networkVisit(route,Math.max(0,st.s-.00001));
+            distance=(route.carCount*16.65-.55+Math.max(0,st.s-arrival)*arrive.lane.length/(arrive.hi-arrive.lo))*(depart.hi-depart.lo)/depart.lane.length;
+        }
+        return st.s+Math.min(distance,Math.max(.01,next-st.s-1.5));
     }
     function networkGrade(route,lane,s){
         const net=route.network,v=net.edgeVisits.get(lane.edge);
@@ -311,7 +368,7 @@
             previous = stop.pointIndex;
             previousDistance = atIndex[stop.pointIndex];
             return {id: stop.id, name: stop.name, lat: stop.lat, lng: stop.lng,
-                s: previousDistance, pointIndex: stop.pointIndex};
+                s: previousDistance, pointIndex: stop.pointIndex,terminal:stop.terminal===true,turnback:stop.turnback===true,bufferStop:stop.bufferStop===true&&stop.turnback===true};
         });
         const category = ['subway','commuter_rail','light_rail','airtrain'].includes(service.category) ?
             service.category : 'unassigned';
@@ -356,9 +413,9 @@
         const dx=startT.x-origin.x,dz=startT.z-origin.z,ex=origin.x-endT.x,ez=origin.z-endT.z;
         const reverseTangent=dx*ex+dz*ez<-.7*Math.hypot(dx,dz)*Math.hypot(ex,ez);
         const sameStem=route.separateLoop&&route.pairedZones.some(z=>z.lo<.01)&&route.pairedZones.some(z=>Math.abs(z.hi-length)<.01);
-        const retracedTerminal=reverseTangent&&(sameStem||Math.hypot(startT.x-endT.x,startT.z-endT.z)<.25&&!route.separateLoop);
+        const retracedTerminal=stops[0].turnback||reverseTangent&&(sameStem||Math.hypot(startT.x-endT.x,startT.z-endT.z)<.25&&!route.separateLoop);
         route.wrapLoop=route.closed&&Math.hypot(samples.at(-1).x-origin.x,samples.at(-1).z-origin.z)<.1&&!retracedTerminal;
-        if(route.wrapLoop){route.trackStart=0;route.trackEnd=length;}
+        if(route.wrapLoop||route.closed&&stops[0].bufferStop){route.trackStart=0;route.trackEnd=length;}
         route.turnbacks=route.separateLoop?route.pairedZones.flatMap((z,i,a)=>{
             const next=a[i+1];if(!next||Math.abs(z.hi-next.lo)>.01)return [];
             const p=rawSamplesAt(route,z.hi-4),q=rawSamplesAt(route,z.hi),r=rawSamplesAt(route,z.hi+4);
@@ -448,11 +505,16 @@
             const a=route.trackSections[i],at=b.lo;
             return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
         }).filter(j=>j.hi-j.lo>.01);
-        route.network=route.sceneryZones.length?null:buildSharedNetwork(snapshot.network,project,atIndex,category);
+        route.network=route.sceneryZones.length?null:buildSharedNetwork(snapshot.network,project,atIndex,category,new Set(stops.filter(st=>st.bufferStop).map(st=>st.id)));
         // Preserve the source-informed A express/stacked cross-sections
         // rather than overwriting them with inferred two-track geometry.
         route.useNetwork=!!route.network&&!route.sceneryZones.length;
         if(route.useNetwork&&route.separateLoop)route.separateLoop=false;
+        route.turnbackStops=stops.filter(st=>st.turnback);
+        if(route.useNetwork){
+            const actual=new Set(route.network.terminalBuffers.map(b=>b.node));
+            for(const st of route.turnbackStops)st.bufferStop=actual.has(st.id);
+        }
         if(route.useNetwork&&route.category==='light_rail')route.platformPlans=planNetworkPlatforms(route);
         route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
@@ -617,7 +679,8 @@
             const lead=lane.leads[0]&&at<=lane.leads[0].length?lane.leads[0]:
                 lane.leads[1]&&lane.length-at<=lane.leads[1].length?lane.leads[1]:null;
             const paired=lane.pairedApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length);
-            const layout=paired||route.network.edges[(lead?.owner||lane).edge].lanes.length===2?'double':'single';
+            const terminal=lane.terminalApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length+.0001);
+            const layout=!terminal&&(paired||route.network.edges[(lead?.owner||lane).edge].lanes.length===2)?'double':'single';
             return {layout,rails:sectionRails({layout}),transition:false};
         }
         const section=sectionAt(route,s);
@@ -665,6 +728,24 @@
             // shortened platform that never extends across a branch.
             const candidates=layout==='double'?[4.12,-8.12]:[4.12,-4.12];
             const ranges=[];
+            if(st.turnback&&route.network.terminalBuffers.some(b=>b.node===st.id)){
+                // A terminal nose marker lies near the buffer end of the
+                // platform, not at the middle of a U-turn. Plan each
+                // approach independently, avoiding a deck over the tip.
+                for(const sign of [-1,1]){
+                    if(st.s+sign*2<0||st.s+sign*2>route.total)continue;
+                    const extent=Math.min(42,sign<0?st.s:route.total-st.s);
+                    for(const x of [4.12,-4.12]){
+                        let d=2;
+                        while(d+2<=extent&&[-1,0,1].every(q=>{
+                            const at=st.s+sign*(d+2+q);
+                            return trackGeometryAt(route,at).layout==='single'&&platformClear(route,at,x);
+                        }))d+=2;
+                        if(d>=18){ranges.push({x,lo:st.s+(sign<0?-d:2),hi:st.s+(sign<0?-2:d)});break;}
+                    }
+                }
+                plans.set(st.s,ranges);continue;
+            }
             for(const x of candidates){
                 const paired=route.network.pairedStationJunctions.has(st.id);
                 const ok=d=>[-2,0,2].every(q=>(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&platformClear(route,st.s+d+q,x));
@@ -723,5 +804,5 @@
         }
         return out;
     }
-    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,nearNetworkJunction,platformClear,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,turnbackDeparture,nearNetworkJunction,platformClear,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

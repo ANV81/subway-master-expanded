@@ -68,6 +68,17 @@
             // Protect the rear of the leading train even on a very short
             // block or when it is in the same block as the player.
             stop=lead.s-ops.route.carCount*16.65-25;
+            // A train departing a dead-end stub physically approaches
+            // the next arriving train on the shared terminal lead.
+            // Reserve the complete throat until the leading consist clears.
+            for(const st of ops.route.turnbackStops){
+                if(!st.bufferStop||st.s<=s||st.s>=ops.route.total||!ops.route.useNetwork)continue;
+                const v=Route.networkVisit(ops.route,st.s-.001),a=v.lane.terminalApproaches[1];
+                const w=Route.networkVisit(ops.route,st.s+.001),b=w.lane.terminalApproaches[0];
+                if(!a||!b)continue;
+                const enter=st.s-a.reach*(v.hi-v.lo)/v.lane.length,clear=st.s+(b.reach+ops.route.carCount*16.65)*(w.hi-w.lo)/w.lane.length;
+                if(lead.s>=enter&&lead.s<clear)stop=Math.min(stop,enter-5);
+            }
             if(next.s!==null){
                 for(let b=next.s;b<ops.route.total&&b<=next.s+ops.spacing*3;b+=ops.spacing){
                     if(signalAspect(ops,b,lead)==='stop'){stop=Math.min(stop,b-4);break;}
@@ -120,10 +131,13 @@
         const min=Math.max(start+trainLength+55,next.s+trainLength+8);
         if(min>=ops.route.total-10)return null;
         const i=Route.upperStop(ops.route,min);
-        if(i<d.length&&d[i]-start<365&&i<d.length-1)
-            return {s:d[i],speed:0,accel:0,target:i+1,dwell:ops.profile.dwell+5,doors:true,doorAnim:1,active:true,finishing:false};
+        if(i<d.length&&d[i]-start<365&&i<d.length-1&&!ops.route.stops[i].turnback)
+            return {s:d[i],speed:0,accel:0,target:i+1,dwell:ops.profile.dwell+5,doors:true,doorAnim:1,active:true,finishing:false,turnbackPending:null};
         const front=Math.min(ops.route.total-5,Math.max(min,start+trainLength+150));
-        return {s:front,speed:0,accel:0,target:Route.upperStop(ops.route,front),dwell:0,doors:false,doorAnim:0,active:true,finishing:false};
+        // Do not initialize a train halfway through a terminal's shared
+        // throat or on its returning lane while the player is approaching.
+        if(ops.route.turnbackStops.some(st=>st.s>start&&Math.abs(front-st.s)<trainLength+135))return null;
+        return {s:front,speed:0,accel:0,target:Route.upperStop(ops.route,front),dwell:0,doors:false,doorAnim:0,active:true,finishing:false,turnbackPending:null};
     }
     function updateLead(ops,lead,dt){
         if(!lead||!lead.active)return;
@@ -135,11 +149,18 @@
             return;
         }
         if(lead.doorAnim>.025)return;
+        if(lead.turnbackPending!=null){
+            if((lead.turnbackDelay-=dt)>0)return;
+            lead.s=Route.turnbackDeparture(ops.route,lead.turnbackPending,lead.s);
+            lead.turnbackPending=null;lead.speed=0;lead.accel=0;return;
+        }
         const d=ops.route.stopD,station=d[lead.target];
         if(lead.target>=d.length){lead.active=false;return;}
         if(station-lead.s<=1.3&&lead.speed<.28){
             lead.s=station;lead.speed=0;lead.accel=0;lead.doors=true;lead.dwell=ops.profile.dwell+3;
-            lead.target++;lead.finishing=lead.target>=d.length;return;
+            const visit=lead.target++;lead.finishing=lead.target>=d.length;
+            if(!lead.finishing&&ops.route.stops[visit].turnback){lead.turnbackPending=visit;lead.turnbackDelay=2;}
+            return;
         }
         stepMotion(ops,lead,autoNotch(lead.speed,targetSpeed(ops,lead.s,station,null)),dt);
         // Low-speed final approach is deliberately clamped to the stopping

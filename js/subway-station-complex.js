@@ -55,39 +55,16 @@ function station_complex_live_groups(station, entries) {
     })).filter(g => g.services.length);
 }
 
-// A station popup reports the applied layout, not the editor's draft or
-// inferred suggestions. Include passing services and unassigned branches.
-function station_complex_popup_summary(station) {
-    var configured=!!station.platform_groups?.length;
-    var automatic='<div class="station-platform-summary"><strong>Platforms: </strong>Automatic</div>';
-    // Most unconfigured interchanges already have two stopping services.
-    // Only scan route paths when pass-throughs or saved assignments matter.
-    if(!configured&&station.lines.length>=2)return automatic;
-    var entries=new Map();
+// A compact popup exposes Edit only where a physical platform grouping
+// can be configured, including one stopping service plus a passing service.
+function station_complex_can_edit(station) {
+    if(station.platform_groups?.length||station.lines.length>=2)return true;
+    var count=0;
     for(var line of N_lines){
         if(!line||line.name==='N/A'||!Array.isArray(line.draw_map)||!line.draw_map.includes(station.id))continue;
-        entries.set(line.id,{id:line.id,name:line.name,served:line.stations.includes(station.id)});
-        if(!configured&&entries.size>=2)return automatic;
+        if(++count>=2)return true;
     }
-    if(!configured)return '';
-    var groups=station_complex_live_groups(station,entries),assigned=new Set(groups.flatMap(g=>g.services.map(s=>s.id)));
-    var independent=[...entries.values()].filter(e=>!assigned.has(e.id));
-    var html='<div class="station-platform-summary"><strong>Platforms: </strong>'+groups.length+
-        (groups.length===1?' saved group':' saved groups')+(independent.length?' · '+independent.length+' independent':'')+
-        '<div class="station-platform-groups">';
-    function service_label(s){
-        var e=entries.get(s.id);
-        return encode_line_text(s.name+(e?.served?'':' (passes through)'));
-    }
-    function group_row(name,level,services,unassigned){
-        return '<div class="station-platform-group'+(unassigned?' station-platform-independent':'')+'">'+
-            '<div class="station-platform-heading"><strong>'+encode_line_text(name)+'</strong><span>Level '+
-            (level>0?'+':'')+level+'</span></div><div class="station-platform-services">'+services.map(service_label).join(', ')+'</div></div>';
-    }
-    for(var g of groups)html+=group_row(g.name,g.level,g.services,false);
-    for(var e of independent)html+=group_row('Independent',0,[e],true);
-    if(!groups.length&&!independent.length)html+='<div class="station-platform-services">No active service assignments</div>';
-    return html+'</div></div>';
+    return false;
 }
 
 function station_complex_audit(index) {
@@ -144,14 +121,19 @@ function station_complex_close() {
     }
     station_complex_editor = null;
 }
-function station_complex_open(id) {
+function station_complex_open(id, stationOnly=false) {
     if (!can_start_game() || !N_game_started) return;
     var rows = station_complex_audit();
     if (Number.isInteger(id) && !rows.some(r=>r.id===id)) return;
     cancel_pending_transfer();
     map.closePopup();
-    station_complex_editor = {rows, row:null, groups:[]};
+    stationOnly=stationOnly&&Number.isInteger(id);
+    if(stationOnly)rows=rows.filter(r=>r.id===id);
+    station_complex_editor = {rows, row:null, groups:[], stationOnly};
     var dialog=document.getElementById('station-complex-dialog');
+    document.getElementById('station-complex-heading').textContent=stationOnly?'Edit: '+rows[0].name:'Station complexes';
+    document.getElementById('station-complex-navigation').hidden=stationOnly;
+    document.getElementById('station-complex-switch-note').hidden=stationOnly;
     document.getElementById('station-complex-search').value='';
     document.getElementById('station-complex-review').checked=id===undefined&&rows.some(r=>r.suggested.length>1||r.configured);
     station_complex_update_summary();
@@ -168,8 +150,8 @@ function station_complex_update_summary() {
 function station_complex_filter(id) {
     var ed=station_complex_editor;if(!ed)return;
     var picker=document.getElementById('station-complex-station');
-    var query=document.getElementById('station-complex-search').value.trim().toLowerCase();
-    var review=document.getElementById('station-complex-review').checked;
+    var query=ed.stationOnly?'':document.getElementById('station-complex-search').value.trim().toLowerCase();
+    var review=!ed.stationOnly&&document.getElementById('station-complex-review').checked;
     var old=id===undefined?picker.value:String(id);
     var rows=ed.rows.filter(r=>(!review||r.configured||r.suggested.length>1)&&
         (!query||r.name.toLowerCase().includes(query)||String(r.id)===query.replace(/^#/,'') ));
@@ -193,7 +175,7 @@ function station_complex_render() {
     var list=document.getElementById('station-complex-groups'), services=document.getElementById('station-complex-services');
     list.replaceChildren(); services.replaceChildren();
     var status=document.getElementById('station-complex-status');
-    status.textContent=ed.row?(ed.row.configured?'Saved groups loaded.':'Suggested groups only; review before applying.'):'No multi-service station complexes yet.';
+    status.textContent=ed.row?(ed.row.configured?'Saved groups loaded.':'Automatic layout. Suggested groups only; review before applying.'):'No multi-service station complexes yet.';
     document.getElementById('station-complex-apply').disabled=!ed.row;
     document.getElementById('station-complex-reset').disabled=!ed.row?.configured;
     document.getElementById('station-complex-add').disabled=!ed.row||ed.groups.length>=32;
@@ -229,7 +211,7 @@ function initialize_station_complex_editor(){
     $('#station-complex-search').on('input',()=>station_complex_filter());
     $('#station-complex-review').on('change',()=>station_complex_filter());
     $('#station-complex-toggle').on('click',()=>station_complex_open());
-    $(document).on('click','.station-complex-edit',function(e){e.stopPropagation();station_complex_open(Number(this.dataset.station));});
+    $(document).on('click','.station-complex-edit',function(e){e.stopPropagation();station_complex_open(Number(this.dataset.station),true);});
     $('#station-complex-station').on('change',station_complex_select);
     $('#station-complex-close').on('click',station_complex_close);
     $('#station-complex-dialog').on('cancel',function(e){e.preventDefault();station_complex_close();});
@@ -252,7 +234,7 @@ function initialize_station_complex_editor(){
         station_complex_update_summary();
         station_complex_filter(ed.row.id);
         station_complex_select();
-        $('#station-complex-status').text('Groups applied. Select another station or continue editing.');
+        $('#station-complex-status').text(ed.stationOnly?'Groups applied. Continue editing or close.':'Groups applied. Select another station or continue editing.');
     });
     $('#station-complex-reset').on('click',()=>{
         var ed=station_complex_editor;if(!ed?.row)return;

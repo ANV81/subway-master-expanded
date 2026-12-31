@@ -2863,8 +2863,12 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('station_complex_audit().find(r=>r.id===1).suggested.length'),2);
     const cxPassenger=cxSnapshot('find_trip_trace_route(0,3).map(e=>[e.from,e.to,e.line.id])');
     run('regenerate_popups();N_stations[1].marker.openPopup()');
-    assert.equal(run("$('.leaflet-popup .station-platform-summary').text()"),'Platforms: Automatic');
-    assert.equal(run("$('.leaflet-popup .station-platform-group').length"),0,'Suggestions are not applied settings');
+    const cxPopupText=()=>run("$('<div>').html(N_stations[1].marker.getPopup().getContent()).text()");
+    const cxPopupClean=()=>{
+      assert.doesNotMatch(cxPopupText(),/Platforms:|saved groups|Level -1|Local <west>/,'Keep platform details out of the station sign');
+      assert.equal(run("$('<div>').html(N_stations[1].marker.getPopup().getContent()).find('.station-complex-edit').text()"),'Edit');
+    };
+    cxPopupClean();
     // The popup mixes native buttons and legacy div actions. Load the real
     // stylesheet and popup markup together so UA defaults cannot return.
     const popupStyleDom=new JSDOM('<style>'+read('vendor/leaflet/leaflet.css')+'\n'+read('css/style.css')+
@@ -2883,6 +2887,14 @@ function assertNoInactiveLinks(run) {
     assert(run("$('#station-complex-dialog').prop('open')"));
     assert.equal(run("$('#station-complex-station').val()"),'1');
     assert.equal(run("$('#station-complex-services select').length"),3);
+    assert.equal(run("$('#station-complex-heading').text()"),'Edit: Complex 1');
+    assert(run("$('#station-complex-navigation').prop('hidden')"),'Popup Edit omits the network-wide review controls');
+    assert(run("$('#station-complex-switch-note').prop('hidden')"));
+    assert.match(run("$('#station-complex-status').text()"),/Automatic layout.*Suggested groups only/);
+    assert.deepEqual(snapshot(run),cxBefore,'Opening Edit is read-only');
+    run("$('#station-complex-close').trigger('click');station_complex_open(1)");
+    assert(!run("$('#station-complex-navigation').prop('hidden')"),'Network-wide tool keeps search and station picker');
+    assert(!run("$('#station-complex-switch-note').prop('hidden')"));
     run("$('#station-complex-search').val('Nonexistent station').trigger('input')");
     assert(run("$('#station-complex-apply').prop('disabled')"));
     run("$('#station-complex-search').val('Complex 1').trigger('input')");
@@ -2908,23 +2920,9 @@ function assertNoInactiveLinks(run) {
     assert.match(run("$('#station-complex-status').text()"),/Groups applied/);
     assert(!run("$('#station-complex-reset').prop('disabled')"));
     assert.equal(run('N_stations[1].platform_groups.length'),2);
-    const cxPopup=()=>run("$('<div>').html(N_stations[1].marker.getPopup().getContent()).find('.station-platform-summary').text()");
-    const cxAppliedPopup=cxPopup();
-    assert.match(cxAppliedPopup,/2 saved groups/);
-    assert.match(cxAppliedPopup,/Local <west> & express/);
-    assert.match(cxAppliedPopup,/Level -1/);
-    assert.match(cxAppliedPopup,/Complex A, Complex B|Complex B, Complex A/);
-    assert.equal(run("$('<div>').html(N_stations[1].marker.getPopup().getContent()).find('west').length"),0,'Saved names must be escaped');
-    // A new unassigned through service is independent, not part of a
-    // saved group. Single-stop stations with a passing service are editable.
-    run(`var popupTestService={id:N_lines.length,name:'Pass-only test',draw_map:[0,2,1,3],stations:[0,3]};
-      N_lines.push(popupTestService);N_stations[1].generate_popup();N_stations[2].generate_popup();`);
-    try{
-      assert.match(cxPopup(),/1 independent/);
-      assert.match(cxPopup(),/IndependentLevel 0Pass-only test \(passes through\)/);
-      assert.equal(run("$('<div>').html(N_stations[2].marker.getPopup().getContent()).find('.station-complex-edit').length"),1);
-    }finally{run('N_lines.pop();N_stations[1].generate_popup();N_stations[2].generate_popup()');}
-    assert.equal(cxPopup(),cxAppliedPopup);
+    cxPopupClean();
+    assert(run("station_complex_editor.groups.some(g=>g.name==='Local <west> & express'&&g.level===-1&&g.services.length===2)"),'Applied platform settings stay in the editor');
+    assert.equal(run("$('#station-complex-groups west').length"),0,'Custom names are text, not HTML');
     assert(run('station_complex_topology().node(1,cxA.id)===station_complex_topology().node(1,cxB.id)'));
     assert(run('station_complex_topology().node(1,cxA.id)!==station_complex_topology().node(1,cxC.id)'));
     const cxAForward=cxSnapshot('drive3d_snapshot(cxA,false)'),cxAReverse=cxSnapshot('drive3d_snapshot(cxA,true)'),cxCForward=cxSnapshot('drive3d_snapshot(cxC,false)');
@@ -2944,7 +2942,7 @@ function assertNoInactiveLinks(run) {
     // Editing an already applied group is still a detached draft.
     run(`var cxName=$('#station-complex-groups input')[0];cxName.value='Unapplied rename';cxName.dispatchEvent(new Event('input',{bubbles:true}));`);
     assert.deepEqual(snapshot(run),cxFirstApplied,'Editing after Apply must not change saved groups');
-    assert.equal(cxPopup(),cxAppliedPopup,'Unapplied edits must not change popup summary');
+    cxPopupClean();
     run(`$('#station-complex-review').prop('checked',false).trigger('change');
       $('#station-complex-station').val('0').trigger('change');
       $('#station-complex-apply').trigger('click');`);
@@ -2962,12 +2960,32 @@ function assertNoInactiveLinks(run) {
     assert.deepEqual(snapshot(run),cxSaved);
     run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C')");
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),true);
-    assert.equal(cxPopup(),cxAppliedPopup,'Reload retains current platform settings');
+    cxPopupClean();
     run("N_stations[1].marker.openPopup();$('.leaflet-popup .station-complex-edit[data-station=1]').trigger('click')");
     assert(run("$('#station-complex-dialog').prop('open')"));
     assert.equal(run("$('#station-complex-station').val()"),'1');
     assert(run("station_complex_editor.groups.some(g=>g.name==='Local <west> & express'&&g.level===-1)"),'Editor loads the applied groups');
+    assert(run("$('#station-complex-navigation').prop('hidden')"));
+    assert.match(run("$('#station-complex-status').text()"),/Saved groups loaded/);
+    run("$('#station-complex-apply').trigger('click')");
+    assert(run("$('#station-complex-dialog').prop('open')"),'Station Edit also stays open on Apply');
+    assert.equal(run("$('#station-complex-status').text()"),'Groups applied. Continue editing or close.');
+    assert.deepEqual(snapshot(run),cxSaved,'Applying unchanged settings preserves the save');
     run("$('#station-complex-close').trigger('click')");
+    // A new unassigned through service stays independent in the editor.
+    // A station with one stopping and one passing service still offers Edit.
+    run(`var popupTestService={id:N_lines.length,name:'Pass-only test',category:'subway',draw_map:[0,2,1,3],stations:[0,3]};
+      N_lines.push(popupTestService);N_stations[1].generate_popup();N_stations[2].generate_popup();`);
+    try {
+      cxPopupClean();
+      assert.equal(run("$('<div>').html(N_stations[2].marker.getPopup().getContent()).find('.station-complex-edit').text()"),'Edit');
+      run("N_stations[1].marker.openPopup();$('.leaflet-popup .station-complex-edit[data-station=1]').trigger('click')");
+      assert.match(run("$('#station-complex-services').text()"),/Pass-only test \(passes through\)/);
+      assert(run("station_complex_editor.groups.some(g=>g.name==='Pass-only test'&&g.level===0&&g.services.length===1)"));
+    } finally {
+      run("station_complex_close();N_lines.pop();N_stations[1].generate_popup();N_stations[2].generate_popup()");
+    }
+    assert.deepEqual(snapshot(run),cxSaved,'Opening unassigned service settings does not save anything');
     // Invalid or duplicated assignments are rejected before replacing a network.
     const cxInvalid=JSON.parse(JSON.stringify(cxSaved));cxInvalid.stations[1].platform_groups[1].services.push(cxInvalid.stations[1].platform_groups[0].services[0]);
     assert.throws(()=>load(run,cxInvalid),/Invalid station/);
@@ -2976,7 +2994,10 @@ function assertNoInactiveLinks(run) {
     assert(run('N_stations[1].platform_groups.every(g=>g.services.every(s=>s.name!=="Complex B"))'));
     run("station_complex_open(1); $('#station-complex-reset').trigger('click')");
     assert.equal(run('N_stations[1].platform_groups'),undefined);
-    assert.equal(cxPopup(),'Platforms: Automatic','Reset immediately restores automatic summary');
+    cxPopupClean();
+    run("N_stations[1].marker.openPopup();$('.leaflet-popup .station-complex-edit[data-station=1]').trigger('click')");
+    assert.match(run("$('#station-complex-status').text()"),/Automatic layout/);
+    run("$('#station-complex-close').trigger('click')");
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false);
     console.log('Station complex audit, consecutive applies, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
 

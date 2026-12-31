@@ -139,9 +139,8 @@ class Station {
                 '" aria-controls="transfer-list-'+sid+'" aria-expanded="'+this.transfer_menu_open+'">Remove Transfer</button>';
         }
 
-        var platform_summary = station_complex_popup_summary(this);
-        if (platform_summary) {
-            station_content += '<button type="button" class="station-content-button station-complex-edit" data-station="'+sid+'" title="View and edit platform groups">Edit platforms</button>';
+        if (station_complex_can_edit(this)) {
+            station_content += '<button type="button" class="station-content-button station-complex-edit" data-station="'+sid+'" title="View and edit platform groups" aria-label="Edit platform groups">Edit</button>';
         }
 
         // Build shows whenever the selected line isn't at this station.
@@ -156,8 +155,6 @@ class Station {
         }
         station_content += '" id="delete-'+this.id.toString()+'">Delete</div>';
         station_content += '</div><div style="clear: both;"></div>';
-
-        station_content += platform_summary;
 
         // Only reveal destination choices after the dedicated button is used.
         if (transfer_ids.length) {

@@ -51,6 +51,12 @@ assert.equal(elem('selected-service').textContent,'Custom express · Forward');
 assert.equal(elem('start').children.length,2);assert(!('inert' in elem('cockpit').attributes));
 assert.equal(run('route.diamond'),true);
 assert.equal(run('route.stops.length'),3);
+sandbox.fixture=fixture; sandbox.departureFixture={...fixture,departureIndex:1};
+run('configureRoute(departureFixture);buildSignAtlas();buildScene();updateUI()');
+assert.equal(run('state.startIndex'),1);assert.equal(run('state.target'),2);
+assert.equal(elem('start').value,'1');
+assert.equal(elem('next-monitor').textContent,'Terminus <test>');
+run('configureRoute(fixture);buildSignAtlas();buildScene()');
 assert(run('chunkCache.size>0 && chunkCache.size<=MAX_SCENE_CHUNKS'));
 for(const c of ['nose','side','external','orbit','cab','front']){
     run('cameraMode("'+c+'");render()');
@@ -98,8 +104,18 @@ const long={version:1,service:{...fixture.service,closed:true,category:'airtrain
 long.stops=long.path.map((p,i)=>({id:i===5?0:i,name:i===0||i===5?'Hub':'Station '+i,pointIndex:i,lat:p[0],lng:p[1]}));
 const route=model.build(long);assert(route.total>18000);assert.equal(route.carCount,2);assert.equal(model.elevation(route,0),9);
 assert(route.stopD.at(-1)>route.stopD[0]&&route.stops[0].id===route.stops.at(-1).id);
+for(let i=0;i<long.stops.length-1;i++){
+ const snap=model.rotateSnapshot(long,i),rot=model.build(snap);
+ assert.equal(rot.stops[0].id,long.stops[i].id);assert.equal(rot.stops.at(-1).id,long.stops[i].id);
+ assert.equal(rot.stops.length,long.stops.length);
+}
 sandbox.long=long;
 run('configureRoute(long);buildSignAtlas();buildScene();cameraMode("orbit");render()');
+elem('start').value='2';elem('start').onchange();
+assert.equal(run('route.stops[0].id'),2);
+assert.equal(run('route.stops.at(-1).id'),2);
+assert.equal(run('state.startIndex'),0);
+elem('start').value='0';elem('start').onchange();
 assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
 for (const i of [1,2,3,4]){
     let deleted=capture.deleted;run('state.s=stopD['+i+'];render()');
@@ -167,14 +183,25 @@ assert.equal(run('sceneProfile(state.s).kind'),'cut');
 assert.equal(run('sceneDay(state.s)'),1);
 assert(run('elevation(state.s)<-3&&surfaceMode(state.s)'));
 assert(capture.draws.length>1);
-sandbox.nlr=snapshotFor(require('../game-starters/game-start-2027-regional.json'),'NLR',{singleSpans:[[1,6]]});
+sandbox.nlr=snapshotFor(require('../game-starters/game-start-2027-regional.json'),'NLR',{singleSpans:[[1,6]],pairedSpans:[[0,1],[6,7]]});
 run('configureRoute(nlr);buildSignAtlas();state.s=(stopD[1]+stopD[2])/2;state.target=BNSDriveRoute.upperStop(route,state.s);lead=null;buildScene();render();updateUI()');
 assert.equal(run('sceneProfile(state.s).layout'),'single');
 assert.equal(run('railPieces(state.s,state.s+4).length'),1);
 assert(run('!route.terminalEnds.start&&!route.terminalEnds.end'));
 run('state.s=(stopD[0]+stopD[1])/2;buildScene();render()');
-assert.equal(run('railPieces(state.s,state.s+4).length'),2);
+assert.equal(run('railPieces(state.s,state.s+4).length'),1,'no synthetic second rail or turnout');
+assert(run('route.separateLoop&&companionChunks(state.s,1,[]).length>0'));
+assert(run('Array.from(chunkCache.keys()).some(k=>typeof k==="string")'));
+assert(run('sceneProfile(state.s).tracks.length===2'));
+elem('start').value='3';elem('start').onchange();
+assert.equal(run('route.stops[0].name'),'Riverfront Stadium');
+assert.equal(run('route.stops.at(-1).name'),'Riverfront Stadium');
+assert(run('route.separateLoop&&route.wrapLoop&&route.stops.length===8&&state.target===1'));
+assert(run('route.trackStart===0&&route.trackEnd===route.total'));
+run('trafficEnabled=false;lead=null;state.auto=true;for(let j=0;j<150000&&!state.ended;j++)update(.025);updateUI()');
+assert(run('state.ended&&state.missed===0&&state.served===route.stops.length-1'), 'A full automatic circuit from a nonterminal NLR departure');
+
 assert(capture.draws.length>1);
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR single-track loops, and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, and skipped-station door checks passed.');

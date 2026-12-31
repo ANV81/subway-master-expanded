@@ -287,6 +287,22 @@ tracks and closed loops do not. All of these are illustrative track layouts,
 not surveyed infrastructure or operable switches. No saved-game or stop
 sequence changes are required.
 
+**Independent loop tracks and departures (v0.7).** Choose a line,
+direction and **Drive 3D departure** in the map planner before opening
+the cab. Only served visits with an onward stop are selectable; repeated
+visits show the next stop. The cab's Departure menu can also restart the
+run at another station in that direction. Closed services start a complete
+circuit at the chosen visit rather than stopping prematurely at the old
+starting station. The 2D Trace controls remain independent.
+
+The NLR shared stem now uses the two actual directional traversals in
+the loaded map. Each track continues independently along its corresponding
+one-way loop alignment; no synthetic turnout joins the rails at the split.
+The opposite leg is streamed by geographic proximity, even when far away
+in the driving itinerary. The same visual rule applies to fully represented
+one-way surface balloon loops with a retraced stem. Track spacing, scenery
+and terminal direction changes remain illustrative.
+
 The cab's speed limit changes with the transit category, served-station
 approaches and track curvature. Auto drive anticipates restrictions and
 braking distances, automatically opens doors, waits for a category-based

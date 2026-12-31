@@ -37,7 +37,25 @@ module.exports = function testDriveNetwork(run, window, label) {
                 assert.equal(model.sceneAt(route,(d[1]+d[2])/2).layout,'single');
                 assert.equal(model.sceneAt(route,(d.at(-2)+d.at(-1))/2).layout,'double');
                 assert.equal(model.sceneAt(route,(d[1]+d[2])/2).tracks.length,1);
-                assert.equal(route.trackJunctions.filter(j=>j.from.layout==='single'||j.to.layout==='single').length,2);
+                assert(route.separateLoop,'NLR uses two physically separated traversals, not a synthetic turnout');
+                assert.equal(route.pairedZones.length,2);
+                assert.equal(route.trackJunctions.length,0);
+                const a=model.samplesAt(route,100),b=model.samplesAt(route,route.total-100);
+                assert(Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-4)<.15,'Two distinct stem rails');
+                for(const j of [1,2,3,4,5,6]){
+                    const rotated=model.rotateSnapshot(snapshot,j),r=model.build(rotated);
+                    assert.equal(r.stops[0].id,route.stops[j].id);
+                    assert.equal(r.stops.at(-1).id,route.stops[j].id);
+                    assert.equal(r.stops.length,route.stops.length);
+                    assert.equal(r.separateLoop,true);
+                    assert.equal(r.wrapLoop,true);
+                    assert.equal(r.trackStart,0);assert.equal(r.trackEnd,r.total);
+                    const a=model.samplesAt(r,-10),b=model.samplesAt(r,r.total-10);
+                    assert(Math.hypot(a.x-b.x,a.z-b.z)<1e-6);
+                    const c=model.samplesAt(r,0),d=model.samplesAt(r,r.total);
+                    assert(Math.hypot(c.x-d.x,c.z-d.z)<.05,'Physical track at the selected loop seam');
+                    assert(Math.abs(r.total-route.total)<.5);
+                }
             }
             if(route.name==='SIRR'){
                 for(const st of route.stops.filter(st=>st.structure==='Open Cut')){
@@ -139,6 +157,19 @@ module.exports = function testDriveNetwork(run, window, label) {
     assert(run("trip_trace.open && trip_trace_service_mode()"));
     run("$('#trip-trace-service').val('"+n+"').trigger('change')");
     assert.equal(run("$('#trip-trace-drive').prop('disabled')"),false);
+    assert.equal(run("$('#trip-trace-drive-start option').length"),initial.stops.length-1);
+    const candidate=before.lines.find(l=>!l.loop_path&&l.stations.length>3);
+    if(candidate){
+        run("$('#trip-trace-service').val('"+candidate.id+"').trigger('change');$('#trip-trace-drive-start').val('1')");
+        const station=run("$('#trip-trace-drive-start option:selected').attr('data-station')");
+        run("$('#trip-trace-direction').val('reverse').trigger('change')");
+        assert.equal(run("$('#trip-trace-drive-start option:selected').attr('data-station')"),station,'preserve departure across directions');
+        run("$('#trip-trace-drive').trigger('click')");
+        const chosen=json('drive3d_session.snapshot');
+        assert.equal(chosen.service.reverse,true);
+        assert.equal(String(chosen.stops[chosen.departureIndex].id),station);
+        run("drive3d_close();$('#trip-trace-service').val('"+n+"').trigger('change')");
+    }
     run("$('#trip-trace-drive')[0].focus();$('#trip-trace-drive').trigger('click')");
     assert(run("!!drive3d_session && $('#drive3d-dialog').prop('open')"));
     assert.equal(run('drive3d_session.snapshot.service.id'),n);

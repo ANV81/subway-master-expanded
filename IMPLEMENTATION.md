@@ -1044,3 +1044,40 @@ camera, control, door, auto-run and signal behavior. Offscreen OpenGL ES
 scene renders were inspected. Exact switch geometry, yard tracks, real
 infrastructure on custom alignments and browser performance remain
 unverified; other simulated operations are unchanged.
+
+## Drive 3D v0.7: physical balloon branches and arbitrary departures
+
+The optional v1 snapshot `pairedSpans` records path indices for parts
+traveled in both directions in the same one-way closed itinerary. A
+fully represented surface balloon loop (such as NLR) uses independent
+travel-aligned rails, with a nominal four-metre track-centre separation
+on the retraced stem and smooth offsets into each mapped one-way leg.
+Unlike the v0.6 decorative single/double turnout, the paired route visits
+supply the companion rails themselves. Rail-only chunks are streamed
+by geographic proximity under the existing scene-cache cap; full chunks
+do not duplicate those rails. Procedural building clearance checks avoid
+the other branch. This does not implement track switching, surveyed
+track centres or actual crossover/terminal operating procedures.
+
+The planner offers a dedicated Drive 3D departure choice for every served
+visit with an onward edge in the selected legal direction. The optional
+`departureIndex` indicates the visit rather than an ambiguous station ID;
+changing direction retains the selected station if possible. Repeated
+visits are distinguished by their next stop. Existing 2D trace paths and
+repeat controls remain separate. For ordinary routes the viewer preserves
+the full geometry and initializes its operating state at the selected
+stop. For closed routes, the viewer rotates the complete snapshot by
+visit index, including landmarks and both interval arrays. It retains
+every served visit, reuses the original direction restrictions, and
+rebuilds the route, sign atlas, operations and chunk cache on departure
+changes. Where the loop seam is a continuous track, scene geometry is
+clipped to the circuit and train positions wrap around it rather than
+inventing extra rails. Retraced terminal direction changes are still an
+illustrative simulation. Neither change modifies persisted game state.
+
+Tests cover the actual NLR route in the regional starter, all seven
+departure visits (including both NJPAC visits), independent stem spacing,
+separate visual rail streaming, route rotation, continuity at the loop
+seam, and launch from an intermediate station in the reverse direction.
+Offscreen engine render checks and gameplay regression checks remain
+local tests; browser/GPU performance needs user verification.

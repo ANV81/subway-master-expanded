@@ -49,7 +49,7 @@ signTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.texI
 gl.enable(gl.DEPTH_TEST);}
 let route,ops,lead=null,trafficEnabled=true,points=[],total=0,stopD=[],samples=[],state,scene=[],camera='cab';
 // The ordered sample path is copied from Trip Trace (not re-splined through stations).
-function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;ops=BNSDriveOps.build(route)}
+function buildPath(snapshot){route=BNSDriveRoute.build(snapshot);points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;ops=BNSDriveOps.build(route);prepareCompanionChunks()}
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
 function surfaceMode(s){return BNSDriveRoute.surfaceMode(route,s)}
@@ -75,6 +75,9 @@ function railPieces(s,e){
  const p=railGeometry(s),q=railGeometry(e),ids=[...new Set([...p.rails,...q.rails].map(r=>r.id))],pieces=[];
  const nearest=(rails,r)=>rails.reduce((a,b)=>!a||Math.hypot(b.x-r.x,b.y-r.y)<Math.hypot(a.x-r.x,a.y-r.y)?b:a,null);
  for(const id of ids){
+   // Both traversals of a balloon stem have independent physical rails.
+   // Do not render a fake companion that converges into the main track.
+   if(route.separateLoop&&id!=='main')continue;
    const a=p.rails.find(r=>r.id===id),b=q.rails.find(r=>r.id===id);
    // Upper-level rails disappear behind the ceiling, not into a running rail.
    if(!a&&b.y>5.4||!b&&a.y>5.4)continue;
@@ -170,21 +173,51 @@ function sceneProfile(s){return BNSDriveRoute.sceneAt(route,s)}
 // routes never allocate buildings/track mesh for the entire service.
 const SCENE_START=-144,CHUNK_METRES=120,MAX_SCENE_CHUNKS=18;
 const chunkCache=new Map();
-let staticCount=0;
+let staticCount=0,companionBounds=[],companionPoints=[];
+function prepareCompanionChunks(){
+    companionBounds=[];companionPoints=[];
+    if(!route.separateLoop&&!route.wrapLoop)return;
+    if(route.separateLoop)for(let s=0;s<=total;s+=5)companionPoints.push(horizontal(s));
+    for(let i=0;i<=chunkIndex(total);i++){
+        const lo=Math.max(0,SCENE_START+i*CHUNK_METRES),hi=Math.min(total,SCENE_START+(i+1)*CHUNK_METRES);
+        if(hi<=lo)continue;
+        const p=[];for(let s=lo;s<hi;s+=8)p.push(horizontal(s));p.push(horizontal(hi));
+        companionBounds.push({i,minX:Math.min(...p.map(a=>a[0]))-5,maxX:Math.max(...p.map(a=>a[0]))+5,
+            minZ:Math.min(...p.map(a=>a[1]))-5,maxZ:Math.max(...p.map(a=>a[1]))+5});
+    }
+}
+// Procedural buildings on one leg must not stand on the other leg.
+function clearOfLoop(s,x,radius){
+    if(!route.separateLoop)return true;
+    const p=point(s,x,0);
+    return companionPoints.every(q=>Math.hypot(q[0]-p[0],q[1]-p[2])>radius);
+}
+function companionChunks(s,day,full){
+    if(!route.separateLoop&&!route.wrapLoop)return [];
+    const [x,z]=horizontal(s),range=mix(220,510,day),skip=new Set(full);
+    return companionBounds.filter(b=>!skip.has(b.i)&&(route.separateLoop||
+        (s<range&&SCENE_START+b.i*CHUNK_METRES>total-range)||
+        (s>total-range&&SCENE_START+b.i*CHUNK_METRES<range))).map(b=>({i:b.i,d:Math.hypot(Math.max(b.minX-x,0,x-b.maxX),Math.max(b.minZ-z,0,z-b.maxZ))}))
+        .filter(b=>b.d<=range).sort((a,b)=>a.d-b.d).slice(0,Math.max(0,MAX_SCENE_CHUNKS-full.length)).map(b=>'r'+b.i);
+}
 function clearChunks(){for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN;leadAt=NaN;signalKey=null}
 function chunkIndex(s){return Math.max(0,Math.floor((s-SCENE_START)/CHUNK_METRES))}
 function neededChunks(s,day){
     const range=mix(240,570,day),backward=camera==='nose',around=camera==='side'||camera==='orbit';
-    const low=chunkIndex(s-(around||backward?range:240)),high=Math.min(chunkIndex(total+159),chunkIndex(s+(backward?240:range)));
+    const low=Math.max(route.wrapLoop?chunkIndex(0):0,chunkIndex(s-(around||backward?range:240))),high=Math.min(chunkIndex(route.wrapLoop?total-.0001:total+159),chunkIndex(s+(backward?240:range)));
     const indices=[];for(let i=low;i<=high;i++)indices.push(i);
-    return indices.sort((a,b)=>Math.abs(SCENE_START+(a+.5)*CHUNK_METRES-s)-Math.abs(SCENE_START+(b+.5)*CHUNK_METRES-s));
+    const ordered=indices.sort((a,b)=>Math.abs(SCENE_START+(a+.5)*CHUNK_METRES-s)-Math.abs(SCENE_START+(b+.5)*CHUNK_METRES-s));
+    const extra=companionChunks(s,day,ordered);
+    // Load the nearest supporting rail early, without delaying the two
+    // nearest complete scenery chunks or exceeding the shared cache cap.
+    return [...ordered.slice(0,2),...extra.slice(0,2),...ordered.slice(2),...extra.slice(2)];
 }
 function ensureChunks(s,day,budget){
     const wanted=neededChunks(s,day),keep=new Set(wanted);
     // Evict obsolete geometry before uploading replacements so the memory
     // ceiling stays bounded even when jumping to another departure station.
     for(const [key,ch] of chunkCache)if(!keep.has(key)){gl.deleteBuffer(ch.buffer);staticCount-=ch.count;chunkCache.delete(key)}
-    for(const key of wanted){if(!chunkCache.has(key)&&budget>0&&chunkCache.size<MAX_SCENE_CHUNKS){buildSceneChunk(key);budget--}}
+    for(const key of wanted){if(!chunkCache.has(key)&&budget>0&&chunkCache.size<MAX_SCENE_CHUNKS){(typeof key==='string'?buildCompanionChunk(key):buildSceneChunk(key));budget--}}
     return wanted;
 }
 function buildScene(){
@@ -196,8 +229,22 @@ function drawScene(s,day){
     const wanted=ensureChunks(s,day,1);
     for(const key of wanted){let ch=chunkCache.get(key);if(ch)drawBuffer(ch.buffer,ch.count)}
 }
+function buildCompanionChunk(key){
+    scene=[];
+    const index=Number(key.slice(1)),start=Math.max(0,SCENE_START+index*CHUNK_METRES),end=Math.min(total,SCENE_START+(index+1)*CHUNK_METRES);
+    for(let s=start;s<end;s+=4){
+        const e=Math.min(s+4,end);
+        for(const r of railPieces(s,e)){
+            sweptPrism(s,e,[r.from.x-2.1,r.from.x+2.1,r.from.y-.48,r.from.y-.13],[r.to.x-2.1,r.to.x+2.1,r.to.y-.48,r.to.y-.13],[.28,.28,.26],false,2);
+            driveRail(s,e,r,[.26,.19,.13]);
+        }
+    }
+    const data=new Float32Array(scene),buffer=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    const count=data.length/STRIDE;chunkCache.set(key,{buffer,count});staticCount+=count;scene=[];
+}
 function buildSceneChunk(index){
-    scene=[]; const start=SCENE_START+index*CHUNK_METRES,end=Math.min(start+CHUNK_METRES,total+160);
+    scene=[]; const base=SCENE_START+index*CHUNK_METRES,start=route.wrapLoop?Math.max(0,base):base,end=Math.min(base+CHUNK_METRES,route.wrapLoop?total:total+160);
 const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.33,.42,.44],wall=[.42,.45,.43],ballast=[.28,.28,.26],tie=[.26,.19,.13],warning=[.92,.7,.16],walk=[.55,.54,.49],lamp=[.98,.94,.81];
 for(let s=start;s<end;s+=4){
  let e=Math.min(s+4,end),y=elevation(s+2),profile=sceneProfile(s+2),under=profile.kind==='tunnel',station=profile.station;
@@ -265,7 +312,7 @@ for(let s=start;s<end;s+=4){
  if(y>-.85) sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-1.4,[.28,.3,.27],true,10);
  else sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-.32,[.28,.3,.27],false,2);
  if(surfaceMode(s+2)){sweptPrism(s,e,[pa.left,pa.right,-.48,-.14],[pb.left,pb.right,-.48,-.14],ballast,false,2);
- if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [profile.right+.4,profile.left-.05]){box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
+ if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [profile.right+.4,profile.left-.05]){if(!clearOfLoop(s+2,x,1.9))continue;box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
  else{let left=profile.left-.18,right=profile.right+.45,mid=(left+right)/2;
  prism(s,e,left,right,-1.12,-.12,steelDark);
  for(let x of [left+.14,right-.14]){prism(s,e,x-.19,x+.19,-.1,.72,steel);prism(s,e,x-.23,x+.23,.66,.77,steel);}
@@ -329,7 +376,7 @@ for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind=
    for(let j=0;j<3;j++){let tx=side*(Math.max(12,Math.abs(fence)+2)+noise(n+j)*8),ts=s-8+j*7;
     tree(ts,tx,n+j,.84+noise(n+j+4)*.48);}
    if(open&&noise(n+8)>.22||coastal&&noise(n+8)>.79)continue;
- }let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
+ }if(!clearOfLoop(s,x,Math.hypot(w,l)/2+2.2))continue;let brick=noise(n+8)>.32;let color=brick?[.49+noise(n+3)*.15,.30+noise(n+4)*.16,.24+noise(n+5)*.11]:[.61,.57,.48];
  if(p.kind!=='cut'&&(Math.floor(s/24)+side+90)%6===0){flat(s-10,s+10,side>0?4:-58,side>0?58:-8,-1.29,[.26,.28,.27],true,10);for(let j=0;j<6;j++)flat(s-9+j*1.6,s-8.4+j*1.6,side>0?4.5:-13,side>0?9.8:-7.9,-1.27,[.76,.75,.68],true);continue;}
  box(s,x,-1.4,w,h,l,color,true,brick?4:12);
  if(coastal&&noise(n+2)>.37){
@@ -342,7 +389,7 @@ for(let s=start;s<end;s+=24){let p=sceneProfile(s);if(p.kind==='tunnel'||p.kind=
  for(let floor=2.45;floor<h-1;floor+=3.1){box(s,face, floor-1.5,.15,.11,l+.12,shade(color,.83),true);
  for(let z=-l/2+1.7;z<l/2-1;z+=2.75){let f=floor-1.35;windowPanel(s+z,face-side*.055,f-.07,1.85,1.65,[.31,.30,.26],true,0);windowPanel(s+z,face-side*.075,f,1.68,1.48,noise(n+floor+z)>.81?[.79,.66,.38]:[.21,.34,.42],true,7);windowPanel(s+z,face-side*.085,f-.03,1.83,.09,[.65,.62,.52],true,0);windowPanel(s+z,face-side*.091,f+.73,1.7,.05,[.22,.25,.25],true,0);windowPanel(s+z,face-side*.091,f,.055,1.48,[.2,.24,.24],true,0);}}
  if(!isSurface&&!coastal&&!open){let fx=face-side*.10;for(let j=-1;j<=1;j++){box(s+j*4.5,fx,-1.26,.06,2.1,2.8,[.16,.28,.33],true,7);box(s+j*4.5,fx-side*.02,.92,.09,.18,2.9,[.45,.40,.31],true)}box(s+5,side*8.7,-1.36,.16,6.6,.16,[.25,.33,.32],true);box(s+5,side*8.24,5.17,1.0,.18,.32,lamp,true,8);}
- else if(!open&&!coastal){tree(s+6,side*9.5,n,1.12);}
+ else if(!open&&!coastal&&clearOfLoop(s+6,side*9.5,2.8)){tree(s+6,side*9.5,n,1.12);}
  if(!isSurface&&!low){let x2=side*(35+noise(n+7)*13);box(s+8,x2,-1.4,15,18+noise(n+10)*39,19,[.48,.48,.44],true,4);}
  else if(!isSurface&&(coastal||p.kind==='queens')&&noise(n+11)>.68){
    let xx=side*(38+noise(n+5)*13),hh=13+noise(n+12)*13,ww=12;
@@ -500,8 +547,11 @@ function toggleTraffic(){
     lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;leadAt=NaN;signalKey=null;
     updateUI();render();
 }
+let departureSnapshot=null;
 function configureRoute(snapshot){
-    buildPath(snapshot);
+    departureSnapshot=snapshot;
+    const i=Number.isInteger(snapshot.departureIndex)&&snapshot.departureIndex>=0&&snapshot.departureIndex<snapshot.stops.length-1?snapshot.departureIndex:0;
+    buildPath(BNSDriveRoute.rotateSnapshot(snapshot,i));
     document.documentElement.style.setProperty('--route',route.color);
     document.documentElement.style.setProperty('--route-text',route.textColor);
     let bullet=$('top-bullet'),label=document.createElement('span');
@@ -510,11 +560,11 @@ function configureRoute(snapshot){
     $('selected-service').textContent=route.name+(route.reverse?' · Reverse':' · Forward');
     $('selected-service').title=$('selected-service').textContent;
     $('service-name').textContent=route.name+' · '+(route.category==='unassigned'?'Category not assigned':route.category.replace('_',' '));
-    const visits=new Map();route.stops.forEach(st=>visits.set(st.name,(visits.get(st.name)||0)+1));
-    $('start').replaceChildren(...route.stops.slice(0,-1).map((st,i)=>new Option(st.name+(visits.get(st.name)>1?' (visit '+(i+1)+')':''),i)));
-    $('start').value='0';$('terrain').value='auto';
+    const visits=new Map(),options=snapshot.stops.slice(0,-1);options.forEach(st=>visits.set(st.id,(visits.get(st.id)||0)+1));
+    $('start').replaceChildren(...options.map((st,j)=>new Option(st.name+(visits.get(st.id)>1?' → '+snapshot.stops[j+1].name:''),j)));
+    $('start').value=String(i);$('terrain').value='auto';
     $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
-    resetState(0);
+    resetState(route.closed?0:i);
 }
 function cameraMode(c){camera=c;document.body.classList.toggle('cab-mode',c==='cab');$('cab').classList.toggle('show',c==='cab');for(let name of CAMERAS){$(name+'-button').classList.toggle('selected',c===name);$(name+'-button').setAttribute('aria-pressed',c===name)} canvas.style.cursor=c==='orbit'?'grab':'default';}
 function toggleAuto(){if(state.ended)return;if(state.emergency){setMessage('Emergency brake active','Release the emergency brake when stopped before enabling auto drive.');return}state.auto=!state.auto;if(state.auto){setMessage('Automatic driving','The controller will accelerate, brake for stops and cycle the doors.')}else{state.notch=0;setMessage('Manual operation','Automatic driving released. You have the controller.')}updateUI()}
@@ -572,7 +622,17 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.protected?'Brake protection':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Waiting for signal':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.protected?'Speed or signal protection is applying braking.':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Automatic driving will resume when the block clears.':a.message[1];updateLever();updateDial(mph);drawMini();}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function pause(){if(!state.ended)state.paused=!state.paused}
-function restart(){resetState(+$('start').value);buildScene();updateUI();render()}
+function restart(){
+    let i=Number($('start').value);
+    if(!Number.isInteger(i)||i<0||i>=departureSnapshot.stops.length-1)i=0;
+    if(departureSnapshot.service.closed){
+        const terrain=route.terrain;
+        buildPath(BNSDriveRoute.rotateSnapshot(departureSnapshot,i));
+        route.terrain=terrain;ops=BNSDriveOps.build(route);buildSignAtlas();
+        resetState(0);
+    }else resetState(i);
+    buildScene();updateUI();render();
+}
 function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{route.terrain=$('terrain').value;ops=BNSDriveOps.build(route);buildScene();updateUI();render()};$('start').onchange=restart;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
 let last=performance.now(),lastUI=0;
 function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}

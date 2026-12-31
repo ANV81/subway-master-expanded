@@ -421,14 +421,33 @@ sound are unavailable, the 2D game remains usable.
 
 ## Validate and test
 
-From the repository root:
+Run the complete release preflight from the repository root before opening or
+updating a pull request:
 
 ```sh
-npm ci
+npm ci --include=dev
 npm run validate
 npm test
 python3 tools/test-launcher.py
 ```
+
+On Windows, use `python tools/test-launcher.py` if `python3` is not
+available. The dependency install uses the lockfile and includes jsdom;
+do not rely on dependencies from an earlier working copy.
+
+The **BNS quality gate** GitHub Actions workflow runs the same checks on
+Linux and Windows (Node.js 24, Python 3.12) for pull requests targeting
+`main`, pushes to `main`, and manual runs. Wait for both
+**Quality gate (Linux)** and **Quality gate (Windows)** to pass before
+merging. Repository owners can make these checks mandatory in the
+branch protection settings after the first successful run; the workflow
+alone does not prohibit a merge.
+
+For routing, station, loop or Drive 3D changes, also run the optional
+private custom-map test described above when a save is available.
+Run it separately from the standard suite, since setting
+`BNS_CUSTOM_DRIVE_MAP` selects the custom-map test instead of the normal
+game regression. Never upload private saves to CI or commit them.
 
 Validation checks all runtime assets, the canonical and packed demand grids,
 optional bundled starter schemas, legacy save fixtures, regional employment

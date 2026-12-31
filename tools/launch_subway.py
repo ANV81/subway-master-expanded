@@ -3,17 +3,33 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import socket
+import sys
 import threading
 import urllib.request
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent.parent
 
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    # Windows SO_REUSEADDR can bind over an existing listener. Request
+    # exclusive ownership before bind so a second launcher falls back
+    # instead of competing with the first server. POSIX can safely reuse
+    # recently closed addresses (TIME_WAIT), but not live listeners.
+    allow_reuse_address = sys.platform != "win32"
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def make_server(port=8001):
     handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT))
     for candidate in (port, 0):
         try:
-            return ThreadingHTTPServer(("127.0.0.1", candidate), handler)
+            return LoopbackHTTPServer(("127.0.0.1", candidate), handler)
         except OSError:
             if candidate == 0:
                 raise

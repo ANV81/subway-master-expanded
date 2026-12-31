@@ -37,7 +37,7 @@ function drive3d_part_sampler(part) {
 // service) retains two tracks. The map does not contain surveyed track counts.
 function drive3d_network_geometry(topology) {
     topology=topology||{node:id=>id};
-    var directions = new Set(), neighbours = new Map();
+    var directions = new Set(), neighbours = new Map(), interior = new Set();
     function key(a,b) {return JSON.stringify([a,b]);}
     function addNeighbour(a,b) {
         if(!neighbours.has(a))neighbours.set(a,new Set());
@@ -45,6 +45,13 @@ function drive3d_network_geometry(topology) {
     }
     N_lines.forEach(function(route) {
         if(!route || route.name==='N/A' || !Array.isArray(route.draw_map))return;
+        var path=route.draw_map.map(id=>topology.node(id,route.id));
+        // A shared station group can be a true terminal even when two
+        // different approaches arrive there. Distinct before/after
+        // physical edges prove a through movement. Keep internal
+        // reversing visits on the established loop-terminal model.
+        for(var i=1;i<path.length-1;i++)interior.add(path[i]);
+        if(loop_is_closed(route)&&path.length>2&&path[0]===path.at(-1))interior.add(path[0]);
         for(var i=1;i<route.draw_map.length;i++){
             var a=route.draw_map[i-1],b=route.draw_map[i];
             if(a===b||!get_track_point(a)||!get_track_point(b))continue;
@@ -54,9 +61,12 @@ function drive3d_network_geometry(topology) {
             addNeighbour(a,b);addNeighbour(b,a);
         }
     });
+    function terminalFan(id){return !!topology.info?.has(id)&&neighbours.get(id)?.size>1&&!interior.has(id);}
     return {
         opposite: function(a,b){return directions.has(key(b,a));},
-        stub: function(id){return neighbours.has(id)&&neighbours.get(id).size===1;}
+        terminalFan,
+        degree: id=>neighbours.get(id)?.size||0,
+        stub: function(id){return neighbours.get(id)?.size===1;}
     };
 }
 
@@ -64,14 +74,16 @@ function drive3d_network_geometry(topology) {
 // Trip Trace. A shared edge occurs once, irrespective of service count.
 // Include directly sharing services, then only their connected approaches
 // within a bounded distance of the selected itinerary.
-function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology) {
+function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, geometry) {
     topology=topology||{node:id=>id,info:new Map()};
-    var configuredNetwork=partSpans.some(p=>topology.info.has(p.from)||topology.info.has(p.to));
+    var configuredNodes=new Set(partSpans.flatMap(p=>[p.from,p.to]).filter(id=>topology.info.has(id)));
+    var configuredNetwork=configuredNodes.size>0;
     var terminalNetwork=physicalTurnbacks.length>0;
     var category=get_route_category(line), selected=new Set(partSpans.map(p=>track_edge_key(p.from,p.to)));
     var related=N_lines.filter(function(r){
         return r&&r.id!==line.id&&r.name!=='N/A'&&get_route_category(r)===category&&
-            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>i&&selected.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id))));
+            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>configuredNodes.has(topology.node(p,r.id))||
+                i&&selected.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id))));
     });
     if(!related.length&&!terminalNetwork&&!configuredNetwork)return null;
     var graph=new Map(),nodes=new Map(),journeys=[];
@@ -230,7 +242,9 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology) {
     });
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
-    return {edges,visits,links,stationServices:[...stationServices],complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level])};
+    return {edges,visits,links,stationServices:[...stationServices],
+        terminalFans:[...nodes.keys()].filter(id=>category==='subway'&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
+        complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level])};
 }
 
 // Terminal markings are tied to actual served itinerary visits, not just
@@ -343,6 +357,8 @@ function drive3d_snapshot(line, reverse, loopStart) {
 
     var physicalTurnbacks=drive3d_mark_terminal_visits(line,stops,partSpans,network);
 
+    function physicalTerminal(st){var id=st.node??st.id;return network.stub(id)||get_route_category(line)==='subway'&&network.terminalFan(id);}
+
     // Copy only plain serializable values. The simulator receives no Line,
     // Station, Leaflet objects, demand data, or access to game mutations.
     return {
@@ -363,10 +379,10 @@ function drive3d_snapshot(line, reverse, loopStart) {
         landmarks: landmarks,
         singleSpans: singleSpans,
         pairedSpans: pairedSpans,
-        network: drive3d_shared_network(line,partSpans,physicalTurnbacks,topology),
+        network: drive3d_shared_network(line,partSpans,physicalTurnbacks,topology,network),
         terminalEnds: {
-            start: !loop_is_closed(line) && network.stub(stops[0].node??stops[0].id),
-            end: !loop_is_closed(line) && network.stub(stops[stops.length-1].node??stops[stops.length-1].id)
+            start: !loop_is_closed(line) && physicalTerminal(stops[0]),
+            end: !loop_is_closed(line) && physicalTerminal(stops[stops.length-1])
         }
     };
 }

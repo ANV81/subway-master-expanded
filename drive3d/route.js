@@ -84,6 +84,29 @@
         return {x:p.x-dz*lane.offset+lane.delta[0][0]*start+lane.delta[1][0]*end,
             z:p.z+dx*lane.offset+lane.delta[0][1]*start+lane.delta[1][1]*end};
     }
+    // A cubic transition joins a straight platform lead to the authored
+    // curve with matching tangents. Offset the rails along its normal,
+    // rather than blending two widely separated track positions (which
+    // can create a hook and put the opposite running rail inside it).
+    function smoothLead(lane,side,lead){
+        const sign=side?-1:1,at=d=>side?lane.length-d:d;
+        const origin=polyAt(lane.base,at(0)),fx=lead.fx*sign,fz=lead.fz*sign;
+        const start={x:origin.x+fx*lead.length,z:origin.z+fz*lead.length};
+        const end=polyAt(lane.base,at(lead.reach)),a=polyAt(lane.base,at(lead.reach-1.5)),b=polyAt(lane.base,at(lead.reach+1.5));
+        const [ex,ez]=unit(b.x-a.x,b.z-a.z),dx=end.x-start.x,dz=end.z-start.z,chord=Math.hypot(dx,dz);
+        if(chord<8)return null;
+        const h=Math.min(chord*.38,(lead.reach-lead.length)*.48);
+        return [start,{x:start.x+fx*h,z:start.z+fz*h},{x:end.x-ex*h,z:end.z-ez*h},end];
+    }
+    function leadCentre(lane,side,d,lead){
+        const sign=side?-1:1;
+        if(d<=lead.length)return {x:lead.anchor.x+lead.fx*sign*d,z:lead.anchor.z+lead.fz*sign*d};
+        const [a,b,c,e]=lead.curve,t=clamp((d-lead.length)/(lead.reach-lead.length),0,1),u=1-t;
+        const x=u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*e.x,
+              z=u*u*u*a.z+3*u*u*t*b.z+3*u*t*t*c.z+t*t*t*e.z;
+        const [fx,fz]=unit(u*u*(b.x-a.x)+2*u*t*(c.x-b.x)+t*t*(e.x-c.x),u*u*(b.z-a.z)+2*u*t*(c.z-b.z)+t*t*(e.z-c.z));
+        return {x:x-fz*sign*lane.offset,z:z+fx*sign*lane.offset};
+    }
     // On a real light-rail station junction, several routes can use the
     // same arrival/departure lane through the platform. Follow the paired
     // through alignment first, then peel off outside the station throat.
@@ -92,6 +115,7 @@
         for(const side of [0,1]){
             const lead=lane.leads[side],d=side?lane.length-s:s;
             if(!lead||!lead.anchor&&lead.owner===lane||d>=lead.reach)continue;
+            if(lead.curve){const q=leadCentre(lane,side,d,lead);p.x=q.x;p.z=q.z;continue;}
             const q=lead.anchor?{x:lead.anchor.x+lead.fx*(side?-d:d),z:lead.anchor.z+lead.fz*(side?-d:d)}:baseLaneCenter(lead.owner,side?lead.owner.length-d:d),w=1-smooth((d-lead.length)/(lead.reach-lead.length));
             p.x+=(q.x-p.x)*w;p.z+=(q.z-p.z)*w;
         }
@@ -185,7 +209,8 @@
             // Averaging offset endpoints compresses the entire station at a
             // bend (the average of normals is shorter than a unit normal).
             // Preserve full track spacing on the common tangent.
-            if(chosen.length>1&&chosen.every(e=>edges[e.lane.edge].four&&e.lane.offset===chosen[0].lane.offset)){
+            if(chosen.length>1&&chosen.every(e=>e.lane.offset===chosen[0].lane.offset&&
+                (edges[e.lane.edge].four||category==='subway'&&edges[e.lane.edge].lanes.length===2&&e.lane.offset===2))){
                 const p=nodePositions.get(members[0].node),offset=chosen[0].lane.offset;
                 x=p.x-fz*offset;z=p.z+fx*offset;
             }
@@ -207,11 +232,109 @@
                     if(fan.length<2||!members.some(e=>e.side!==side))continue;
                     const owner=fan.slice().sort((a,b)=>Number(b.lane.offset!==0)-Number(a.lane.offset!==0)||
                         b.lane.services.length-a.lane.services.length||b.lane.length-a.lane.length||a.lane.edge-b.lane.edge)[0].lane;
-                    const shortest=Math.min(...fan.map(e=>e.lane.length)),length=Math.min(category==='subway'?96:52,shortest*(category==='subway'?.32:.20)),reach=Math.min(length+(category==='subway'?70:58),shortest*(category==='subway'?.64:.43));
+                    const shortest=Math.min(...fan.map(e=>e.lane.length)),length=Math.min(category==='subway'?96:52,shortest*(category==='subway'?.32:.20));
+                    const twoTrack=category==='subway'&&members.every(e=>edges[e.lane.edge].lanes.length===2&&e.lane.offset===2);
+                    const reach=twoTrack?Math.min(shortest*.46,length+Math.max(105,shortest*.28)):
+                        Math.min(length+(category==='subway'?70:58),shortest*(category==='subway'?.64:.43));
                     if(length<8||reach<=length+2)continue;
-                    for(const e of fan)e.lane.leads[side]={owner,length,reach,...(category==='subway'?{anchor:{x,z},fx,fz}: {})};
+                    for(const e of fan)e.lane.leads[side]={owner,length,reach,...(category==='subway'?{anchor:{x,z},fx,fz,smooth:twoTrack}: {})};
                 }
             }
+        }
+        // A configured physical platform group is stronger evidence than
+        // identical map edges. Two through services can use one platform
+        // even when their mapped approaches are four separate edges.
+        // Infer two sides from the legal through links (bipartite graph),
+        // then align the components by their geographical outward vectors.
+        const sharedStationFans=new Set(),terminalFans=new Map(),fanBuffers=[];
+        const configured=new Set((data.complexNodes||[]).map(row=>row[0]));
+        const sortedIncident=(node,incident)=>[...incident].sort((a,b)=>{
+            const other=i=>edges[i].a===node?edges[i].b:edges[i].a;
+            return String(other(a)).localeCompare(String(other(b)), 'en', {numeric:true});
+        });
+        const outward=(node,i)=>{
+            const l=edges[i].lanes.find(l=>l.from===node),p=l.base[0],q=polyAt(l.base,Math.min(100,l.length*.24));
+            return unit(q.x-p.x,q.z-p.z);
+        };
+        const pairOnly=ids=>ids.every(i=>edges[i].lanes.length===2&&edges[i].lanes.every(l=>l.offset===2&&l.slot===0));
+        // Assign one mesh owner per approach side and running direction.
+        // The routes retain their own legal itinerary links.
+        function commonFan(node,ids,signs,axis,terminal=false){
+            const shortest=Math.min(...ids.map(i=>edges[i].length)),length=Math.min(96,shortest*.28),
+                reach=Math.min(shortest*.46,length+Math.max(105,shortest*.28));
+            // Both arrival and departure consists must fit the shared
+            // platform. A departing nose is set forward from the marker.
+            const extension=26;
+            if(length<12||reach<=length+8||terminal&&length<trainLength-extension+8)return false;
+            const p=nodePositions.get(node),[dx,dz]=axis;
+            for(const sign of new Set(signs.values())){
+                const arm=ids.filter(i=>signs.get(i)===sign),ownerEdge=arm[0];
+                for(const side of [0,1]){
+                    const owner=edges[ownerEdge].lanes.find(l=>side?l.to===node:l.from===node);
+                    const fx=dx*sign*(side?-1:1),fz=dz*sign*(side?-1:1),
+                        x=p.x-fz*2,z=p.z+fx*2;
+                    for(const i of arm){
+                        const lane=edges[i].lanes.find(l=>side?l.to===node:l.from===node),e=ends[lane.ends[side]];
+                        lane.delta[side]=[x-e.x,z-e.z];lane.tangent[side]=[fx,fz];
+                        lane.leads[side]={owner,length,reach,anchor:{x,z},fx,fz,smooth:true};
+                    }
+                    if(terminal){
+                        (owner.fanEnds||(owner.fanEnds=[0,0]))[side]=extension;
+                        fanBuffers.push({node,lane:owner,at:side?owner.length+extension-1:-extension+1,out:side?1:-1,fanWall:side===1});
+                    }
+                }
+            }
+            if(terminal)terminalFans.set(node,{extension,length,reach});
+            return true;
+        }
+        if(category==='subway')for(const [node,incident] of nodes){
+            if(!configured.has(node)||!stationNodes.has(node)||incident.size<2)continue;
+            const ids=sortedIncident(node,incident);if(!pairOnly(ids))continue;
+            const vectors=new Map(ids.map(i=>[i,outward(node,i)]));
+            if(data.terminalFans?.includes(node)){
+                // No service goes THROUGH this physical station. Incoming
+                // approaches converge onto two separate buffered tracks.
+                const axis=unit(ids.reduce((v,i)=>v+vectors.get(i)[0],0),ids.reduce((v,i)=>v+vectors.get(i)[1],0));
+                if(ids.every(i=>vectors.get(i)[0]*axis[0]+vectors.get(i)[1]*axis[1]>.12))
+                    commonFan(node,ids,new Map(ids.map(i=>[i,1])),axis,true);
+                continue;
+            }
+            if(ids.length<4)continue;
+            const adjacency=new Map(ids.map(i=>[i,new Set()]));
+            for(const [a,b] of stitched){
+                const u=lanes.get(a),v=lanes.get(b);if(u.to!==node)continue;
+                adjacency.get(u.edge)?.add(v.edge);adjacency.get(v.edge)?.add(u.edge);
+            }
+            if(ids.some(i=>!adjacency.get(i).size))continue;
+            const signs=new Map(),components=[];let valid=true;
+            for(const i of ids)if(!signs.has(i)){
+                const q=[i];signs.set(i,1);
+                for(let n=0;n<q.length;n++)for(const j of adjacency.get(q[n])){
+                    const sign=-signs.get(q[n]);
+                    if(!signs.has(j)){signs.set(j,sign);q.push(j);}
+                    else if(signs.get(j)!==sign)valid=false;
+                }
+                components.push(q);
+            }
+            if(!valid||components.length<2)continue;
+            const vector=ids=>ids.reduce(([x,z],i)=>[x+vectors.get(i)[0]*signs.get(i),z+vectors.get(i)[1]*signs.get(i)],[0,0]);
+            const axis0=vector(components[0]);
+            for(const c of components.slice(1)){
+                const v=vector(c);if(axis0[0]*v[0]+axis0[1]*v[1]<0)for(const i of c)signs.set(i,-signs.get(i));
+            }
+            const axis=unit(...vector(ids));
+            if(ids.every(i=>(vectors.get(i)[0]*axis[0]+vectors.get(i)[1]*axis[1])*signs.get(i)>.12)&&commonFan(node,ids,signs,axis))
+                sharedStationFans.add(node);
+        }
+        // Use the same smooth centreline for both travelling directions
+        // of ordinary paired subway leads. Keep existing four-track and
+        // light-rail special layouts untouched.
+        for(const lane of lanes.values())for(const side of [0,1]){
+            const lead=lane.leads[side];
+            if(!lead?.smooth||!lead.anchor||lane.offset!==2||edges[lane.edge].lanes.length!==2||lead.reach<55)continue;
+            const p=polyAt(lane.base,side?lane.length:0);
+            if(Math.hypot(lead.anchor.x-(p.x-lead.fz*2),lead.anchor.z-(p.z+lead.fx*2))<.03)
+                lead.curve=smoothLead(lane,side,lead);
         }
         // Recognize a station where opposite trunk lanes connect to two
         // different one-way legs (a balloon loop mouth, not a turnout).
@@ -324,8 +447,9 @@
         // a junction. At a real station, independent THROUGH corridors
         // with no legal track connection cannot run through one another's
         // platforms. Infer a separate level for the unselected corridor.
+        for(const node of terminalFans.keys())junctions.add(node);
         if(category==='subway')for(const node of junctions){
-            if(!stationNodes.has(node))continue;
+            if(!stationNodes.has(node)||sharedStationFans.has(node)||terminalFans.has(node))continue;
             const incident=nodes.get(node),components=[...incident].map(i=>new Set([i]));
             for(const [a,b] of stitched){
                 const u=lanes.get(a),v=lanes.get(b);
@@ -349,8 +473,8 @@
             // Stop a secondary mesh exactly at the point where it diverges.
             const skip=side=>Math.max(0,...[lane.leads[side],lane.terminalApproaches[side]].filter(a=>a&&a.owner!==lane).map(a=>a.length));
                         const variant=lane.terminalVariant,term=variant===undefined?null:lane.terminalApproaches[variant];
-            const start=term?(variant?lane.length-term.reach:term.length):skip(0)-(lane.partialEnds?.[0]||0),
-                end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0)+(lane.partialEnds?.[1]||0);
+            const start=term?(variant?lane.length-term.reach:term.length):skip(0)-(lane.partialEnds?.[0]||0)-(lane.fanEnds?.[0]||0),
+                end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0)+(lane.partialEnds?.[1]||0)+(lane.fanEnds?.[1]||0);
             for(let s=start;s<end;s+=4){
                 const e=Math.min(s+4,end),p=lanePose(lane,(s+e)/2),a=lanePose(lane,s),b=lanePose(lane,e),
                     ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
@@ -358,7 +482,7 @@
                 cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});
             }
         }
-        for(const buffer of [...terminalBuffers,...partialBuffers]){
+        for(const buffer of [...terminalBuffers,...partialBuffers,...fanBuffers]){
             const p=lanePose(buffer.lane,buffer.at),ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
             if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
             const cell=cells.get(key);(cell.bumpers||(cell.bumpers=[])).push(buffer);
@@ -368,14 +492,39 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,terminalBuffers,partialTerminals,partialBuffers,terminals,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level])=>[id,{station,level}]))};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,sharedStationFans,terminalFans,fanBuffers,terminalBuffers,partialTerminals,partialBuffers,terminals,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level])=>[id,{station,level}]))};
     }
     function networkVisit(route,s){
-        const vs=route.network?.visits;
+        const net=route.network,vs=net?.visits;
+        if(s<0&&net?.before?.length)return net.before.find(v=>s>=v.lo)||net.before.at(-1);
+        if(s>route.total&&net?.after?.length)return net.after.find(v=>s<=v.hi)||net.after.at(-1);
         if(!vs?.length)return null;
         let lo=0,hi=vs.length;
         while(lo<hi){const m=(lo+hi)>>1;if(vs[m].hi<=s)lo=m+1;else hi=m;}
         return vs[Math.min(vs.length-1,lo)];
+    }
+    function extendNetwork(route){
+        // A run can end at a physically through station. Follow the
+        // actual connected rail beyond the itinerary for scenery and the
+        // train body at departures; never change the stops or scoring.
+        const net=route.network;
+        for(const before of [true,false]){
+            let v=before?net.visits[0]:net.visits.at(-1),at=before?0:route.total,out=[],seen=new Set([v.lane.id]);
+            while(Math.abs(at-(before?0:route.total))<180){
+                const candidates=net.stitched.filter(pair=>pair[before?1:0]===v.lane.id)
+                    .map(pair=>net.lanes.get(pair[before?0:1])).filter(l=>!seen.has(l.id));
+                if(!candidates.length)break;
+                const tangent=v.lane.tangent[before?0:1];
+                candidates.sort((a,b)=>{
+                    const score=l=>l.tangent[before?1:0][0]*tangent[0]+l.tangent[before?1:0][1]*tangent[1];
+                    const other=l=>before?l.from:l.to;
+                    return score(b)-score(a)||String(other(a)).localeCompare(String(other(b)));
+                });
+                const lane=candidates[0],next=at+(before?-lane.length:lane.length);
+                v={lane,lo:Math.min(at,next),hi:Math.max(at,next)};out.push(v);seen.add(lane.id);at=next;
+            }
+            net[before?'before':'after']=out;
+        }
     }
     function networkPosition(route,s){
         const v=networkVisit(route,s);
@@ -430,7 +579,13 @@
     function terminalReturnPlan(route){
         const partial=route.partialEnd?.stubs.every(l=>l.slot===1)?route.partialEnd:null;
         if(route.closed||!route.terminalEnds.end&&!partial||!['subway','light_rail','commuter_rail'].includes(route.category))return null;
-        const T=route.total,L=route.carCount*16.65-.30,hi=T-Math.max(L+18,112),lo=hi-64,previous=route.stopD.at(-2);
+        const T=route.total,L=route.carCount*16.65-.30,previous=route.stopD.at(-2);
+        let hi=T-Math.max(L+18,112);
+        if(route.fanEnd){
+            const v=route.network.visits.at(-1);
+            hi=Math.min(hi,T-route.fanEnd.reach*(v.hi-v.lo)/v.lane.length-26);
+        }
+        const lo=hi-64;
         if(lo<Math.max(0,previous+100))return null;
         // A crossover must fit entirely on a continuous, same-level
         // two-track approach, outside the station and any existing throat.
@@ -466,6 +621,13 @@
     }
     function turnbackDeparture(route,index,arrival=route.stopD[index]){
         const st=route.stops[index],next=route.stopD[index+1];
+        if(index===0&&route.fanStart&&Number.isFinite(next)){
+            // The same two buffer tips serve arriving and departing trains.
+            // Put a departing consist completely inside the platform,
+            // rather than extending fictitious rails behind its rear cab.
+            const v=route.network.visits[0],length=route.carCount*16.65-route.fanStart.extension+4;
+            return Math.min(length*(v.hi-v.lo)/v.lane.length,next-1.5);
+        }
         if(!st?.turnback||!Number.isFinite(next))return st?.s??0;
         let distance=route.carCount*16.65-.55+Math.max(0,st.s-arrival);
         if(route.useNetwork){
@@ -713,6 +875,11 @@
             const partial=(st,lane)=>{const term=route.network.partialTerminals.get(st.node??st.id);return term?.stubs.includes(lane)?term:null;};
             route.partialStart=partial(stops[0],route.network.visits[0].lane);
             route.partialEnd=partial(stops.at(-1),route.network.visits.at(-1).lane);
+            route.fanStart=route.terminalEnds.start?route.network.terminalFans.get(stops[0].node):null;
+            route.fanEnd=route.terminalEnds.end?route.network.terminalFans.get(stops.at(-1).node):null;
+            if(route.fanStart)route.trackStart=-route.fanStart.extension;
+            if(route.fanEnd)route.trackEnd=length+route.fanEnd.extension;
+            if(!route.closed)extendNetwork(route);
             if(route.partialStart)route.trackStart=-route.partialStart.extension;
             if(route.partialEnd)route.trackEnd=length+route.partialEnd.extension;
         }
@@ -1069,11 +1236,12 @@
             }
             for(const candidate of candidates){
                 const paired=route.network.pairedStationJunctions.has(st.node??st.id);
-                const fan=route.network.junctions.has(st.node??st.id)&&layout==='four';
+                const fan=route.network.junctions.has(st.node??st.id)&&layout==='four'||
+                    route.network.sharedStationFans.has(st.node??st.id);
                 const joined=at=>{const v=networkVisit(route,at),l=v.lane,side=l.to===(st.node??st.id)?1:l.from===(st.node??st.id)?0:-1;
                     if(side<0)return false;const lead=l.leads[side];
                     return !lead||Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)<=lead.length-.5;};
-                const ok=d=>[-2,0,2].every(q=>(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&(!fan||joined(st.s+d+q))&&platformClear(route,st.s+d+q,platformOffsetAt(route,st.s+d+q,candidate)));
+                const ok=d=>[-2,0,2].every(q=>(!route.fanStart||st.s+d+q>=route.trackStart+3)&&(!route.fanEnd||st.s+d+q<=route.trackEnd-3)&&(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&(!fan||joined(st.s+d+q))&&platformClear(route,st.s+d+q,platformOffsetAt(route,st.s+d+q,candidate)));
                 if(!ok(0))continue;
                 let a=0,b=0;
                 while(a-2>=-extent&&ok(a-2))a-=2;

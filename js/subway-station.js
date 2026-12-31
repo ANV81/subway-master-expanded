@@ -86,6 +86,7 @@ class Station {
             "id": this.id,
             "active": this.active
         };
+        if (this.active && this.platform_groups?.length) json.platform_groups = this.platform_groups.map(g=>({name:g.name,level:g.level,services:g.services.map(s=>({...s}))}));
         return json;
     }
 
@@ -136,6 +137,10 @@ class Station {
         if (transfer_ids.length) {
             station_content += '<button type="button" class="station-content-button station-transfer-toggle" id="remove-transfer-'+sid+'" data-station="'+sid+
                 '" aria-controls="transfer-list-'+sid+'" aria-expanded="'+this.transfer_menu_open+'">Remove Transfer</button>';
+        }
+
+        if (this.lines.length >= 2 || this.platform_groups?.length) {
+            station_content += '<button type="button" class="station-content-button station-complex-edit" data-station="'+sid+'">Platform groups</button>';
         }
 
         // Build shows whenever the selected line isn't at this station.
@@ -205,6 +210,7 @@ class Station {
         // Set the station to "inactive".
         var deleted_loop_points=loop_station_deleted(this);
         this.active = false;
+        delete this.platform_groups;
         if (N_transfer_origin === this.id || N_transfer_end === this.id) {
             cancel_pending_transfer();
         }

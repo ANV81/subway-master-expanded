@@ -65,9 +65,9 @@
         if(!route.useNetwork)return [];
         const L=route.carCount*16.65;
         return route.turnbackStops.filter(st=>st.bufferStop).map(st=>{
-            const term=route.network.terminals.get(st.id);
+            const term=route.network.terminals.get(st.node??st.id);
             const a=Route.networkVisit(route,Math.max(0,st.s-.001)),b=Route.networkVisit(route,Math.min(route.total,st.s+.001));
-            const ar=a.lane.to===st.id?a.lane.terminalApproaches[1]:null,br=b.lane.from===st.id?b.lane.terminalApproaches[0]:null;
+            const ar=a.lane.to===(st.node??st.id)?a.lane.terminalApproaches[1]:null,br=b.lane.from===(st.node??st.id)?b.lane.terminalApproaches[0]:null;
             const arScale=ar?(a.hi-a.lo)/a.lane.length:1,brScale=br?(b.hi-b.lo)/b.lane.length:1;
             return {st,count:term?.count||1,enter:st.s-(ar?.reach||0)*arScale-14,
                 parkedFrom:st.s-(ar?.length||0)*arScale+L+5,parkedTo:st.s+(br?br.length*brScale-5:.01),

@@ -1184,3 +1184,33 @@ textarea.station-name-edit {
     #drive3d-dialog #drive3d-bar { padding: 4px; gap: 6px; font-size: 11px; }
     #drive3d-bar strong { display: none; }
 }
+
+/* Physical platform groups share one passenger station marker. */
+#station-complex-dialog {
+    width: min(650px, 92vw); max-height: 90vh; box-sizing: border-box;
+    background: #182b33; color: #edf4f5; border: 1px solid #627981;
+    border-radius: 9px; padding: 20px; font: 14px/1.45 Arial, sans-serif;
+}
+#station-complex-dialog::backdrop {background: #0009;}
+#station-complex-dialog header, #station-complex-dialog footer {display:flex; align-items:center; justify-content:space-between; gap:10px;}
+#station-complex-dialog h2 {font-size:21px; margin:0;}
+#station-complex-dialog h3 {font-size:15px; margin:15px 0 5px;}
+#station-complex-dialog p {margin:8px 0;}
+#station-complex-dialog input, #station-complex-dialog select, #station-complex-dialog button {
+    color:inherit; background:#233b45; border:1px solid #65818b; padding:7px 9px; border-radius:4px; font:inherit;
+}
+#station-complex-dialog button {cursor:pointer;}
+#station-complex-dialog button:disabled {opacity:.45; cursor:default;}
+#station-complex-dialog #station-complex-apply {background:#b5dfce; color:#10241e; font-weight:bold;}
+#station-complex-station {width:100%; margin:4px 0;}
+#station-complex-dialog .complex-scroll {max-height:49vh; overflow:auto; padding-right:5px;}
+#station-complex-dialog .complex-group, #station-complex-dialog .complex-service {
+    display:grid; gap:8px; align-items:center; margin:5px 0;
+    grid-template-columns:64px minmax(0,1fr) 105px;
+}
+#station-complex-dialog .complex-service {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+#station-complex-dialog #station-complex-status {min-height:20px; color:#a9dcce;}
+#station-complex-toggle {background: transparent; font: inherit;}
+
+#station-complex-search {width:100%; box-sizing:border-box; margin:4px 0;}
+#station-complex-dialog .complex-review {display:block; margin:5px 0 9px;}

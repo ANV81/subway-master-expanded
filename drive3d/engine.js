@@ -503,7 +503,7 @@ for(let s=start;s<end;){
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
  if(station){for(const entry of profile.platformEntries){
-    const {x,key,plan}=entry,terminalIsland=route.useNetwork&&route.network.terminals.get(station.id)?.count===2;
+    const {x,key,plan}=entry,terminalIsland=route.useNetwork&&route.network.terminals.get(station.node??station.id)?.count===2;
     const a=plan?Math.max(s,plan.lo):s,b=plan?Math.min(e,plan.hi):e;
     const aa=plan?BNSDriveRoute.platformOffsetAt(route,a,plan):x,bb=plan?BNSDriveRoute.platformOffsetAt(route,b,plan):x;
     if(b-a<.001||!Number.isFinite(aa)||!Number.isFinite(bb))continue;
@@ -812,7 +812,7 @@ function configureRoute(snapshot){
     const visits=new Map(),options=snapshot.stops.slice(0,-1);options.forEach(st=>visits.set(st.id,(visits.get(st.id)||0)+1));
     $('start').replaceChildren(...options.map((st,j)=>new Option(st.name+(visits.get(st.id)>1?' → '+snapshot.stops[j+1].name:''),j)));
     $('start').value=String(i);$('terrain').value='auto';
-    $('terminal-tracks').disabled=!route.turnbackStops.some(st=>st.bufferStop&&route.network?.terminals.get(st.id)?.length>=route.carCount*16.65+10);
+    $('terminal-tracks').disabled=!route.turnbackStops.some(st=>st.bufferStop&&route.network?.terminals.get(st.node??st.id)?.length>=route.carCount*16.65+10);
     $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
     resetState(route.closed?0:i);
 }
@@ -868,7 +868,7 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||a.turnbackPending!==null||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
  $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.turnbackPending!==null||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
  let name=a.ended?'Run ended':route.stops[a.target].name+(route.stops[a.target].terminal?' · Terminal':'');
- if(!a.ended&&route.network?.terminals.get(route.stops[a.target].id)?.count===2)name+=' · Track '+(1+(a.berths?.[route.stops[a.target].s]||0)); $('next-top').textContent=name;$('next-monitor').textContent=name;
+ if(!a.ended&&route.network?.terminals.get(route.stops[a.target].node??route.stops[a.target].id)?.count===2)name+=' · Track '+(1+(a.berths?.[route.stops[a.target].s]||0)); $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
  let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count===2&&a.s>=z.enter&&a.s<=z.exit);
  $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · 4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';

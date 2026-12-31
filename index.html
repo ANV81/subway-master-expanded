@@ -54,6 +54,7 @@
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
     <script src="js/subway-drive.js"></script>
+    <script src="js/subway-station-complex.js"></script>
     <script src="js/subway-track-alignment.js"></script>
     <script src="js/subway-loop.js"></script>
 
@@ -128,6 +129,26 @@
             <p class="trip-trace-note">Simulated route through your network, not live travel times. Drive in 3D uses one circuit for loops. Scenery is illustrative.</p>
         </section>
     </div>
+    <dialog id="station-complex-dialog" aria-labelledby="station-complex-heading">
+        <header><h2 id="station-complex-heading">Station complexes</h2><button id="station-complex-close" type="button" aria-label="Cancel changes">×</button></header>
+        <p>Keep one map station and its transfers. Assign services that share physical running tracks to the same group. Separate unrelated corridors, even if they stop at the same marker.</p>
+        <p id="station-complex-summary" role="status"></p>
+        <label for="station-complex-search">Find a station</label>
+        <input id="station-complex-search" type="search" placeholder="Search station name or ID">
+        <label class="complex-review"><input id="station-complex-review" type="checkbox"> Show suggested or configured complexes only</label>
+        <label for="station-complex-station">Station to review</label>
+        <select id="station-complex-station"></select>
+        <div class="complex-scroll">
+            <h3>Physical groups</h3>
+            <p>Relative levels are approximate, 7 metres per step. Leave level 0 when unsure. Changing stations discards unapplied edits.</p>
+            <div id="station-complex-groups"></div>
+            <button id="station-complex-add" type="button">Add group</button>
+            <h3>Service assignments</h3>
+            <div id="station-complex-services"></div>
+        </div>
+        <p id="station-complex-status" role="status"></p>
+        <footer><button id="station-complex-reset" type="button">Restore automatic</button><button id="station-complex-apply" type="button">Apply groups</button></footer>
+    </dialog>
     <dialog id="drive3d-dialog" aria-label="BNS Drive 3D">
         <header id="drive3d-bar">
             <button type="button" id="drive3d-back">← Back to map</button>
@@ -317,6 +338,7 @@
                 <div id="loop-status" role="status"></div>
                 <div class="alignment-actions"><button type="button" id="loop-apply">Apply path</button><button type="button" id="loop-reload">Discard draft</button><button type="button" id="loop-clear">Restore automatic route</button><button type="button" id="loop-close">Close</button></div>
             </section>
+            <button type="button" id="station-complex-toggle" class="game-button">Station complexes</button>
             <div id="track-alignment-btn" class="game-button" role="button" tabindex="0" aria-expanded="false" aria-controls="track-alignment-panel">Follow Existing Tracks</div>
             <div id="track-alignment-panel" style="display:none">
                 <details id="alignment-maintenance">

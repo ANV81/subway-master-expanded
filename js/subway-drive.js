@@ -35,7 +35,8 @@ function drive3d_part_sampler(part) {
 // Infer visual track direction from the authored network, not service names.
 // A one-way balloon's retraced stem (or another shared bidirectional
 // service) retains two tracks. The map does not contain surveyed track counts.
-function drive3d_network_geometry() {
+function drive3d_network_geometry(topology) {
+    topology=topology||{node:id=>id};
     var directions = new Set(), neighbours = new Map();
     function key(a,b) {return JSON.stringify([a,b]);}
     function addNeighbour(a,b) {
@@ -47,6 +48,7 @@ function drive3d_network_geometry() {
         for(var i=1;i<route.draw_map.length;i++){
             var a=route.draw_map[i-1],b=route.draw_map[i];
             if(a===b||!get_track_point(a)||!get_track_point(b))continue;
+            a=topology.node(a,route.id);b=topology.node(b,route.id);
             if(loop_allows(route,false))directions.add(key(a,b));
             if(loop_allows(route,true))directions.add(key(b,a));
             addNeighbour(a,b);addNeighbour(b,a);
@@ -62,14 +64,16 @@ function drive3d_network_geometry() {
 // Trip Trace. A shared edge occurs once, irrespective of service count.
 // Include directly sharing services, then only their connected approaches
 // within a bounded distance of the selected itinerary.
-function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
+function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology) {
+    topology=topology||{node:id=>id,info:new Map()};
+    var configuredNetwork=partSpans.some(p=>topology.info.has(p.from)||topology.info.has(p.to));
     var terminalNetwork=physicalTurnbacks.length>0;
     var category=get_route_category(line), selected=new Set(partSpans.map(p=>track_edge_key(p.from,p.to)));
     var related=N_lines.filter(function(r){
         return r&&r.id!==line.id&&r.name!=='N/A'&&get_route_category(r)===category&&
-            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>i&&selected.has(track_edge_key(r.draw_map[i-1],p)));
+            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>i&&selected.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id))));
     });
-    if(!related.length&&!terminalNetwork)return null;
+    if(!related.length&&!terminalNetwork&&!configuredNetwork)return null;
     var graph=new Map(),nodes=new Map(),journeys=[];
     function incident(id,edge){if(!nodes.has(id))nodes.set(id,new Set());nodes.get(id).add(edge);}
     function addJourney(r,reverse){
@@ -77,18 +81,19 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
         var parts=[],path=r.draw_map;
         if(!path.every((id,i)=>get_track_point(id)?.active&&(!i||id!==path[i-1]&&r.tracks[i-1])))return;
         for(var i=1;i<path.length;i++){
-            var a=path[i-1],b=path[i],track=r.tracks[i-1],key=track_edge_key(a,b);
-            if(a===b||!track||!get_track_point(a)?.active||!get_track_point(b)?.active)return;
+            var rawA=path[i-1],rawB=path[i],track=r.tracks[i-1];
+            if(rawA===rawB||!track||!get_track_point(rawA)?.active||!get_track_point(rawB)?.active)return;
+            var a=topology.node(rawA,r.id),b=topology.node(rawB,r.id),key=track_edge_key(a,b);
             var edge=graph.get(key);
             if(!edge){
-                edge={key,a,b,part:{from:a,to:b,track,reverse:!!r.track_reversed[i-1]},length:trip_trace_distance(a,b),services:[new Set(),new Set()],express:[new Set(),new Set()]};
+                edge={key,a,b,part:{from:rawA,to:rawB,track,reverse:!!r.track_reversed[i-1]},length:trip_trace_distance(rawA,rawB),services:[new Set(),new Set()],express:[new Set(),new Set()]};
                 graph.set(key,edge);incident(a,key);incident(b,key);
             }
             var dir=Number((reverse?b:a)!==edge.a);
             edge.services[dir].add(r.id);parts.push({key,dir});
         }
         if(reverse)parts.reverse();
-        if(parts.length)journeys.push({parts,closed:loop_is_closed(r),service:r.id,stops:new Set(r.stations||[])});
+        if(parts.length)journeys.push({parts,closed:loop_is_closed(r),service:r.id,stops:new Set((r.stations||[]).map(id=>topology.node(id,r.id)))});
     }
     [line,...related].forEach(r=>{addJourney(r,false);addJourney(r,true);});
     // Infer express/local groups only between common served stations on
@@ -185,7 +190,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
     // Directly shared routes can also run identically end-to-end. There
     // is no new branch mesh to draw in that case.
     var expressNetwork=[...selected].some(key=>graph.get(key)?.express.some((g,i)=>g.size>0&&g.size<graph.get(key).services[i].size));
-    if(!terminalNetwork&&!expressNetwork&&!Array.from(nodes.values()).some(es=>es.size>2))return null;
+    if(!configuredNetwork&&!terminalNetwork&&!expressNetwork&&!Array.from(nodes.values()).some(es=>es.size>2))return null;
     var distance=new Map(),queue=[],keep=new Set(selected);
     selected.forEach(key=>{var e=graph.get(key);if(e)for(var id of [e.a,e.b])if(!distance.has(id)){distance.set(id,0);queue.push([id,0]);}});
     // The bounded relaxation is independent of map zoom and does not
@@ -199,7 +204,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
             if(nd<=720&&(!distance.has(next)||nd<distance.get(next))){distance.set(next,nd);queue.push([next,nd]);}
         }
     }
-    if(keep.size>2400||!terminalNetwork&&!expressNetwork&&!Array.from(keep).some(k=>!selected.has(k)))return null;
+    if(keep.size>2400||!configuredNetwork&&!terminalNetwork&&!expressNetwork&&!Array.from(keep).some(k=>!selected.has(k)))return null;
     var edges=[],index=new Map();
     for(var key of keep){
         var e=graph.get(key);if(!e)return null;
@@ -224,8 +229,8 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks) {
         }
     });
     var stationServices=new Map();
-    for(var r of [line,...related])for(var id of r.stations||[]){if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
-    return {edges,visits,links,stationServices:[...stationServices]};
+    for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
+    return {edges,visits,links,stationServices:[...stationServices],complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level])};
 }
 
 // Terminal markings are tied to actual served itinerary visits, not just
@@ -243,11 +248,11 @@ function drive3d_mark_terminal_visits(line,stops,partSpans,network){
             st.terminal=true;
             var before=i===0?partSpans[partSpans.length-1]:incoming.get(st.pointIndex),
                 after=i===stops.length-1?partSpans[0]:outgoing.get(st.pointIndex);
-            if(before&&after&&before.to===st.id&&after.from===st.id&&before.from===after.to){
+            if(before&&after&&before.to===(st.node??st.id)&&after.from===(st.node??st.id)&&before.from===after.to){
                 st.turnback=true;
-                if(network.stub(st.id)){
+                if(network.stub(st.node??st.id)){
                     st.bufferStop=true;
-                    if(!physicalTurnbacks.includes(st.id))physicalTurnbacks.push(st.id);
+                    if(!physicalTurnbacks.includes(st.node??st.id))physicalTurnbacks.push(st.node??st.id);
                 }
             }
         });
@@ -259,7 +264,9 @@ function drive3d_mark_terminal_visits(line,stops,partSpans,network){
 function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
-    var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry();
+    var topology=typeof station_complex_topology==='function'?station_complex_topology():{node:id=>id,info:new Map()};
+    var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology);
+    function physical(id){var node=topology.node(id,line.id);return node===id?{}:{node,level:topology.info.get(node).level};}
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);
@@ -276,7 +283,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
         var station = trip_trace_station(id);
         if (!station) throw new Error('A served station no longer exists.');
         var position = station.marker.getLatLng();
-        stops.push({id: id, name: String(station.name), pointIndex: at,
+        stops.push({id: id, ...physical(id), name: String(station.name), pointIndex: at,
             lat: Number(position.lat), lng: Number(position.lng)});
     }
 
@@ -293,8 +300,9 @@ function drive3d_snapshot(line, reverse, loopStart) {
                     var index = pushPosition(sampler.position(k / samples));
                     if (i === 0 && j === 0 && k === 0) addStop(edge.from, index);
                 }
-                partSpans.push({from:part.from,to:part.to,lo:startIndex,hi:path.length-1});
-                if(oneWay && !network.opposite(part.from,part.to) && path.length-1>startIndex){
+                var from=topology.node(part.from,line.id),to=topology.node(part.to,line.id);
+                partSpans.push({from,to,lo:startIndex,hi:path.length-1});
+                if(oneWay && !network.opposite(from,to) && path.length-1>startIndex){
                     var previous=singleSpans[singleSpans.length-1];
                     if(previous && previous[1]===startIndex)previous[1]=path.length-1;
                     else singleSpans.push([startIndex,path.length-1]);
@@ -305,7 +313,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
                     var pass = trip_trace_station(part.to);
                     if (pass) {
                         var pos = pass.marker.getLatLng();
-                        landmarks.push({id: part.to, name: String(pass.name),
+                        landmarks.push({id: part.to, ...physical(part.to), name: String(pass.name),
                             pointIndex: path.length - 1, lat: Number(pos.lat), lng: Number(pos.lng)});
                     }
                 }
@@ -355,10 +363,10 @@ function drive3d_snapshot(line, reverse, loopStart) {
         landmarks: landmarks,
         singleSpans: singleSpans,
         pairedSpans: pairedSpans,
-        network: drive3d_shared_network(line,partSpans,physicalTurnbacks),
+        network: drive3d_shared_network(line,partSpans,physicalTurnbacks,topology),
         terminalEnds: {
-            start: !loop_is_closed(line) && network.stub(stops[0].id),
-            end: !loop_is_closed(line) && network.stub(stops[stops.length-1].id)
+            start: !loop_is_closed(line) && network.stub(stops[0].node??stops[0].id),
+            end: !loop_is_closed(line) && network.stub(stops[stops.length-1].node??stops[stops.length-1].id)
         }
     };
 }

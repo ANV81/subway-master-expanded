@@ -36,7 +36,7 @@ module.exports=function testCustomDriveNetwork(run){
                 route.name+' duplicated shared lead mesh');
         }
         for(const st of route.turnbackStops.filter(st=>st.bufferStop)){
-            assert(net.terminalBuffers.some(b=>b.node===st.id),route.name+' marked physical terminal buffer');
+            assert(net.terminalBuffers.some(b=>b.node===(st.node??st.id)),route.name+' marked physical terminal buffer');
             const i=route.stops.indexOf(st);
             if(i<route.stops.length-1)assert(model.turnbackDeparture(route,i)>st.s,route.name+' cab change');
         }
@@ -50,7 +50,7 @@ module.exports=function testCustomDriveNetwork(run){
                 const p=model.lanePose(a,sa?a.length-d:d),q=model.lanePose(b,sb?b.length-d:d);
                 assert(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-4)<.005,route.name+' distinct paired tracks');
             }
-            for(const st of route.visualStations.filter(s=>s.id===node))for(const p of route.platformPlans.get(st.s)||[]){
+            for(const st of route.visualStations.filter(s=>(s.node??s.id)===node))for(const p of route.platformPlans.get(st.s)||[]){
                 for(let s=p.lo;s<=p.hi;s+=2)assert.equal(model.trackGeometryAt(route,s).layout,'double',route.name+' platforms within paired throat');
             }
         }
@@ -84,6 +84,25 @@ module.exports=function testCustomDriveNetwork(run){
             }
         }
     }
+    // Exercise suggested complexes in memory, never write the user's file.
+    const audit=json('station_complex_audit().filter(r=>r.suggested.length>1&&!r.configured).map(r=>({id:r.id,groups:r.suggested}))');
+    let reviewed=0;
+    for(const entry of audit.slice(0,12)){
+        run('N_stations['+entry.id+'].platform_groups='+JSON.stringify(entry.groups));
+        try{
+            const aliases=json('Array.from(station_complex_topology().info).filter(([id,v])=>v.station==='+entry.id+').map(([id])=>id)');
+            assert.equal(aliases.length,entry.groups.length);
+            for(const g of entry.groups){
+                const id=g.services[0].id;
+                const snap=json('drive3d_snapshot(N_lines['+id+'],false)||drive3d_snapshot(N_lines['+id+'],true)');
+                if(!snap)continue;
+                const visits=[...snap.stops,...snap.landmarks].filter(s=>s.id===entry.id);
+                assert(visits.length&&visits.every(s=>aliases.includes(s.node)));
+                model.build(snap);reviewed++;
+            }
+        }finally{run('delete N_stations['+entry.id+'].platform_groups');}
+    }
+    console.log('Custom map station complexes:',audit.length,'unconfigured multi-corridor candidates;',reviewed,'grouped service builds. PASS');
     assert.deepEqual(json('serialize_game()'),before,'Custom drive tests must not mutate saved network');
     console.log('Custom map:',runs,'directional runs;',departures,'loop departures;',networks,'shared network builds;',leads,'deduplicated leads;',pairedStations,'paired station throat checks;',platforms,'clear platform ranges. PASS');
 };

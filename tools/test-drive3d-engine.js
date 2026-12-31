@@ -117,7 +117,7 @@ const locations=a.draw_map.map((id,pointIndex)=>({...byId.get(id),pointIndex}));
 sandbox.aSnapshot={version:1,service:{name:'A',bullet:'A',category:'subway',color:'#2850ad'},
     path:locations.map(st=>[st.lat,st.lng]),
     stops:locations.filter(st=>a.stations.includes(st.id)),
-    landmarks:locations.filter(st=>!a.stations.includes(st.id))};
+    landmarks:locations.filter(st=>!a.stations.includes(st.id)),terminalEnds:{start:true,end:true}};
 run('configureRoute(aSnapshot);buildSignAtlas();cameraMode("front");');
 assert.equal(run('route.landmarks.length'),22);
 assert(run('signAtlas.indices.has(atlasKey(route.landmarks[0]))'));
@@ -127,6 +127,9 @@ for(const [position,kind,layout] of [
     ['route.stops.find(s=>s.structureId==="H01").s-150','open','double'],
     ['route.stops.find(s=>s.structureId==="A60").s','queens','three'],
     ['route.landmarks.find(s=>s.name==="Shepherd Av").s','tunnel','four'],
+    ['route.landmarks.find(s=>s.name==="Shepherd Av").s-220','tunnel','four'],
+    ['route.landmarks.find(s=>s.name==="155 St").s','tunnel','lower-express'],
+    ['route.stops.find(s=>s.structureId==="A09").s','tunnel','outside-express'],
     ['route.landmarks.find(s=>s.name==="72 St").s','tunnel','stacked']
 ]){
     run('state.s='+position+';state.target=BNSDriveRoute.upperStop(route,state.s);lead=null;buildScene();render();updateUI()');
@@ -140,6 +143,38 @@ run('state.speed=0;handleDoors()');
 assert.equal(run('state.doors'),false,'Cannot board at passed local station');
 run('updateUI()');
 assert.equal(elem('status-title').textContent,'Not at a platform');
+// Rail segments sample both ends of the curved turnouts. No dropped
+// transition segment at a chunk boundary; main track is never displaced.
+const join=run('route.trackJunctions.find(j=>j.from.layout==="four"&&j.to.layout==="lower-express")');
+assert(join);
+for(let s=join.lo-4;s<join.hi+4;s+=4){
+    assert(run('railPieces('+s+','+(s+4)+').some(r=>r.id==="main"&&r.from.x===0&&r.to.x===0)'));
+}
+run('state.s=route.total;state.target=route.stops.length-1;lead=null;buildScene();render()');
+assert(run('route.terminalEnds.end&&route.trackEnd===route.total+26'));
+assert(run('railPieces(route.trackEnd-4,route.trackEnd).length>0'));
+// Render a real SIR open-cut station, including the daylight and the
+// lower rail bed, and test an NLR one-way segment plus dual-track stem.
+function snapshotFor(save,name,extra={}){
+    const line=save.lines.find(l=>l.name===name),by=new Map(save.stations.map(st=>[st.id,st]));
+    const locations=line.draw_map.map((id,pointIndex)=>({...by.get(id),pointIndex}));
+    return {version:1,service:{name,bullet:line.html,category:line.category,closed:name==='NLR',color:line.color_bg},
+        path:locations.map(st=>[st.lat,st.lng]),stops:locations.filter(st=>line.stations.includes(st.id)),...extra};
+}
+sandbox.sir=snapshotFor(starter,'SIRR',{terminalEnds:{start:true,end:true}});
+run('configureRoute(sir);buildSignAtlas();state.s=route.stops.find(st=>st.structure==="Open Cut").s;state.target=BNSDriveRoute.upperStop(route,state.s);lead=null;buildScene();render();updateUI()');
+assert.equal(run('sceneProfile(state.s).kind'),'cut');
+assert.equal(run('sceneDay(state.s)'),1);
+assert(run('elevation(state.s)<-3&&surfaceMode(state.s)'));
+assert(capture.draws.length>1);
+sandbox.nlr=snapshotFor(require('../game-starters/game-start-2027-regional.json'),'NLR',{singleSpans:[[1,6]]});
+run('configureRoute(nlr);buildSignAtlas();state.s=(stopD[1]+stopD[2])/2;state.target=BNSDriveRoute.upperStop(route,state.s);lead=null;buildScene();render();updateUI()');
+assert.equal(run('sceneProfile(state.s).layout'),'single');
+assert.equal(run('railPieces(state.s,state.s+4).length'),1);
+assert(run('!route.terminalEnds.start&&!route.terminalEnds.end'));
+run('state.s=(stopD[0]+stopD[1])/2;buildScene();render()');
+assert.equal(run('railPieces(state.s,state.s+4).length'),2);
+assert(capture.draws.length>1);
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR single-track loops, and skipped-station door checks passed.');

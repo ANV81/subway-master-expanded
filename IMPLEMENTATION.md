@@ -1004,3 +1004,43 @@ starters. The engine test renders each new scene type with finite mesh
 checks and tests the door interlock at a passed station. Offscreen GLES
 rendering also validates compilation and scene geometry. Real-browser
 performance and Windows testing remain to be done.
+
+## Drive 3D v0.6: continuous tracks and terrain
+
+The optional v1 snapshot fields `singleSpans` and `terminalEnds` describe
+one-way travel-path intervals and physical stubs inferred from the active
+network's directed edges. Shared reverse-running infrastructure remains
+two-track; the NLR balloon loop is single-track while its common stem is
+two-track. A route terminus is not automatically a physical dead end.
+Closed loops never receive bumpers. No persisted save data is changed.
+Old v1 snapshots remain valid.
+
+The route model schedules continuous corridor cross sections with stable
+rail IDs, smooth lateral and vertical transitions, and a constant primary
+drive path. Examples include four-to-two and two-to-one rail transitions.
+Swept rail, ballast and bed meshes connect cross sections at their ends;
+third rails leave a gap at illustrated turnouts. Intermediate steel
+column rows are placed between neighboring tracks where clearance allows.
+The terminal rail envelope stops at the buffer position. These are visual
+junctions and buffers rather than surveyed track topology or switch controls.
+
+The A's Heights corridor now approximates the lower express pair between
+145 St and 168 St while local platforms at 155 St and 163 St are on the
+upper level. The approach to 168 St brings the tracks to a common level,
+with the A on the outer tracks, the local tracks inside and left-side
+boarding for the selected direction. See the
+[IND Eighth Avenue Line](https://en.wikipedia.org/wiki/IND_Eighth_Avenue_Line)
+and [168 St station](https://en.wikipedia.org/wiki/168th_Street_station_(New_York_City_Subway)).
+The grades and turnout positions are illustrative. Open cuts are no longer
+treated as tunnels merely because they are below street grade: their track
+floor follows the route elevation, and terrain stops outside the retaining
+walls, including where platforms widen the trench.
+
+Regression tests cover the actual A, SIRR and NLR services of both 2027
+starters, junction continuity, three intermediate column rows, direction
+dependent platforms, terminal flags, open-cut daylight, and mixed one-way
+and two-way geometry. Engine tests validate the new scenes and existing
+camera, control, door, auto-run and signal behavior. Offscreen OpenGL ES
+scene renders were inspected. Exact switch geometry, yard tracks, real
+infrastructure on custom alignments and browser performance remain
+unverified; other simulated operations are unchanged.

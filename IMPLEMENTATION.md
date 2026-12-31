@@ -1276,3 +1276,47 @@ and linear edge sampling in the headless bridge instead of the
 browser's actual cubic tracks. The full game suite requires jsdom;
 live browser confirmation remains necessary. The private saved game
 is not committed.
+
+## Drive 3D v0.8.5: continuous station halls and endpoint AI return
+
+The bridge now fills an unclassified shared directed corridor gap only if
+matching local/express evidence bounds it on both sides. This preserves
+the four tracks through consecutive common stops without promoting
+unrelated paths or extending a partition indefinitely. The route model
+keeps full lane spacing at common station tangents, samples real lane
+positions for the four-track cross-section, and chooses each island by
+its physical rail gap. Platform plans have stable fixture identifiers
+and moving per-section centres. Deck, facing, warning strip, roof, lights,
+signs and passengers follow the same plan; the engine splits mesh
+intervals at its boundaries. Tunnel trim and wall tiles use the swept
+envelope, with clearance against actual rail segments. Four-track
+platform halls can retain safe exterior walls and pillars even where a
+junction mouth is nearby. At shared subway station IDs with independent
+through components and no legal rail links, the unselected component
+receives an illustrative vertical offset rather than crossing the
+selected station deck; this is not survey-based interchange modelling.
+
+A true endpoint with a sufficiently long, same-level double-track
+approach can acquire a pair of crossover curves outside its platform.
+AI uses a separate monotonic return distance mapped to the original
+world alignment; the front becomes the old rear without translating
+the cars at the cab change. Both diagonals have actual rail meshes.
+The terminal throat remains locked until the entire returning consist
+clears the crossover. Signal authority and overlap tests still protect
+the arriving player while the AI continues toward the previous served
+stations on the opposite track. If an opposing lane cannot be proved
+further back, the AI returns only as far as the available continuous
+alignment. Player service completion and internal loop turnbacks
+remain unchanged. Short, single-track and unproved shared terminals
+do not acquire an invented crossover.
+
+Regression fixtures exercise consecutive express stops in both
+directions, platform clearance, independent crossing station levels,
+ordinary terminal cab changes, crossover geometry, route release,
+returning train meshes and automatic protected player arrival. The
+private custom map and both shipped 2027 starter variants were sampled
+with the production proportional cubic controls for the 2/3/4/5
+Franklin, Atlantic and Nevins corridors. Both starter 4 services were
+tested specifically at Woodlawn with the returning train active and no
+physical overlap. These are headless and offscreen rendering checks,
+not a survey or a live Windows browser run. No private save is committed.

@@ -565,6 +565,28 @@ Adding a service to an existing off-route station affects only that service.
 Removing an original alignment anchor or reference junction still produces
 the existing fallback warning instead of guessing a new anchor.
 
+### Low curb and high platforms (Drive 3D)
+
+Open a station's **Edit** menu, then choose **Platform height** in
+**Platform and track design** for the required physical platform group.
+
+- **Automatic (service type):** low curb for light rail, high platform for
+  other rail categories, including commuter rail.
+- **Low curb (approx. 14 in):** a low boarding deck approximately 350 mm
+  above the rendered rail head, inspired by low-floor Hudson-Bergen
+  Light Rail vehicles. Use this for any appropriate light rail or
+  commuter station.
+- **High platform:** the existing full-height boarding deck, including
+  high-platform light rail where desired.
+
+Height is independent of side/island type, terminal layout, track count,
+labels, length and relative grade. Two groups at the same station may have
+different heights. Apply and save the game as usual. Existing saves with
+no explicit height use the automatic default. The scenery, furnishings
+and the 3D status follow the actual chosen height; rail paths, train
+operations, ridership and save topology are unchanged. This is scenery and
+platform geometry, not a new rolling-stock or accessible boarding model.
+
 ### Explicit shared running tracks (Drive 3D)
 
 Open **Follow Existing Tracks**, choose the service and its From / To

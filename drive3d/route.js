@@ -140,7 +140,7 @@
     // same arrival/departure lane through the platform. Follow the paired
     // through alignment first, then peel off outside the station throat.
     function validStationDesign(d){
-        return d&&['auto','side','island'].includes(d.platform)&&[0,1,2,3,4].includes(d.tracks)&&
+        return d&&['auto','side','island'].includes(d.platform)&&(d.height===undefined||['auto','low','high'].includes(d.height))&&[0,1,2,3,4].includes(d.tracks)&&
             (d.bearing===null||Number.isFinite(d.bearing)&&d.bearing>=0&&d.bearing<360)&&
             Number.isFinite(d.offset)&&Math.abs(d.offset)<=100&&(d.bearing!==null||!d.offset)&&
             (d.length===0||Number.isInteger(d.length)&&d.length>=20&&d.length<=300)&&
@@ -1110,6 +1110,7 @@
             previous = stop.pointIndex;
             previousDistance = atIndex[stop.pointIndex];
             return {id: stop.id, node:stop.node??stop.id, level:Number.isInteger(stop.level)&&Math.abs(stop.level)<=3?stop.level:0, name: stop.name, lat: stop.lat, lng: stop.lng,terminalLayout: ['through','single','double','mixed','open'].includes(stop.terminalLayout)?stop.terminalLayout:undefined,
+                platformHeight:['low','high'].includes(stop.platformHeight)?stop.platformHeight:undefined,
                 s: previousDistance, pointIndex: stop.pointIndex,terminal:stop.terminal===true,turnback:stop.turnback===true,bufferStop:stop.bufferStop===true&&stop.turnback===true};
         });
         const category = ['subway','commuter_rail','light_rail','airtrain'].includes(service.category) ?
@@ -1199,7 +1200,7 @@
                 Math.abs(snapshot.path[st.pointIndex][1]-st.lng)<1e-6)
             .filter(st=>{if(seen.has(st.pointIndex))return false;seen.add(st.pointIndex);return true;})
             .map(st=>({id:st.id,node:st.node??st.id,level:Number.isInteger(st.level)&&Math.abs(st.level)<=3?st.level:0,name:st.name,lat:st.lat,lng:st.lng,s:atIndex[st.pointIndex],
-                pointIndex:st.pointIndex,served:false,terminalLayout: ['through','single','double','mixed','open'].includes(st.terminalLayout)?st.terminalLayout:undefined}));
+                pointIndex:st.pointIndex,served:false,platformHeight:['low','high'].includes(st.platformHeight)?st.platformHeight:undefined,terminalLayout: ['through','single','double','mixed','open'].includes(st.terminalLayout)?st.terminalLayout:undefined}));
         route.visualStations = [...stops.map(st=>({...st,served:true})),...route.landmarks].sort((a,b)=>a.s-b.s);
         // Grade offsets follow the chosen platform group, not the passenger
         // complex. Keep the station flat, taper to the existing alignment
@@ -1772,6 +1773,14 @@
         }
         return plans;
     }
+    // Height belongs to the physical platform group, not the whole
+    // passenger station or its relative level. The selected stop also
+    // carries the choice for specialized/fallback scenery without a graph.
+    function platformHeight(route,station){
+        const requested=route.network?.complexNodes.get(station?.node??station?.id)?.design?.height;
+        const mode=requested==='low'||requested==='high'?requested:station?.platformHeight;
+        return Standard.platformHeights[mode==='low'||mode==='high'?mode:route.category==='light_rail'?'low':'high'];
+    }
     function sceneAt(route,s) {
         let station=sceneStationAt(route,s,route.platformPlans?route.platformExtent+2:88);
         if(station&&!route.useNetwork){
@@ -1803,6 +1812,8 @@
                     .map(plan=>({key:plan.x,x:platformOffsetAt(route,s,plan),plan})).filter(p=>Number.isFinite(p.x));
                 platforms=platformEntries.map(p=>p.x);
             }else platformEntries=platforms.map(x=>({key:x,x}));
+            const height=platformHeight(route,station);
+            platformEntries.forEach(entry=>entry.height=height);
         }
         // Tunnel envelopes include the junction's moving tracks, even before
         // their centre lines are fully separated.
@@ -1821,5 +1832,5 @@
         }
         return out;
     }
-    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

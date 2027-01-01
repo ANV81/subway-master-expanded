@@ -26,6 +26,11 @@
         return Math.min(cap,Math.max(nominal,desired));
     }
     return Object.freeze({profiles,profile,handleReach,gauge:1.435,railHeadWidth:.082,
-        trackSpacing:4,mapSampleMetres:3,meshMaxStep:4,meshMinStep:1,
+        // The lowest deck is 0.35 m above the simulated rail top (0.24 m).
+        // Preserve the existing high platform height and tactile strip.
+        platformHeights:Object.freeze({
+            low:Object.freeze({type:'low',deck:.59,top:.61}),
+            high:Object.freeze({type:'high',deck:1.14,top:1.19})
+        }),trackSpacing:4,mapSampleMetres:3,meshMaxStep:4,meshMinStep:1,
         trainClearance:1.85,curveAcceleration:1.05});
 });

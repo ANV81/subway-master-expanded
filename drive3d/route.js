@@ -161,7 +161,10 @@
             const approach=lane.pairedApproaches[side]||lane.stationApproaches[side],d=side?lane.length-s:s;
             if(!approach||d>=approach.reach)continue;
             const {anchor,fx,fz,length,reach}=approach,t=side?-d:d,w=1-smooth((d-length)/(reach-length));
-            p.x+=(anchor.x+fx*t-p.x)*w;p.z+=(anchor.z+fz*t-p.z)*w;
+            if(approach.curve&&d>length){
+                const q=curvePoint(approach.curve,clamp((d-length)/(reach-length),0,1));
+                p.x=q.x;p.z=q.z;
+            }else{p.x+=(anchor.x+fx*t-p.x)*w;p.z+=(anchor.z+fz*t-p.z)*w;}
         }
         // A physical stub is one continuous shared lead for arrival and
         // departure. Both directions follow the same authored centreline
@@ -753,6 +756,104 @@
                 }
             }
         }
+        // Reserve the platform throat BEFORE laying out the switched arms.
+        // A mixed 4/2-track station can have four real running lanes on
+        // BOTH sides, even when the selected service uses a two-track edge.
+        // Use only reciprocal, already-stitched rail groups. Never create
+        // tracks, service links, a second level, or a new terminal here.
+        const stationThroats=new Map();
+        if(category==='subway')for(const [node,incident] of nodes){
+            if(!stationNodes.has(node)||!junctions.has(node)||configured.has(node)||
+                partialTerminals.has(node)||terminalFans.has(node)||terminals.has(node)||
+                pairedStationJunctions.has(node)||sharedStationFans.has(node))continue;
+            const ids=sortedIncident(node,incident);
+            if(!ids.every(i=>[2,4].includes(edges[i].lanes.length))||
+                ids.some(i=>edges[i].separateLevels?.has(node)))continue;
+            const references=ids.filter(i=>edges[i].lanes.length===4);
+            if(!references.length)continue;
+            const ref=references[0],p=nodePositions.get(node);
+            const endpoint=l=>ends[l.ends[l.to===node?1:0]];
+            const groups=edges[ref].lanes.map(l=>({ref:endpoint(l),members:[]}));
+            const byRoot=new Map(groups.map(g=>[root(g.ref.lane.ends[g.ref.side]),g]));
+            if(byRoot.size!==4)continue;
+            let valid=true;
+            const signs=new Map();
+            for(const i of ids)for(const l of edges[i].lanes){
+                const e=endpoint(l),g=byRoot.get(root(l.ends[e.side]));
+                if(!g){valid=false;break;}
+                const side=e.side===g.ref.side?1:-1;
+                if(signs.has(i)&&signs.get(i)!==side){valid=false;break;}
+                signs.set(i,side);g.members.push(e);
+            }
+            if(!valid||groups.some(g=>!g.members.some(e=>e.side!==g.ref.side)))continue;
+            // Respect already-fitted paired centre curves. Their exact 4 m
+            // spacing and deduplicated leads are stronger than inference.
+            const fitted=groups.flatMap(g=>g.members.filter(e=>e.lane.leads[e.side]?.curve).map(e=>({g,e})));
+            const shortest=Math.min(...ids.map(i=>edges[i].length)),
+                maximum=Math.min((PLATFORM_HALF[category]||88)+4,shortest*.32),
+                minimum=Math.min(maximum,Math.max(24,trainLength/2+4));
+            if(maximum<24)continue;
+            const preferred=unit(...ids.reduce(([x,z],i)=>{const v=outward(node,i),sign=signs.get(i);return [x+v[0]*sign,z+v[1]*sign];},[0,0]));
+            const reference=outward(node,ref);
+            const seed=fitted.length?(()=>{const {g,e}=fitted[0],a=e.lane.leads[e.side],sign=g.ref.side?-1:1;return [a.fx*sign,a.fz*sign];})():preferred;
+            const headings=fitted.length?[seed]:[preferred,reference,...[5,-5,10,-10,15,-15,20,-20].map(deg=>{
+                const a=deg*RAD;return [preferred[0]*Math.cos(a)-preferred[1]*Math.sin(a),preferred[0]*Math.sin(a)+preferred[1]*Math.cos(a)];
+            })];
+            let chosen=null;
+            const lengths=[maximum];
+            for(let d=maximum-4;d>minimum;d-=4)lengths.push(d);
+            if(minimum<maximum)lengths.push(minimum);
+            // A candidate is atomic: every real arm must fit a transition
+            // out of the same station footprint without consuming the
+            // next station's reserved half of the interstation segment.
+            outer:for(const radius of [INFERRED_RADIUS.subway,45,25]){
+                for(const length of lengths)for(const [dx,dz] of headings){
+                    if(ids.some(i=>{const v=outward(node,i);return (v[0]*dx+v[1]*dz)*signs.get(i)<.02;}))continue;
+                    const arms=[];
+                    for(const g of groups){
+                        const travel=g.ref.side?-1:1,fx=dx*travel,fz=dz*travel,
+                            anchor={x:p.x-fz*g.ref.lane.offset,z:p.z+fx*g.ref.lane.offset};
+                        for(const side of [0,1]){
+                            const members=g.members.filter(e=>e.side===side);
+                            const owner=members.find(e=>e.lane.leads[side]?.owner===e.lane)?.lane||
+                                members.slice().sort((a,b)=>b.lane.length-a.lane.length||a.lane.id.localeCompare(b.lane.id))[0]?.lane;
+                            for(const e of members){
+                                const lane=e.lane,old=lane.leads[side],sign=side?-1:1;
+                                if(old?.curve){
+                                    if(old.length<length||old.owner!==owner||Math.hypot(old.anchor.x-anchor.x,old.anchor.z-anchor.z)>.03||
+                                        Math.hypot(old.fx-fx,old.fz-fz)>.001)break;
+                                    arms.push({e,owner,anchor,fx,fz,keep:true,length:old.length});continue;
+                                }
+                                const reach=lane.length*.46;
+                                if(reach-length<20)break;
+                                const at=d=>side?lane.length-d:d,start={x:anchor.x+fx*sign*length,z:anchor.z+fz*sign*length};
+                                const end=baseLaneCenter(lane,at(reach)),a=baseLaneCenter(lane,at(reach-1.5)),b=baseLaneCenter(lane,at(reach+1.5));
+                                const [ex,ez]=unit(b.x-a.x,b.z-a.z),curve=transitionCurve(start,end,fx*sign,fz*sign,ex,ez,reach-length);
+                                if(!curveFits(curve,radius))break;
+                                arms.push({e,owner,anchor,fx,fz,length,reach,curve});
+                            }
+                        }
+                    }
+                    if(arms.length===groups.reduce((sum,g)=>sum+g.members.length,0)){chosen={length,arms,dx,dz};break outer;}
+                }
+            }
+            if(!chosen)continue;
+            const sides=[-1,1].map(sign=>groups.map(g=>{
+                const a=chosen.arms.find(a=>g.members.includes(a.e)&&signs.get(a.e.lane.edge)===sign&&a.e.lane===a.owner);
+                return a&&{lane:a.e.lane,side:a.e.side};
+            }));
+            if(!sides.every(side=>side.every(Boolean)))continue;
+            // A kept fitted pair may extend farther; sample only the common
+            // guaranteed straight region. New shared leads are meshed once.
+            for(const a of chosen.arms){
+                if(a.keep)continue;
+                const {e,owner,anchor,fx,fz,length,reach,curve}=a,lane=e.lane,side=e.side;
+                lane.delta[side]=[anchor.x-e.x,anchor.z-e.z];lane.tangent[side]=[fx,fz];
+                lane.leads[side]={owner,length,reach,anchor,fx,fz};
+                lane.stationApproaches[side]={anchor,fx,fz,length,reach,curve};
+            }
+            stationThroats.set(node,{length:chosen.length,reference:ref,sides,signs});
+        }
         // Each lane appears once in the spatial renderer, including a
         // repeatedly traveled trunk and opposite-direction shared loops.
         const cells=new Map(),SIZE=120;
@@ -786,7 +887,7 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,sharedStationFans,straightStations,terminalFans,fanBuffers,terminalBuffers,openSingleEnds,designs,designedEnds,partialTerminals,partialBuffers,terminals,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level,terminalLayout,design])=>[id,{station,level,terminalLayout,design:validStationDesign(design)?design:undefined}]))};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,sharedStationFans,straightStations,terminalFans,fanBuffers,terminalBuffers,openSingleEnds,designs,designedEnds,partialTerminals,partialBuffers,terminals,stationThroats,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level,terminalLayout,design])=>[id,{station,level,terminalLayout,design:validStationDesign(design)?design:undefined}]))};
     }
     function networkVisit(route,s){
         const net=route.network,vs=net?.visits;
@@ -1430,6 +1531,21 @@
             const d=route.wrapLoop?((s%route.total)+route.total)%route.total:s,v=networkVisit(route,d),lane=v.lane;
             const at=(d-v.lo)/(v.hi-v.lo)*lane.length;
             const partial=partialTerminalGeometry(route,d,v);if(partial)return partial;
+            // A station fan's section belongs to the physical station, not
+            // to the selected edge's track count. Sample actual owned lanes
+            // on both sides until the shared straight throat ends.
+            for(const side of [0,1]){
+                const throat=route.network.stationThroats.get(side?lane.to:lane.from);
+                const distance=side?lane.length-at:at;
+                if(!throat||distance>throat.length+.0001||distance<-.0001)continue;
+                const arm=throat.sides[throat.signs.get(lane.edge)===1?1:0];
+                if(!arm)continue;
+                const p=networkPoseAt(route,d),rails=arm.map(({lane:l,side:k})=>{
+                    const q=lanePose(l,k?l.length-distance:distance);
+                    return {id:l.id,x:(q.x-p.x)*p.rx+(q.z-p.z)*p.rz,y:0};
+                }).sort((a,b)=>a.x-b.x);
+                return {layout:'four',rails,transition:false};
+            }
             const lead=lane.leads[0]&&at<=lane.leads[0].length?lane.leads[0]:
                 lane.leads[1]&&lane.length-at<=lane.leads[1].length?lane.leads[1]:null;
             const paired=lane.pairedApproaches.some((a,side)=>a&&(side?lane.length-at:at)<=a.length);
@@ -1552,7 +1668,7 @@
     }
     function planNetworkPlatforms(route){
         const plans=new Map(),defaultExtent=PLATFORM_HALF[route.category]||42;
-        route.trackLabels=new Map();
+        route.trackLabels=new Map();route.platformConstraints=new Map();
         for(const st of route.visualStations){
             const design=route.network.designs.get(st.node??st.id),d=design?.requested;
             const extent=d?.length?d.length/2:defaultExtent;
@@ -1570,7 +1686,8 @@
                     if(index>=0)route.trackLabels.set(st.s,d.labels[index]);
                 }
             }
-            const stationEdge=route.network.partialTerminals.get(st.node??st.id)?.four??lane.edge;
+            const throat=route.network.stationThroats.get(st.node??st.id);
+            const stationEdge=throat?.reference??route.network.partialTerminals.get(st.node??st.id)?.four??lane.edge;
             const expressServed=served?route.network.edges[stationEdge].lanes.some(l=>l.slot===1&&l.services.some(id=>served.includes(id))):st.served;
             let candidates=layout==='four'&&geo.rails.length===4?
                 (expressServed?geo.rails.slice(1).map((r,i)=>({x:(r.x+geo.rails[i].x)/2,railSide:'island',railIndex:i})).filter(p=>geo.rails[p.railIndex+1].x-geo.rails[p.railIndex].x>6.3):
@@ -1604,24 +1721,50 @@
                 }
                 plans.set(st.s,ranges);if(design){design.actualPlatform=ranges.length?(route.network.terminals.get(st.node??st.id)?.count===2?'island':'side'):'none';design.actualLength=ranges.length?Math.max(...ranges.map(p=>p.hi-p.lo)):0;}continue;
             }
-            for(const candidate of candidates){
+            const through=st.s>2&&st.s<route.total-2&&!st.turnback;
+            const evaluate=candidate=>{
                 const paired=route.network.pairedStationJunctions.has(st.node??st.id);
                 const fan=route.network.junctions.has(st.node??st.id)&&layout==='four'||
                     (route.network.sharedStationFans.has(st.node??st.id)||route.network.straightStations.has(st.node??st.id));
                 const joined=at=>{if(route.wrapLoop)at=((at%route.total)+route.total)%route.total;const v=networkVisit(route,at),l=v.lane,side=l.to===(st.node??st.id)?1:l.from===(st.node??st.id)?0:-1;
                     if(side<0)return false;const lead=l.leads[side];
+                    if(throat&&Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)>throat.length-.5)return false;
                     return !lead||route.category==='light_rail'&&lead.fanArms===1&&lead.length<route.platformExtent||Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)<=lead.length-.5;};
                 const ok=d=>[-2,0,2].every(q=>(!design||st.s+d+q>=route.trackStart&&st.s+d+q<=route.trackEnd)&&(!route.fanStart||st.s+d+q>=route.trackStart+3)&&(!route.fanEnd||st.s+d+q<=route.trackEnd-3)&&(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&(!fan||joined(st.s+d+q))&&platformClear(route,st.s+d+q,platformOffsetAt(route,st.s+d+q,candidate)));
-                if(!ok(0))continue;
+                if(!ok(0))return null;
                 let a=0,b=0;
                 while(a-2>=-extent&&ok(a-2))a-=2;
                 while(b+2<=extent&&ok(b+2))b+=2;
-                if(b-a>=16)ranges.push({...candidate,lo:st.s+a,hi:st.s+b});
+                const half=Math.min(-a,b);
+                if(through&&2*half>=Math.min(extent*2,route.carCount*16.65)){
+                    a=-half;b=half;
+                }
+                return b-a>=16?{...candidate,lo:st.s+a,hi:st.s+b}:null;
+            };
+            for(const candidate of candidates){const plan=evaluate(candidate);if(plan)ranges.push(plan);}
+            // An inferred island may be impossible when the physical
+            // junction cannot fit a common throat. A side deck alongside
+            // the selected running rail is still usable if the entire
+            // interval clears ALL actual lines. Never move a saved island
+            // design or invent a deck away from the stopping track.
+            if(!ranges.length&&through&&st.served&&(!d||d.platform==='auto')&&
+                (route.network.junctions.has(st.node??st.id)||route.network.layoutJunctions.has(st.node??st.id))){
+                for(const x of [4.12,-4.12]){
+                    const plan=evaluate({x});
+                    if(plan)ranges.push(plan);
+                }
             }
             // A single-track station uses a single platform on its best
             // clear side. Both outer sides of a double track can be used.
             if(layout==='single')ranges.sort((a,b)=>(b.hi-b.lo)-(a.hi-a.lo)||b.x-a.x);
-            plans.set(st.s,layout==='single'?ranges.slice(0,1):ranges);
+            const actual=layout==='single'?ranges.slice(0,1):ranges;
+            plans.set(st.s,actual);
+            if(through&&st.served){
+                const length=actual.length?Math.max(...actual.map(p=>p.hi-p.lo)):0,
+                    shift=actual.length?Math.max(...actual.map(p=>Math.abs((p.lo+p.hi)/2-st.s))):0;
+                if(!length||length<Math.min(2*extent,route.carCount*16.65)-4||shift>12)
+                    route.platformConstraints.set(st.s,{length,shift,requested:2*extent});
+            }
             if(design){
                 design.actualPlatform=ranges.some(p=>p.railSide==='island')?'island':ranges.length?'side':'none';
                 design.actualLength=ranges.length?Math.max(...ranges.map(p=>p.hi-p.lo)):0;

@@ -606,6 +606,7 @@ assert.equal(model.build({...base,terminalEnds:{end:false}}).terminalReturn,null
 }
 require('./test-drive3d-platform-fans')(run,sandbox);
 require('./test-drive3d-track-standard')(run,sandbox);
+require('./test-drive3d-station-junctions')(run,sandbox);
 require('./test-station-design');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');

@@ -1474,3 +1474,35 @@ ground slabs are clearance-checked over the actual rail approaches.
 Regression tests cover live mode changes, sharing on bounded stretches,
 both directions, multiple reference chains and transitive sharing,
 independent stops, serialization and incompatible platform groups.
+
+## Station throats at track splits and merges
+
+The network renderer now reserves a common station footprint before bending
+eligible mixed four-/two-track junctions. Automatic subway station throats
+are derived from four distinct, reciprocal stitched running-rail groups;
+all incident arms must fit the common axis, straight platform zone and
+radius-checked transition within their available interstation length. The
+renderer samples the four actual tracks throughout the reserved throat,
+regardless of the selected route or travel direction, and meshes shared
+leads once. This does not add edges, links or service movements. Explicit
+platform designs, separate levels, terminal fans and partial terminals
+retain their own geometry and take precedence over automatic inference.
+
+Platform planning uses the physical station cross-section and stops at the
+end of the guaranteed straight shared lead. It prefers symmetric through
+platforms when there is adequate train-length clearance, then checks an
+automatic side-deck fallback alongside the stopping rail if the requested
+inferred arrangement cannot fit. All ranges must clear the swept train
+envelopes, including adjacent branches. A through stop without a clear or
+adequately centered/long platform exposes a constraint in the 3D HUD;
+short, tightly curved or complicated junctions may still require explicit
+station/track engineering rather than a deck crossing live rails.
+
+Tunnel side walls and separator columns are no longer removed solely because
+a station lies in a switch exclusion zone. Actual rail and platform
+clearance governs their placement instead; legitimate switch openings are
+preserved. The same rule applies outside the station through the existing
+network clearance checks. Regression coverage includes mixed-track splits
+on both services and both directions, measured rail separation, centered
+platforms, continuous stitched endpoints, real wall/support meshes and
+preservation of a saved platform configuration.

@@ -149,6 +149,9 @@
             <h3>Terminal layouts</h3>
             <p>Auto uses the connected tracks. Other layouts require compatible approaches and enough room for the train.</p>
             <div id="station-complex-layouts"></div>
+            <h3>Platform and track design</h3>
+            <p>Use Automatic where the existing track geometry should decide. Specific track counts require compatible rail approaches; the 3D viewer reports a fallback if they cannot fit. Enter track numbers left to right when facing the bearing (choose a track count first). Bearing is clockwise from north. Offset is right of that bearing; use a common bearing and different offsets for parallel groups.</p>
+            <div id="station-complex-designs"></div>
             <h3>Service assignments</h3>
             <div id="station-complex-services"></div>
         </div>
@@ -361,6 +364,11 @@
                 <div class="alignment-row"><label for="alignment-from">From</label><select id="alignment-from"></select><button type="button" id="alignment-pick-from">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-to">To</label><select id="alignment-to"></select><button type="button" id="alignment-pick-to">Pick on map</button></div>
                 <div class="alignment-row"><label for="alignment-mode">Alignment</label><select id="alignment-mode"><option value="follow">Follow existing route</option><option value="branch">Follow and branch</option><option value="chain">Chain multiple routes</option><option value="custom">Draw custom path</option></select></div>
+                <div id="alignment-running-tracks-row" class="alignment-row">
+                    <label for="alignment-running-tracks">Running tracks</label>
+                    <select id="alignment-running-tracks" aria-describedby="alignment-running-tracks-help"><option value="auto">Automatic (local / express)</option><option value="shared">Same running tracks</option></select>
+                    <small id="alignment-running-tracks-help">Same running tracks shares the reference service's physical tracks in Drive 3D over the chosen section, including skipped stops. Use compatible platform groups at shared stations.</small>
+                </div>
                 <div class="alignment-row" id="alignment-reference-row"><label for="alignment-reference">Reference</label><select id="alignment-reference" aria-describedby="alignment-reference-help"></select><small id="alignment-reference-help" role="status"></small></div>
                 <div id="alignment-branch-row" style="display:none">
                     <small>Choose where to join and leave the reference route. These stations are track junctions only, not new service stops.</small>

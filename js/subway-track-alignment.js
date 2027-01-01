@@ -34,7 +34,9 @@ function virtual_track_point(p) {
 function valid_track_alignment(lock) {
     if (!lock || !Number.isInteger(lock.from) || !Number.isInteger(lock.to) ||
         lock.from < 0 || lock.to < 0 || lock.from === lock.to) return false;
+    if (lock.running_tracks !== undefined && lock.running_tracks !== 'shared') return false;
     if (lock.mode === 'custom') {
+        if(lock.running_tracks) return false;
         return Array.isArray(lock.waypoints) && lock.waypoints.every(valid_alignment_coordinate);
     }
     if (lock.mode === 'chain') {
@@ -446,13 +448,54 @@ function healthy_saved_alignment(line, lock) {
     });
 }
 
+// Restrict physical sharing to reference edges inside this saved lock.
+// The target's approach, departure, and gaps between chained references
+// are not shared just because they belong to the same replacement.
+function track_alignment_shared_edges(line, lock, topology) {
+    var edges=[], conflicts=[];
+    if(lock.running_tracks!=='shared')return {edges,conflicts};
+    var span=alignment_span(line.draw_map,lock.from,lock.to);
+    if(!span)return {edges,conflicts:['Shared-track anchors are missing.']};
+    var keys=new Set(span.points.slice(1).map((id,i)=>track_edge_key(span.points[i],id)));
+    for(var section of alignment_reference_entries(lock)){
+        var ref=alignment_reference(line,section);
+        if(!ref||get_route_category(ref)!==get_route_category(line)){
+            conflicts.push('Same running tracks requires available services in the same transit category.');continue;
+        }
+        var path=alignment_reference_section(section,ref.draw_map);
+        if(!path){conflicts.push('The shared reference section is missing.');continue;}
+        for(var i=1;i<path.length;i++){
+            var a=path[i-1],b=path[i];
+            if(!keys.has(track_edge_key(a,b))){
+                conflicts.push('The shared reference path no longer matches the target section.');continue;
+            }
+            var x=topology.node(a,line.id),y=topology.node(b,line.id);
+            if(x!==topology.node(a,ref.id)||y!==topology.node(b,ref.id)){
+                conflicts.push('Choose the same physical platform group for both services at '+[a,b].filter(id=>topology.node(id,line.id)!==topology.node(id,ref.id)).map(alignment_anchor_name).join(' and ')+'.');continue;
+            }
+            edges.push({key:track_edge_key(x,y),target:line.id,reference:ref.id});
+        }
+    }
+    return {edges,conflicts};
+}
+
+function track_alignment_sharing_conflict(line,lock,topology) {
+    if(lock.running_tracks!=='shared')return null;
+    var result=track_alignment_shared_edges(line,lock,topology||station_complex_topology());
+    return result.conflicts[0]||(!result.edges.length?'No shared running-track edges were found.':null);
+}
+
 function set_track_alignment(line, lock) {
     if (!line || line.name === 'N/A' || !valid_track_alignment(lock)) return 'Choose a valid alignment.';
     if(line.loop_path)return 'Edit this custom itinerary in Loop / Travel Path, or restore its automatic route first.';
+    if(lock.running_tracks==='shared'&&alignment_reference_entries(lock).some(section=>{
+        var reference=alignment_reference(line,section);
+        return reference&&get_route_category(reference)!==get_route_category(line);
+    }))return 'Same running tracks requires services in the same transit category.';
     // The live alignment may include automatically inserted service stops.
     // Reapplying the exact healthy lock preserves that validated geometry and
     // its ordering, while changed locks still undergo strict validation.
-    if (healthy_saved_alignment(line,lock)) return null;
+    if (healthy_saved_alignment(line,lock)) return lock.running_tracks==='shared'?track_alignment_sharing_conflict(line,lock):null;
     var base = track_alignment_base_maps[line.id] || line.draw_map;
     var interval = alignment_span(base,lock.from,lock.to);
     if (!interval) return 'Choose two different anchors on the automatic route.';
@@ -476,6 +519,7 @@ function set_track_alignment(line, lock) {
     // commit a lock that fails its own validation.
     generate_all_draw_maps(line,updated[updated.length-1]);
     var error = line.track_alignment_status[updated.length-1];
+    if(!error && lock.running_tracks==='shared') error=track_alignment_sharing_conflict(line,lock);
     if (error) {
         line.track_alignments = previous;
         generate_all_draw_maps();
@@ -545,6 +589,7 @@ function track_alignment_section_description(lock) {
         (lock.mode==='custom'?'Custom path ('+lock.waypoints.length+' via)':lock.mode==='chain'?
             lock.sections.map(function(section){return section.reference_name;}).join(' → '):lock.reference_name);
     if(alignment_is_branch(lock)) text+=' ('+alignment_anchor_name(lock.reference_from)+' → '+alignment_anchor_name(lock.reference_to)+')';
+    if(lock.running_tracks==='shared')text+=' · Same running tracks';
     return text;
 }
 
@@ -884,12 +929,14 @@ function track_alignment_draft() {
     if(mode==='chain') {
         var chain=track_alignment_chain();
         var candidate={from:Number(from),to:Number(to),mode:'chain',sections:chain.sections,connectors:chain.connectors};
+        if($('#alignment-running-tracks').val()==='shared')candidate.running_tracks='shared';
         return valid_track_alignment(candidate) && chain.sections.every(function(section){return section.reference_id!==null;})?candidate:null;
     }
     var reference=track_alignment_selected_reference();
     if (!reference) return null;
     if(mode==='follow' && !alignment_span(reference.draw_map,Number(from),Number(to))) return null;
     var lock={from:Number(from),to:Number(to),mode:'follow',reference_id:reference.id,reference_name:reference.name};
+    if($('#alignment-running-tracks').val()==='shared')lock.running_tracks='shared';
     if(mode==='branch') {
         var a=$('#alignment-reference-from').val(),b=$('#alignment-reference-to').val();
         if(a===null || b===null || a==='' || b==='' || a===b || !alignment_span(reference.draw_map,Number(a),Number(b))) return null;
@@ -923,6 +970,7 @@ function track_alignment_branch_connector_state() {
 function track_alignment_preview() {
     track_alignment_clear_preview();
     var line=track_alignment_line(), lock=track_alignment_draft(), custom=$('#alignment-mode').val()==='custom',branch=track_alignment_ui_branch(),chain=track_alignment_ui_chain();
+    $('#alignment-running-tracks-row').toggle(!custom);
     $('#alignment-reference-row').toggle(!custom&&!chain);
     $('#alignment-custom-row').toggle(custom);
     $('#alignment-branch-row').toggle(branch);
@@ -996,6 +1044,7 @@ function track_alignment_load_lock(lock, as_chain) {
     $('#alignment-from').val(String(lock.from));
     $('#alignment-to').val(String(lock.to));
     $('#alignment-mode').val(as_chain?'chain':alignment_is_branch(lock)?'branch':lock.mode);
+    $('#alignment-running-tracks').val(lock.running_tracks||'auto');
     track_alignment_reset_points();
     track_alignment_fill_references();
     if(as_chain || lock.mode==='chain') {
@@ -1023,6 +1072,9 @@ function track_alignment_list() {
         var row=$('<div class="alignment-saved-row">').append($('<span>').text(track_alignment_section_description(lock)));
         if (line.track_alignment_status && line.track_alignment_status[i]) {
             row.append($('<small class="alignment-warning">').text(line.track_alignment_status[i]));
+        }else if(lock.running_tracks==='shared'){
+            var warning=track_alignment_sharing_conflict(line,lock);
+            if(warning)row.append($('<small class="alignment-warning">').text(warning+' Sharing applies only to compatible edges.'));
         }
         row.append($('<button type="button">').text('Edit').on('click',function () {
             track_alignment_load_lock(lock,false);
@@ -1046,6 +1098,7 @@ function open_track_alignment_panel() {
     $('#custom-line-options').hide(); N_custom_line_shown=false;
     cancel_pending_transfer(); map.closePopup();
     track_alignment_editor.open=true; track_alignment_editor.picking=null; track_alignment_reset_points();
+    $('#alignment-running-tracks').val('auto');
     $('#track-alignment-panel').show(); $('#track-alignment-btn').attr('aria-expanded','true');
     // The permanent map dispatcher already handles alignment clicks.
     // Closing a normal popup to start editing ends its build grace period.
@@ -1133,6 +1186,7 @@ $(function () {
     $('#alignment-line').on('change',function () {
         track_alignment_reset_points(); track_alignment_editor.picking=null;
         $('#alignment-reference').val('');
+        $('#alignment-running-tracks').val('auto');
         track_alignment_fill_anchors(); track_alignment_fill_references(); track_alignment_chain_refresh();track_alignment_list(); track_alignment_preview();
     });
     $('#alignment-from,#alignment-to').on('change',function () {
@@ -1162,6 +1216,7 @@ $(function () {
         else track_alignment_editor.exit=[];
         track_alignment_preview();
     });
+    $('#alignment-running-tracks').on('change',track_alignment_preview);
     $('#alignment-branch-side').on('change',track_alignment_preview);
     $('#alignment-chain-add').on('click',function(){track_alignment_chain_insert(false);});
     $('#alignment-chain-before').on('click',function(){track_alignment_chain_insert(true);});
@@ -1197,7 +1252,7 @@ $(function () {
         track_alignment_clear_preview();track_alignment_picker_state(null);
         track_alignment_fill_references();track_alignment_chain_refresh();track_alignment_list();
         track_alignment_reference_feedback();
-        track_alignment_message('Alignment saved. Service stops unchanged.');
+        track_alignment_message(lock.running_tracks==='shared'?'Same running tracks saved. Service stops unchanged.':'Alignment saved. Service stops unchanged.');
         $('#alignment-apply').prop('disabled',true);
     });
 });

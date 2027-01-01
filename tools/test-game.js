@@ -3068,6 +3068,25 @@ function assertNoInactiveLinks(run) {
     assert.equal(run("$('#station-complex-layouts select').eq(layoutFor(cxA)).val()"),'single');
     assert.equal(run("$('#station-complex-layouts select').eq(layoutFor(cxB)).val()"),'double');
     assert.equal(run("$('#station-complex-layouts select').eq(layoutFor(cxC)).val()"),'through');
+    // New physical design controls use independent fields and survive
+    // Apply, save/reload, and cancellation without changing service IDs.
+    run(`var designField=(key)=>$('#station-complex-designs .complex-design').eq(layoutFor(cxB)).find('[data-design-key="'+key+'"]');
+      designField('platform').val('island');designField('tracks').val('2');
+      designField('labels').val('7, 8');designField('bearing').val('0');
+      designField('offset').val('14');designField('length').val('120');
+      $('#station-complex-apply').trigger('click')`);
+    const cxDesign=snapshot(run),savedDesign=cxDesign.stations[1].platform_groups.find(g=>g.services[0].name==='Complex B').design;
+    assert.deepEqual(savedDesign,{platform:'island',tracks:2,labels:['7','8'],bearing:0,offset:14,length:120});
+    assert.equal(run("designField('labels').val()"),'7, 8');
+    assert(run("drive3d_snapshot(cxB,false).network.complexNodes.some(r=>r[4]?.labels.join(',')==='7,8')"));
+    run("designField('labels').val('7, 7');$('#station-complex-apply').trigger('click')");
+    assert.deepEqual(snapshot(run),cxDesign,'Duplicate track labels are refused');
+    run("station_complex_close()");load(run,cxDesign);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
+    assert.equal(run("designField('labels').val()"),'7, 8');
+    assert.equal(run("designField('offset').val()"),'14');
+    run("designField('offset').val('15');station_complex_close()");
+    assert.deepEqual(snapshot(run),cxDesign,'Unapplied station geometry remains a draft');
     run("station_complex_close();station_complex_open(2,true)");
     assert(run("$('#station-complex-dialog').prop('open')"));
     assert.equal(run("$('#station-complex-layouts select').length"),1);
@@ -3084,6 +3103,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false);
     console.log('Station complex audit, consecutive applies, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
 
+    require('./test-shared-running-tracks')(run,snapshot,load);
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);
     require('./test-stability')(run, snapshot, load);

@@ -490,6 +490,74 @@
             if(Math.hypot(lead.anchor.x-(p.x-lead.fz*HALF_SPACING),lead.anchor.z-(p.z+lead.fx*HALF_SPACING))<.03)
                 lead.curve=smoothLead(lane,side,lead);
         }
+        // A paired branch joining the inner tracks of a four-track trunk
+        // needs the same geometric treatment as a paired two-track fan.
+        // The old mixed-fan blend forced even a long, nearly perpendicular
+        // approach into 70 m and interpolated the two rails independently.
+        // Fit an outward centreline for EACH arm, then offset both directions
+        // on its normals. Keep the common straight lead and mesh ownership.
+        if(category==='subway')for(const [node,incident] of nodes){
+            const es=[...incident].map(i=>edges[i]);
+            if(!es.some(e=>e.four)||!es.some(e=>e.lanes.length===2))continue;
+            const fans=new Map();
+            for(const e of es){
+                const out=e.lanes.find(l=>l.from===node&&l.offset===HALF_SPACING),
+                    into=e.lanes.find(l=>l.to===node&&l.offset===HALF_SPACING),
+                    a=out?.leads[0],b=into?.leads[1];
+                if(!a?.anchor||!b?.anchor||out.stationApproaches[0]||into.stationApproaches[1]||
+                    a.owner.edge!==b.owner.edge||a.owner.offset!==HALF_SPACING||b.owner.offset!==HALF_SPACING||
+                    Math.abs(a.length-b.length)>1e-6||Math.hypot(a.fx+b.fx,a.fz+b.fz)>1e-6)continue;
+                const p=nodePositions.get(node);
+                if(Math.hypot(a.anchor.x-(p.x-a.fz*HALF_SPACING),a.anchor.z-(p.z+a.fx*HALF_SPACING))>.03||
+                    Math.hypot(b.anchor.x-(p.x-b.fz*HALF_SPACING),b.anchor.z-(p.z+b.fx*HALF_SPACING))>.03)continue;
+                const key=a.owner.id+'|'+b.owner.id;
+                if(!fans.has(key))fans.set(key,[]);
+                fans.get(key).push({out,into,a,b});
+            }
+            for(const pairs of fans.values()){
+                if(pairs.length<2)continue;
+                const {a,b}=pairs[0],flat=a.length;
+                // Do not partly replace a fan with unpaired or different
+                // platform leads: every arm must retain the same flat lead.
+                const count=(owner,side)=>es.flatMap(e=>e.lanes).filter(l=>
+                    (side?l.to:l.from)===node&&l.leads[side]?.owner===owner).length;
+                if(count(a.owner,0)!==pairs.length||count(b.owner,1)!==pairs.length||
+                    pairs.some(p=>Math.abs(p.a.length-flat)>1e-6))continue;
+                let plan=null;
+                // Keep the authored straight throat if possible. Search
+                // per arm rather than letting a shorter arm dictate a long
+                // branch's radius; never invade the far station's throat.
+                const minimum=Math.min(flat,Math.max(24,trainLength/2+6)),
+                    lengths=[flat];
+                for(let length=flat-4;length>minimum;length-=4)lengths.push(length);
+                if(minimum<flat)lengths.push(minimum);
+                search:for(const radius of [INFERRED_RADIUS.subway+HALF_SPACING,47,27,14]){
+                    for(const length of lengths){
+                        const fitted=[];
+                        for(const pair of pairs){
+                            const limit=pair.out.length*.46,start=Math.max(56,length+12,Math.min(pair.a.reach,limit)),
+                                step=Math.max(6,pair.out.length*.008);
+                            let match=null;
+                            if(start<=limit)for(let reach=start;;reach=Math.min(limit,reach+step)){
+                                const curve=smoothLead(pair.out,0,{...pair.a,length,reach});
+                                if(curveFits(curve,radius)){match={pair,length,reach,curve};break;}
+                                if(reach>=limit)break;
+                            }
+                            if(!match)break;
+                            fitted.push(match);
+                        }
+                        if(fitted.length===pairs.length){plan=fitted;break search;}
+                    }
+                }
+                if(!plan)continue; // No feasible inferred curve; retain authored topology.
+                for(const {pair,length,reach,curve} of plan){
+                    // Both directions share exactly the same outward centre
+                    // curve and differ only by the signed lateral offset.
+                    Object.assign(pair.a,{length,reach,curve,smooth:true});
+                    Object.assign(pair.b,{length,reach,curve,smooth:true});
+                }
+            }
+        }
         // Recognize a station where opposite trunk lanes connect to two
         // different one-way legs (a balloon loop mouth, not a turnout).
         // Retain two parallel running tracks through the station and only

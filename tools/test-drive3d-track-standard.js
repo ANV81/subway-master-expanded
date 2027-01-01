@@ -93,6 +93,53 @@ module.exports=function testTrackStandard(run,sandbox){
         assert.equal(r.network.fanBuffers.filter(b=>b.node===0).length,2);
         assert(reverse?r.fanEnd:r.fanStart);
     }
+    // A two-track subway branch approaches a four-track corridor across
+    // a pronounced turn. Both directions join the inner pair while the outer
+    // local tracks continue on the trunk. The branch needs much more room
+    // than a generic 70 m lateral blend (not tied to any real/custom map).
+    const mergePoints=[point(2000,600),point(0,0),point(460,-815),point(-450,800)];
+    const branchEdge=(a,b,services,express)=>({a,b,path:[mergePoints[a],mergePoints[b]],
+        services:[services,services],...(express?{express:[express,express]}:{})});
+    const mergeNet={edges:[branchEdge(0,1,[1]),branchEdge(2,1,[2,3],[2]),branchEdge(1,3,[1,2,3],[1,2])],
+        links:[[0,0,2,0,0,1],[2,1,0,1,1,0],[1,0,2,0,0,0],[2,1,1,1,0,0],
+            [1,0,2,0,1,1],[2,1,1,1,1,1]],
+        stationServices:[[0,[1]],[1,[1,2,3]],[2,[2,3]],[3,[1,2,3]]]};
+    for(const reverse of [false,true]){
+        const ids=reverse?[3,1,0]:[0,1,3],
+            visits=reverse?[[0,1,2,1,1],[1,2,0,1,0]]:[[0,1,0,0,0],[1,2,2,0,1]];
+        const snap={...snapshot(ids,visits,mergeNet,'subway'),path:ids.map(i=>mergePoints[i]),
+            stops:ids.map((id,i)=>({id,name:'Merge station '+id,pointIndex:i,lat:mergePoints[id][0],lng:mergePoints[id][1]}))};
+        const r=model.build(snap),n=r.network,at=r.stopD[1],ops=require('../drive3d/operations').build(r);
+        const [branchIn,branchOut]=[n.edges[0].lanes.find(l=>l.to===1),n.edges[0].lanes.find(l=>l.from===1)],
+            [a,b]=[branchIn.leads[1],branchOut.leads[0]];
+        assert(a?.curve&&b?.curve,'Mixed fan receives a fitted physical centreline');
+        assert(a.reach>a.length+70&&a.reach===b.reach,'Long branch gets sufficient transition distance');
+        assert.equal(a.curve,b.curve,'Opposite running directions share a single centre curve');
+        assert.equal(n.edges[2].lanes.length,4,'Four-track trunk remains four-track');
+        assert.equal(n.edges[0].lanes.length,2,'Branch remains two-track');
+        let prev=model.lanePose(branchOut,0);
+        for(let d=2;d<=a.reach+4;d+=2){
+            const p=model.lanePose(branchOut,d),q=model.lanePose(branchIn,branchIn.length-d);
+            assert(Math.abs(distance(p,q)-model.trackStandard.trackSpacing)<.01,'Mixed approach maintains exact pair spacing');
+            assert(prev.fx*p.fx+prev.fz*p.fz>Math.cos(5*Math.PI/180),'No sudden hook at a paired mixed-fan transition');
+            prev=p;
+        }
+        const atBranch=d=>reverse?at+d:at-d;
+        for(let d=100;d<a.reach;d+=10)
+            assert(require('../drive3d/operations').limitAt(ops,atBranch(d))>=10*.44704-1e-4,'Fitted approach avoids artificial 5 mph restriction');
+        assert.equal(n.stitched.length,6,'No new travel movement invented');
+        const pieces=[...n.cells.values()].flatMap(c=>c.pieces);
+        for(const l of n.edges[1].lanes.filter(l=>l.slot===1)){
+            const side=l.to===1?1:0,lead=l.leads[side];
+            assert(lead?.curve);
+            if(lead.owner!==l)assert(!pieces.some(p=>p.lane===l&&(side?p.hi>l.length-lead.length+.0001:p.lo<lead.length-.0001)),
+                'Shared lead still renders only once');
+        }
+        sandbox.mixedTrackMerge=snap;
+        run('configureRoute(mixedTrackMerge);buildSignAtlas();trafficEnabled=false;lead=null;state.s=route.stopD[1]'+
+            (reverse?'+110;state.target=2':'-110;state.target=1')+';buildScene();cameraMode("cab");for(let i=0;i<4;i++)render()');
+        assert(run('staticCount>0'),'Mixed junction generates a renderable 3D scene');
+    }
     assert.equal(model.trackStandard.gauge,1.435);
     // An unshared route still tries a straight station and smooth
     // tangent transitions without changing stop distances.

@@ -2,7 +2,7 @@
 // trip tracer's ordered rail parts rather than inventing a parallel router.
 var drive3d_session = null;
 var DRIVE3D_PROTOCOL = 1;
-var DRIVE3D_SAMPLE_METRES = 7;
+var DRIVE3D_SAMPLE_METRES = BNSTrackStandard.mapSampleMetres;
 
 function drive3d_safe_color(value, fallback) {
     return /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : fallback;
@@ -35,9 +35,10 @@ function drive3d_part_sampler(part) {
 // Infer visual track direction from the authored network, not service names.
 // A one-way balloon's retraced stem (or another shared bidirectional
 // service) retains two tracks. The map does not contain surveyed track counts.
-function drive3d_network_geometry(topology) {
+function drive3d_network_geometry(topology,category) {
     topology=topology||{node:id=>id};
     var directions = new Set(), neighbours = new Map(), interior = new Set();
+    var modeNeighbours=new Map(),modeInterior=new Set();
     function key(a,b) {return JSON.stringify([a,b]);}
     function addNeighbour(a,b) {
         if(!neighbours.has(a))neighbours.set(a,new Set());
@@ -46,6 +47,17 @@ function drive3d_network_geometry(topology) {
     N_lines.forEach(function(route) {
         if(!route || route.name==='N/A' || !Array.isArray(route.draw_map))return;
         var path=route.draw_map.map(id=>topology.node(id,route.id));
+        var sameMode=category==='light_rail'&&get_route_category(route)===category;
+        if(sameMode){
+            for(var i=1;i<path.length;i++){
+                var a=path[i-1],b=path[i];if(a===b)continue;
+                if(!modeNeighbours.has(a))modeNeighbours.set(a,new Set());
+                if(!modeNeighbours.has(b))modeNeighbours.set(b,new Set());
+                modeNeighbours.get(a).add(b);modeNeighbours.get(b).add(a);
+            }
+            for(var i=1;i<path.length-1;i++)modeInterior.add(path[i]);
+            if(loop_is_closed(route))modeInterior.add(path[0]);
+        }
         // A shared station group can be a true terminal even when two
         // different approaches arrive there. Distinct before/after
         // physical edges prove a through movement. Keep internal
@@ -61,11 +73,12 @@ function drive3d_network_geometry(topology) {
             addNeighbour(a,b);addNeighbour(b,a);
         }
     });
-    function terminalFan(id){return !!topology.info?.has(id)&&neighbours.get(id)?.size>1&&!interior.has(id);}
+    function terminalFan(id){return category==='light_rail'?modeNeighbours.get(id)?.size>1&&!modeInterior.has(id):
+        !!topology.info?.has(id)&&neighbours.get(id)?.size>1&&!interior.has(id); }
     return {
         opposite: function(a,b){return directions.has(key(b,a));},
         terminalFan,
-        degree: id=>neighbours.get(id)?.size||0,
+        degree: id=>(category==='light_rail'?modeNeighbours:neighbours).get(id)?.size||0,
         stub: function(id){return neighbours.get(id)?.size===1;}
     };
 }
@@ -80,11 +93,35 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     var configuredNetwork=configuredNodes.size>0;
     var terminalNetwork=physicalTurnbacks.length>0;
     var category=get_route_category(line), selected=new Set(partSpans.map(p=>track_edge_key(p.from,p.to)));
-    var related=N_lines.filter(function(r){
-        return r&&r.id!==line.id&&r.name!=='N/A'&&get_route_category(r)===category&&
-            Array.isArray(r.draw_map)&&r.draw_map.some((p,i)=>configuredNodes.has(topology.node(p,r.id))||
-                i&&selected.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id))));
+    var candidates=N_lines.filter(function(r){return r&&r.id!==line.id&&r.name!=='N/A'&&
+        get_route_category(r)===category&&Array.isArray(r.draw_map);});
+    var related=candidates.filter(function(r){
+        return r.draw_map.some((p,i)=>configuredNodes.has(topology.node(p,r.id))||
+            i&&selected.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id))));
     });
+    if(category==='light_rail'){
+        // A branching light-rail system is a connected physical network,
+        // not just the selected service and its immediate neighbors.
+        // Include transitive shared edges and proved all-ending hubs;
+        // the existing 720 m neighbourhood filter still limits rendering.
+        var knownEdges=new Set(selected),knownTerminals=new Set(),included=new Set([line.id,...related.map(r=>r.id)]);
+        function collect(r){r.draw_map.forEach((p,i)=>{
+            var node=topology.node(p,r.id);
+            if(geometry?.terminalFan(node))knownTerminals.add(node);
+            if(i)knownEdges.add(track_edge_key(topology.node(r.draw_map[i-1],r.id),node));
+        });}
+        [line,...related].forEach(collect);
+        var changed=true;
+        while(changed){
+            changed=false;
+            for(var r of candidates){
+                if(included.has(r.id))continue;
+                if(!r.draw_map.some((p,i)=>knownTerminals.has(topology.node(p,r.id))||
+                    i&&knownEdges.has(track_edge_key(topology.node(r.draw_map[i-1],r.id),topology.node(p,r.id)))))continue;
+                included.add(r.id);related.push(r);collect(r);changed=true;
+            }
+        }
+    }
     if(!related.length&&!terminalNetwork&&!configuredNetwork)return null;
     var graph=new Map(),nodes=new Map(),journeys=[];
     function incident(id,edge){if(!nodes.has(id))nodes.set(id,new Set());nodes.get(id).add(edge);}
@@ -243,7 +280,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
     return {edges,visits,links,stationServices:[...stationServices],
-        terminalFans:[...nodes.keys()].filter(id=>(category==='subway'||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
+        terminalFans:[...nodes.keys()].filter(id=>(['subway','light_rail'].includes(category)||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
         complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level,...(v.terminalLayout?[v.terminalLayout]:[])])};
 }
 
@@ -279,7 +316,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
     var edges = trip_trace_service_route(line, !!reverse, loopStart);
     if (!edges || !edges.length) return null;
     var topology=typeof station_complex_topology==='function'?station_complex_topology():{node:id=>id,info:new Map()};
-    var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology);
+    var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology,get_route_category(line));
     function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{})};}
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
@@ -357,7 +394,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
 
     var physicalTurnbacks=drive3d_mark_terminal_visits(line,stops,partSpans,network);
 
-    function physicalTerminal(st){var id=st.node??st.id,mode=topology.info.get(id)?.terminalLayout;return mode!=='through'&&mode!=='mixed'&&(network.stub(id)||(get_route_category(line)==='subway'||mode==='double')&&network.terminalFan(id));}
+    function physicalTerminal(st){var id=st.node??st.id,mode=topology.info.get(id)?.terminalLayout;return mode!=='through'&&mode!=='mixed'&&(network.stub(id)||(['subway','light_rail'].includes(get_route_category(line))||mode==='double')&&network.terminalFan(id));}
 
     // Copy only plain serializable values. The simulator receives no Line,
     // Station, Leaflet objects, demand data, or access to game mutations.

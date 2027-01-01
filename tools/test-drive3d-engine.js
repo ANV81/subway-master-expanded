@@ -31,6 +31,7 @@ const sandbox={console,document:{getElementById:elem,documentElement:{style:{set
 vm.createContext(sandbox);
 vm.runInContext(read('station-structures.js'),sandbox);
 vm.runInContext(read('../js/track-standard.js'),sandbox);
+vm.runInContext(read('../js/drive-fleet.js'),sandbox);
 vm.runInContext(read('route.js'),sandbox);
 vm.runInContext(read('operations.js'),sandbox);
 vm.runInContext(read('sound.js'),sandbox);
@@ -85,7 +86,7 @@ for (const terrain of ['tunnel','elevated','surface','open_cut','auto']){
 }
 // Enable mixed traffic and force a stationary leading train in the next
 // block. The player must not pass its red signal even with power held.
-run('resetState(0); let boundary=ops.spacing; lead={active:true,s:boundary+route.carCount*16.65+9,speed:0,accel:0,doors:true,doorAnim:1,dwell:1000,target:1,finishing:false};state.s=boundary-30;state.speed=8;setNotch(3)');
+run('resetState(0); let boundary=ops.spacing; lead={active:true,s:boundary+route.trainLength+9,speed:0,accel:0,doors:true,doorAnim:1,dwell:1000,target:1,finishing:false};state.s=boundary-30;state.speed=8;setNotch(3)');
 assert.equal(run('BNSDriveOps.nextSignal(ops,state.s,lead).aspect'),'stop');
 run('for(let i=0;i<1600;i++)update(.025);updateUI();render()');
 assert(run('state.s<boundary && state.speed===0 && state.protected'));
@@ -366,7 +367,7 @@ for(const buffer of terminal.network.terminalBuffers){
 }
 assert.equal(model.sceneAt(terminal,at-20).layout,'single');
 assert.equal(model.sceneAt(terminal,at+20).layout,'single');
-const depart=model.turnbackDeparture(terminal,2),length=terminal.carCount*16.65-.55;
+const depart=model.turnbackDeparture(terminal,2),length=terminal.trainLength-.55;
 const p=model.vehiclePoseAt(terminal,at-length/2,at),q=model.vehiclePoseAt(terminal,depart-length/2,depart);
 assert(Math.hypot(p.x-q.x,p.z-q.z)<.005,'Consist stays on the same physical track when the cab changes');
 assert(p.fx*q.fx+p.fz*q.fz<-.99,'The cab changes to the opposite driving direction');
@@ -609,6 +610,20 @@ require('./test-drive3d-track-standard')(run,sandbox);
 require('./test-drive3d-station-junctions')(run,sandbox);
 require('./test-station-design');
 require('./test-drive3d-platform-height')(run,sandbox);
+// Exercise the actual mesh renderer for representative new families,
+ // not just data definitions. The mock WebGL buffer rejects nonfinite vertices.
+for(const [id,category,name] of [['r160-10','subway','Test Subway'],['r211t-5','subway','Test Gangway'],
+    ['pa5-9','subway','Test PATH'],['hblr-5','light_rail','Test LRV'],['nlr-3','light_rail','Test Newark'],
+    ['m8-8','commuter_rail','Test M8'],['alp46-multi','commuter_rail','Test Multilevel'],
+    ['dm30-c3','commuter_rail','Test C3']]){
+    sandbox.fleetFixture={...fixture,service:{...fixture.service,fleet:id,category,name}};
+    run('configureRoute(fleetFixture);buildSignAtlas();buildScene();cameraMode("side");render()');
+    assert.equal(run('route.fleet.id'),id);
+    assert(run('trainMesh(state.s,0).length>0&&trainMesh(state.s,1).every(Number.isFinite)'),'Valid fleet mesh '+id);
+    assert(run('(()=>{state.consistReversed=true;const v=trainMesh(state.s,0);state.consistReversed=false;return v.every(Number.isFinite)})()'),'Reverse mesh '+id);
+    assert(elem('fleet-summary').textContent.includes('Preview'));
+}
+require('./test-drive3d-fleet');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
 console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

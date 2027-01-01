@@ -37,6 +37,7 @@ class Line {
             "connector_parent": this.connector_parent || null,
             "category": get_route_category(this)
         };
+        if (typeof BNSDriveFleet!=='undefined' && BNSDriveFleet.valid(this.drive_fleet)) json.drive_fleet=this.drive_fleet;
         if (this.track_alignments.length) json.track_alignments = this.track_alignments;
         if (this.track_alignments.length && this.alignment_infill.length) json.alignment_infill = this.alignment_infill;
         if (this.loop_path) json.loop_path = this.loop_path;

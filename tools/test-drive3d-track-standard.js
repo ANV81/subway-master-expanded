@@ -77,7 +77,7 @@ module.exports=function testTrackStandard(run,sandbox){
             }
         }
         assert(r.platformPlans.get(st.s).length>=1);
-        assert(r.platformPlans.get(st.s).every(p=>p.hi-p.lo>=r.carCount*16.65));
+        assert(r.platformPlans.get(st.s).every(p=>p.hi-p.lo>=r.trainLength));
         const ops=require('../drive3d/operations').build(r);
         assert(ops.limits.every(Number.isFinite)&&ops.envelope.every((v,i)=>v<=ops.limits[i]+1e-5));
     }
@@ -160,7 +160,7 @@ module.exports=function testTrackStandard(run,sandbox){
         assert.equal(model.trackGeometryAt(r,reverse?0:r.total).layout,'single');
         if(reverse){
             assert(r.fanStart);
-            assert(model.turnbackDeparture(r,0)-r.trackStart>r.carCount*16.65);
+            assert(model.turnbackDeparture(r,0)-r.trackStart>r.trainLength);
         }else{
             assert(r.fanEnd);
             assert.equal(r.trackEnd-r.total,12);

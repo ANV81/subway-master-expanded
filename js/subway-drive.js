@@ -445,6 +445,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
             textColor: drive3d_safe_color(line.color_text, '#ffffff'),
             diamond: is_diamond_bullet(line.css),
             category: get_route_category(line),
+            ...(typeof BNSDriveFleet!=='undefined'&&drive3d_fleet_id(line)!=='legacy'?{fleet:drive3d_fleet_id(line)}:{}),
             closed: loop_is_closed(line),
             reverse: !!reverse
         },
@@ -459,6 +460,36 @@ function drive3d_snapshot(line, reverse, loopStart) {
             end: !loop_is_closed(line) && physicalTerminal(stops[stops.length-1])
         }
     };
+}
+
+// Fleet choices are per saved service, not map geometry or cartographic color.
+function drive3d_fleet_id(line,visited){
+    if(!line)return 'legacy';
+    visited=visited||new Set();
+    if(visited.has(line))return 'legacy';
+    visited.add(line);
+    var sir=BNSDriveFleet.isSir(line.name,bullet_text(line.html)),category=get_route_category(line);
+    if(BNSDriveFleet.matches(line.drive_fleet,category,sir))return line.drive_fleet;
+    var parent=typeof route_category_parent==='function'?route_category_parent(line):null;
+    var inherited=parent?drive3d_fleet_id(parent,visited):'legacy';
+    return BNSDriveFleet.matches(inherited,category,sir)?inherited:'legacy';
+}
+
+function drive3d_fleet_controls(){
+    if(typeof BNSDriveFleet==='undefined')return;
+    var field=$('#trip-trace-fleet-fields'),select=$('#trip-trace-fleet'),info=$('#trip-trace-fleet-info');
+    var line=trip_trace_service_mode()?trip_trace_selected_service():null;
+    field.prop('hidden',!line);select.empty().prop('disabled',!line);
+    if(!line){info.text('');return;}
+    var parent=route_category_parent(line),sir=BNSDriveFleet.isSir(line.name,bullet_text(line.html)),category=get_route_category(line);
+    select.append($('<option>').val('').text(parent?'Inherit main line fleet':'Classic train (default)'));
+    if(parent)select.append($('<option>').val('legacy').text('Classic train (override)'));
+    BNSDriveFleet.options(category,sir).forEach(function(f){
+        select.append($('<option>').val(f.id).text(f.label));
+    });
+    select.val(BNSDriveFleet.matches(line.drive_fleet,category,sir)?line.drive_fleet==='legacy'&&!parent?'':line.drive_fleet:'');
+    var id=drive3d_fleet_id(line),f=BNSDriveFleet.catalog[id];
+    info.text(f?BNSDriveFleet.consist(f).length.toFixed(1)+' m · '+f.vehicles+' vehicles · Geometry preview (saved with map)':'Classic simulator train · Saved with map');
 }
 
 // This choice is for 3D only. Keep the full 2D trace itinerary unchanged.
@@ -485,6 +516,7 @@ function drive3d_departures(reset) {
 }
 
 function drive3d_update_button() {
+    drive3d_fleet_controls();
     var serviceMode = trip_trace_service_mode();
     $('#trip-trace-drive').prop('hidden', !serviceMode)
         .prop('disabled', !serviceMode || !trip_trace_selected_service());
@@ -568,6 +600,13 @@ function initialize_drive3d() {
     L.DomEvent.disableScrollPropagation(dialog);
     $('#drive3d-toggle').on('click', drive3d_show_planner);
     $('#trip-trace-drive').on('click', drive3d_open);
+    $('#trip-trace-fleet').on('change',function(){
+        var line=trip_trace_selected_service(),id=this.value;
+        if(!line)return;
+        if(!id)delete line.drive_fleet;
+        else if(BNSDriveFleet.matches(id,get_route_category(line),BNSDriveFleet.isSir(line.name,bullet_text(line.html))))line.drive_fleet=id;
+        drive3d_fleet_controls();
+    });
     $('#drive3d-back').on('click', function () { drive3d_close(); });
     dialog.addEventListener('cancel', function (event) { event.preventDefault(); drive3d_close(); });
     dialog.addEventListener('close', function () { drive3d_close(); });

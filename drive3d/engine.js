@@ -165,16 +165,16 @@ function networkRailPiece({lane,lo:s,hi:e}){
     if(!lane.selected)for(const side of [0,1]){
         const a=lane.designApproaches?.[side],x=a?.platformOffset;
         if(!Number.isFinite(x))continue;
-        const ext=route.network.designedEnds.get(a.node)?.extension||0;
+        const ext=route.network.designedEnds.get(a.node)?.extension||0,height=BNSDriveRoute.platformHeight(route,{node:a.node});
         const lo=Math.max(s,side?lane.length-a.length:-ext),hi=Math.min(e,side?lane.length+ext:a.length);
         if(hi-lo<.001)continue;
         const bottom=[networkPoint(lane,lo,x-1.72,-.35),networkPoint(lane,lo,x+1.72,-.35),networkPoint(lane,hi,x+1.72,-.35),networkPoint(lane,hi,x-1.72,-.35)];
-        const top=[networkPoint(lane,lo,x-1.72,1.19),networkPoint(lane,lo,x+1.72,1.19),networkPoint(lane,hi,x+1.72,1.19),networkPoint(lane,hi,x-1.72,1.19)];
+        const top=[networkPoint(lane,lo,x-1.72,height.top),networkPoint(lane,lo,x+1.72,height.top),networkPoint(lane,hi,x+1.72,height.top),networkPoint(lane,hi,x-1.72,height.top)];
         if(!BNSDriveRoute.structureClear(route,bottom,top))continue;
-        networkPrism(lane,lo,hi,x-1.72,x+1.72,-.35,1.13,[.51,.53,.51],12);
-        networkPrism(lane,lo,hi,x-1.72,x+1.72,1.13,1.14,[.66,.67,.64],5);
+        networkPrism(lane,lo,hi,x-1.72,x+1.72,-.35,height.deck-.01,[.51,.53,.51],12);
+        networkPrism(lane,lo,hi,x-1.72,x+1.72,height.deck-.01,height.deck,[.66,.67,.64],5);
         const strips=a.platform==='island'?[-1,1]:[x>0?-1:1];
-        for(const sign of strips)networkPrism(lane,lo,hi,x+sign*1.55-.16,x+sign*1.55+.16,1.14,1.19,[.85,.69,.17],11);
+        for(const sign of strips)networkPrism(lane,lo,hi,x+sign*1.55-.16,x+sign*1.55+.16,height.deck,height.top,[.85,.69,.17],11);
         if(elevated)networkPrism(lane,lo,hi,x-1.72,x+1.72,-.82,-.35,[.39,.42,.42],12);
     }
     // Give adjacent elevated lines their own deck and piers, rather than
@@ -305,7 +305,7 @@ function tileRect(i){let x=(i%signAtlas.cols)*SIGN_W,y=Math.floor(i/signAtlas.co
     v0:(y+3)/signAtlas.h,v1:(y+SIGN_H-3)/signAtlas.h}}
 function bulletRect(){return {u0:13/signAtlas.w,u1:65/signAtlas.w,v0:6/signAtlas.h,v1:58/signAtlas.h}}
 function signQuad(a,b,c,d,stop){let r=tileRect(signAtlas.indices.get(atlasKey(stop))||0);quad(a,b,c,d,[1,1,1],9,[[r.u0,r.v1],[r.u1,r.v1],[r.u1,r.v0],[r.u0,r.v0]])}
-function signAt(s,x,stop,side){let w=6.3,h=.66,y=3.35;
+function signAt(s,x,stop,side,deck=1.14){let w=6.3,h=.66,y=3.35+deck-1.14;
 box(s,x,y-.06,.12,h+.12,w+.1,[.10,.14,.15]);
 let face=x-side*.075;let a=point(s-w/2,face,y),b=point(s+w/2,face,y),c=point(s+w/2,face,y+h),d=point(s-w/2,face,y+h);if(side<0)signQuad(a,b,c,d,stop);else signQuad(b,a,d,c,stop);
 }
@@ -413,15 +413,16 @@ if(crossover)for(let s=Math.max(start,crossover.lo);s<Math.min(end,crossover.hi)
 // belongs to the chunk containing its entire footprint, not the station
 // marker's chunk. Never spawn anything on an inferred or absent deck.
 const platformDecks=new Map(),platformObjects=[],deckKey=(st,x)=>st.s+':'+x;
-function recordDeck(st,x,lo,hi){
+function recordDeck(st,x,lo,hi,height){
  const key=deckKey(st,x),ranges=platformDecks.get(key)||[],last=ranges.at(-1);
- if(last&&Math.abs(last.hi-lo)<.001)last.hi=hi;else ranges.push({lo,hi});
+ if(last&&Math.abs(last.hi-lo)<.001&&last.height===height.deck)last.hi=hi;else ranges.push({lo,hi,height:height.deck,type:height.type});
  platformDecks.set(key,ranges);
 }
 function onDeck(kind,st,x,s,margin){
  const key=deckKey(st,x),lo=s-margin,hi=s+margin;
- if(!platformDecks.get(key)?.some(r=>r.lo<=lo+.001&&r.hi>=hi-.001))return false;
- platformObjects.push({kind,key,lo,hi});return true;
+ const range=platformDecks.get(key)?.find(r=>r.lo<=lo+.001&&r.hi>=hi-.001);
+ if(!range)return false;
+ platformObjects.push({kind,key,lo,hi,height:range.height});return true;
 }
 const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.33,.42,.44],wall=[.42,.45,.43],ballast=[.28,.28,.26],tie=[.26,.19,.13],warning=[.92,.7,.16],walk=[.55,.54,.49],lamp=[.98,.94,.81];
 // Split mesh intervals at actual deck boundaries. Never extend a
@@ -540,7 +541,12 @@ for(let s=start;s<end;){
  if(y>-.85) sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-1.4,[.28,.3,.27],true,10);
  else sweptFlat(s,e,[pa.left,pa.right],[pb.left,pb.right],-.32,[.28,.3,.27],false,2);
  if(surfaceMode(s+2)){sweptPrism(s,e,[pa.left,pa.right,-.48,-.14],[pb.left,pb.right,-.48,-.14],ballast,false,2);
- if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [profile.right+.4,profile.left-.05]){if(!clearOfLoop(s+2,x,1.9))continue;box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
+ if(profile.kind!=='open'&&profile.kind!=='coastal')for(let x of [profile.right+.4,profile.left-.05]){
+    // An open-air low curb is a boarding surface, not a fenced rail
+    // yard. The outside platform railing remains; keep its boarding
+    // edge free of the ordinary trackside fence.
+    if(profile.platformEntries.some(p=>p.height.type==='low'&&Math.abs(p.x-x)<2.6)||!clearOfLoop(s+2,x,1.9))continue;
+    box(s+2,x,.12,.085,.83,.085,steelDark);prism(s,e,x-.045,x+.045,.92,.99,steelDark);}}
  else{let left=profile.left-.18,right=profile.right+.45,mid=(left+right)/2;
  // Keep viaduct steel below the ballast surface, including crossover track.
  prism(s,e,left,right,-1.12,-.24,steelDark);
@@ -549,30 +555,30 @@ for(let s=start;s<end;){
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
  if(station){for(const entry of profile.platformEntries){
-    const {x,key,plan}=entry,terminalIsland=route.useNetwork&&route.network.terminals.get(station.node??station.id)?.count===2;
+    const {x,key,plan,height}=entry,shift=height.deck-1.14,terminalIsland=route.useNetwork&&route.network.terminals.get(station.node??station.id)?.count===2;
     const a=plan?Math.max(s,plan.lo):s,b=plan?Math.min(e,plan.hi):e;
     const aa=plan?BNSDriveRoute.platformOffsetAt(route,a,plan):x,bb=plan?BNSDriveRoute.platformOffsetAt(route,b,plan):x;
     if(b-a<.001||!Number.isFinite(aa)||!Number.isFinite(bb))continue;
-    if(!sweptStructureClear(a,b,[aa-1.72,aa+1.72,-.35,1.19],[bb-1.72,bb+1.72,-.35,1.19]))continue;
-    recordDeck(station,key,a,b);
+    if(!sweptStructureClear(a,b,[aa-1.72,aa+1.72,-.35,height.top],[bb-1.72,bb+1.72,-.35,height.top]))continue;
+    recordDeck(station,key,a,b,height);
     // The slab, tactile strips, canopy and platform roof share the same
     // two actual cross-sections. A curved platform cannot detach from its
     // wall or run across a neighbouring track.
     const deckPrism=(x0,x1,y0,y1,c,mat=0)=>sweptPrism(a,b,[aa+x0,aa+x1,y0,y1],[bb+x0,bb+x1,y0,y1],c,false,mat);
     const deckFlat=(x0,x1,y,c,mat=0)=>sweptFlat(a,b,[aa+x0,aa+x1],[bb+x0,bb+x1],y,c,false,mat);
     const x0=-1.72,x1=1.72;
-    deckPrism(x0,x1,-.35,1.13,concrete,12);deckFlat(x0,x1,1.137,walk,5);
-    deckPrism(x>0?x0:x1-.33,x>0?x0+.33:x1,1.14,1.19,warning,11);
+    deckPrism(x0,x1,-.35,height.deck-.01,concrete,12);deckFlat(x0,x1,height.deck-.003,walk,5);
+    deckPrism(x>0?x0:x1-.33,x>0?x0+.33:x1,height.deck,height.top,warning,11);
     if(terminalIsland||plan?.railSide==='island'||!plan&&(profile.layout==='four'||profile.layout==='outside-express')&&station.served)
-        deckPrism(x>0?x1-.33:x0,x>0?x1:x0+.33,1.14,1.19,warning,11);
+        deckPrism(x>0?x1-.33:x0,x>0?x1:x0+.33,height.deck,height.top,warning,11);
     if(!under){
         const inside=x>0?x0:x1,outside=x>0?x1:x0;
-        deckPrism(inside-.07,inside+.07,4.2,4.46,steelDark);
-        deckPrism(outside-.07,outside+.07,4.53,4.78,steelDark);
-        const p=point(a,aa+x0,x>0?4.36:4.70),q=point(a,aa+x1,x>0?4.70:4.36),r=point(b,bb+x1,x>0?4.70:4.36),t=point(b,bb+x0,x>0?4.36:4.70);
+        deckPrism(inside-.07,inside+.07,4.2+shift,4.46+shift,steelDark);
+        deckPrism(outside-.07,outside+.07,4.53+shift,4.78+shift,steelDark);
+        const p=point(a,aa+x0,(x>0?4.36:4.70)+shift),q=point(a,aa+x1,(x>0?4.70:4.36)+shift),r=point(b,bb+x1,(x>0?4.70:4.36)+shift),t=point(b,bb+x0,(x>0?4.36:4.70)+shift);
         quad(p,q,r,t,roof,13);quad(vadd(t,[0,.08,0]),vadd(r,[0,.08,0]),vadd(q,[0,.08,0]),vadd(p,[0,.08,0]),shade(roof,1.2),13);
         if(!terminalIsland&&plan?.railSide!=='island'){
-            deckPrism(outside-.06,outside+.06,1.17,1.27,steelDark);deckPrism(outside-.06,outside+.06,2.18,2.28,steel);deckPrism(outside-.035,outside+.035,1.68,1.73,steel);
+            deckPrism(outside-.06,outside+.06,1.17+shift,1.27+shift,steelDark);deckPrism(outside-.06,outside+.06,2.18+shift,2.28+shift,steel);deckPrism(outside-.035,outside+.035,1.68+shift,1.73+shift,steel);
         }
     }else deckPrism(x0,x1,5.35,5.46,[.5,.51,.49],12);
  }}
@@ -609,14 +615,17 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     box(s,mid,-.93,p.right-p.left+.7,.55,.63,steel);
     for(let x of [p.left,p.right]){beam(point(s,x,-.95),point(s,mid,-3.5),.16,steelDark);box(s,x,-.93,.26,.83,.21,steelDark)}
  }
- if(station){for(const {x:center,key} of p.platformEntries){if(!onDeck('platform fixtures',station,key,s,3.2))continue;let outward=center>0?1:-1,x=center+outward*((p.layout==='four'||p.layout==='outside-express')&&station.served?.25:1.05),inside=x-outward*2.5;
- box(s,x,1.13,.23,3.45,.23,steel);box(s,x,1.13,.5,.12,.5,steelDark);box(s,x,1.29,.29,.12,.29,steel);box(s,x,4.12,.37,.24,.38,steel);
- if(!under){box(s,x-outward*1.2,4.2,2.6,.14,.17,steel);beam(point(s,x,3.15),point(s,inside,4.33),.12,steel);beam(point(s,x,4.2),point(s+3,inside,4.44),.075,steel);box(s,x,1.15,.06,1.05,.12,steel);box(s,x+outward*.45,1.15,.08,1.05,.08,steelDark);}
- box(s,x-outward*.9,4.11,.4,.14,4.75,steelDark);box(s,x-outward*.9,4.08,.28,.065,4.55,lamp,false,8);
+ if(station){for(const {x:center,key,height} of p.platformEntries){if(!onDeck('platform fixtures',station,key,s,3.2))continue;let outward=center>0?1:-1,x=center+outward*((p.layout==='four'||p.layout==='outside-express')&&station.served?.25:1.05),inside=x-outward*2.5;
+ const shift=height.deck-1.14,roofShift=under?0:shift;
+ // The platform sets the footing for furniture and people. Outdoor
+ // shelters move with it; tunnel beam/ceiling heights stay rail-relative.
+ box(s,x,1.13+shift,.23,3.45+roofShift-shift,.23,steel);box(s,x,1.13+shift,.5,.12,.5,steelDark);box(s,x,1.29+shift,.29,.12,.29,steel);box(s,x,4.12+roofShift,.37,.24,.38,steel);
+ if(!under){box(s,x-outward*1.2,4.2+shift,2.6,.14,.17,steel);beam(point(s,x,3.15+shift),point(s,inside,4.33+shift),.12,steel);beam(point(s,x,4.2+shift),point(s+3,inside,4.44+shift),.075,steel);box(s,x,1.15+shift,.06,1.05,.12,steel);box(s,x+outward*.45,1.15+shift,.08,1.05,.08,steelDark);}
+ box(s,x-outward*.9,4.11+roofShift,.4,.14,4.75,steelDark);box(s,x-outward*.9,4.08+roofShift,.28,.065,4.55,lamp,false,8);
  if(Math.round((s-SCENE_START)/8)%5===2){ // bench / furniture
-  let xx=x-outward*.45;box(s,xx,1.56,.75,.13,3.0,[.38,.26,.16],false,3);box(s,xx+outward*.33,1.66,.12,.54,3.0,[.39,.28,.18],false,3);for(let q of [-1.1,1.1]){box(s+q,xx,1.15,.10,.44,.10,steelDark)}
+  let xx=x-outward*.45;box(s,xx,1.56+shift,.75,.13,3.0,[.38,.26,.16],false,3);box(s,xx+outward*.33,1.66+shift,.12,.54,3.0,[.39,.28,.18],false,3);for(let q of [-1.1,1.1]){box(s+q,xx,1.15+shift,.10,.44,.10,steelDark)}
  }
- if(Math.round((s-SCENE_START)/8)%7===0){box(s+1,x,1.51,.37,.65,.35,[.62,.19,.10]);box(s+1,x-outward*.18,1.67,.05,.25,.23,[.85,.75,.56]);}
+ if(Math.round((s-SCENE_START)/8)%7===0){box(s+1,x,1.51+shift,.37,.65,.35,[.62,.19,.10]);box(s+1,x-outward*.18,1.67+shift,.05,.25,.23,[.85,.75,.56]);}
  }
  }
 }
@@ -682,12 +691,12 @@ for(const st of route.visualStations){let s=st.s;if(s<start-90||s>end+90)continu
  const entryAt=at=>sceneProfile(at).platformEntries.find(p=>p.key===key);
  for(let q of (route.platformPlans?[-24,0,24]:[-48,-16,16,48])){
     const at=s+q,entry=entryAt(at);if(!entry||at<=route.trackStart+4||at>=route.trackEnd-4||!onDeck('sign',st,key,at,3.2))continue;
-    const side=entry.x>0?1:-1;signAt(at,entry.x+side*.83,st,side);
+    const side=entry.x>0?1:-1;signAt(at,entry.x+side*.83,st,side,entry.height.deck);
  }
  for(let j=0;j<5;j++){
     const z=s-42+19*j,entry=entryAt(z);if(!entry)continue;
     const side=entry.x>0?1:-1,xx=entry.x-side*.45+.5*noise(s+j+side);
-    if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&onDeck('person',st,key,z,.5))person(z,xx,j+3*side);
+    if(z>route.trackStart+2&&z<route.trackEnd-2&&noise(s+j*3+side)>.23&&onDeck('person',st,key,z,.5))person(z,xx,j+3*side,entry.height.deck);
  }
  }
 
@@ -725,7 +734,7 @@ function tree(s,x,seed,scale){
  }
 }
 function windowPanel(s,x,y,w,h,c,abs,mat){quad(point(s-w/2,x,y,abs),point(s+w/2,x,y,abs),point(s+w/2,x,y+h,abs),point(s-w/2,x,y+h,abs),c,mat)}
-function person(s,x,n){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38,.24,.26],[.33,.36,.37]],coat=coats[Math.abs(n)%5], skin=[.60+noise(n)*.18,.44+noise(n)*.09,.31+noise(n)*.07],dark=[.14,.2,.25],y=1.16;
+function person(s,x,n,deck=1.14){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35,.25],[.38,.24,.26],[.33,.36,.37]],coat=coats[Math.abs(n)%5], skin=[.60+noise(n)*.18,.44+noise(n)*.09,.31+noise(n)*.07],dark=[.14,.2,.25],y=deck+.02;
  for(let side of [-1,1]){box(s+.035,x+side*.085,y,.13,.10,.29,[.10,.12,.12]);cylBetween(point(s+.01,x+side*.085,y+.10),point(s+.01,x+side*.09,y+.78),.069,dark,0,8);}
  let hip=[point(s-.13,x-.145,y+.76),point(s-.13,x+.145,y+.76),point(s+.13,x+.145,y+.76),point(s+.13,x-.145,y+.76)],sh=[point(s-.12,x-.19,y+1.28),point(s-.12,x+.19,y+1.28),point(s+.12,x+.19,y+1.28),point(s+.12,x-.19,y+1.28)];for(let i=0;i<4;i++)quad(hip[i],hip[(i+1)%4],sh[(i+1)%4],sh[i],coat);quad(...sh,shade(coat,1.05));
  for(let side of [-1,1]){cylBetween(point(s+.015,x+side*.22,y+1.24),point(s+.01,x+side*.24,y+.83),.064,coat,0,8);cylBetween(point(s+.01,x+side*.24,y+.83),point(s+.01,x+side*.24,y+.74),.046,skin,0,8);}
@@ -1017,6 +1026,7 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
    if(d.labels.length)$('env').textContent+=' · Tracks '+d.labels.join(', ');
    if(d.tracks&&d.tracks!==t||d.bearing!==null&&!design.placed||d.platform!=='auto'&&d.platform!==actual||d.length&&design.actualLength<d.length-4)$('env').textContent+=' (design constrained by geometry)';
  }
+ if(p.station&&p.platformEntries.length)$('env').textContent+=' · '+(p.platformEntries[0].height.type==='low'?'Low curb platform':'High platform');
  const constraint=p.station&&route.platformConstraints?.get(p.station.s);
  if(constraint)$('env').textContent+=constraint.length?' · platform constrained by geometry':' · no clear platform footprint';
  if(route.useNetwork){

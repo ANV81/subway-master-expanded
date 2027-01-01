@@ -608,6 +608,7 @@ require('./test-drive3d-platform-fans')(run,sandbox);
 require('./test-drive3d-track-standard')(run,sandbox);
 require('./test-drive3d-station-junctions')(run,sandbox);
 require('./test-station-design');
+require('./test-drive3d-platform-height')(run,sandbox);
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
 console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

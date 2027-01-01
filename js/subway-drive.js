@@ -354,7 +354,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
     if (!edges || !edges.length) return null;
     var topology=typeof station_complex_topology==='function'?station_complex_topology():{node:id=>id,info:new Map()};
     var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology,get_route_category(line));
-    function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{})};}
+    function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{}),...(['low','high'].includes(info.design?.height)?{platformHeight:info.design.height}:{})};}
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);

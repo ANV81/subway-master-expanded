@@ -377,6 +377,12 @@ assert(run('state.ended&&state.missed===0&&state.served===route.stops.length-1&&
 // Two terminal berths use real separate rail meshes and an island
 // platform. Force a dispatch while a leader is at the stop marker.
 const twin=model.build({...terminalLoop,terminalTracks:2}),twinOps=trafficOps.build(twin);
+const savedSingle=model.build({...terminalLoop,terminalTracks:2,network:{...terminalLoop.network,complexNodes:[[12,12,0,'single']]}});
+assert.equal(savedSingle.network.terminals.get(12).count,1);
+assert.equal(savedSingle.network.terminals.get(10).count,2);
+const savedDouble=model.build({...terminalLoop,terminalTracks:1,network:{...terminalLoop.network,complexNodes:[[12,12,0,'double']]}});
+assert.equal(savedDouble.network.terminals.get(12).count,2);
+assert.equal(savedDouble.network.terminals.get(10).count,1);
 assert.equal(twin.network.terminalBuffers.length,4);
 const tz=twinOps.terminals.find(z=>z.st.id===12),other={s:at,speed:0,doors:true,doorAnim:1,dwell:13,target:3,active:true,turnbackPending:2,turnbackDelay:2};
 assert.equal(tz.count,2);
@@ -495,7 +501,7 @@ const path=[[40.800,-73.90],[40.808,-73.90],[40.816,-73.899]];
 const stops=path.map(([lat,lng],i)=>({id:600+i,name:'Partial terminal '+i,pointIndex:i,lat,lng}));
 const edges=[{a:600,b:601,path:path.slice(0,2),services:[[10,20],[10,20]],express:[[20],[20]]},
  {a:601,b:602,path:path.slice(1),services:[[10],[10]]}];
-const network={edges,links:[[0,0,1,0],[1,1,0,1]],stationServices:[[600,[10,20]],[601,[10,20]],[602,[10]]]};
+const network={edges,links:[[0,0,1,0],[1,1,0,1]],stationServices:[[600,[10,20]],[601,[10,20]],[602,[10]]],complexNodes:[[601,601,0,'mixed']]};
 for(const express of [false,true])for(const reverse of [false,true]){
  const pp=express?path.slice(0,2):path.slice(),ss=(express?stops.slice(0,2):stops.slice());
  if(reverse){pp.reverse();ss.reverse();}
@@ -506,6 +512,7 @@ for(const express of [false,true])for(const reverse of [false,true]){
  if(express){snapshot.terminalEnds={start:!reverse,end:reverse};if(reverse)snapshot.terminalEnds.start=false;else snapshot.terminalEnds.end=false;}
  const r=model.build(snapshot),st=r.stops.find(s=>s.id===601),term=r.network.partialTerminals.get(601);
  assert(term,'A genuine paired partial terminal is inferred');
+ assert.equal(r.terminalLayouts.get(601).actual,'mixed');
  assert.equal(r.network.partialBuffers.length,2);
  assert(r.network.partialBuffers.every(b=>b.lane.slot===1));
  assert.equal(r.platformPlans.get(st.s).length,2);
@@ -580,6 +587,7 @@ for(const snapshot of [base,{...base,network}]){
 assert.equal(model.build({...base,terminalEnds:{end:false}}).terminalReturn,null,'Shared through stations receive no invented scissors');
 }
 require('./test-drive3d-platform-fans')(run,sandbox);
+require('./test-drive3d-track-standard')(run,sandbox);
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
 console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

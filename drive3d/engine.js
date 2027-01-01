@@ -37,10 +37,12 @@ else if(m<16.5&&m>15.5){float damp=n2(vUV*vec2(.47,1.8));c*=.54+.30*damp+.18*g;}
 else if(m<17.5&&m>16.5){vec2 p=fract(vUV/.17);float seam=step(.045,p.x)*step(.045,p.y)*step(p.x,.955)*step(p.y,.955);c*=mix(.56,.92+.08*n2(floor(vUV/.17)),seam);lit=max(lit,.62);}
 if(m>4.5&&m<5.5)lit=max(lit,.53);
 if(m>8.5&&m<9.5)lit=max(lit,.86);
+if(m>17.5&&m<18.5)lit=max(lit,.78);
+if(m>18.5&&m<19.5){c=mix(vec3(.16,.28,.35),vec3(.36,.49,.53),max(0.,abs(n.x))*.5);lit=.85;}
 vec3 ray=vP-uHead;float dist=length(ray);
 float cone=smoothstep(.83,.98,dot(normalize(ray+vec3(.0001)),uHeadDir));
 float head=(1.-uDay)*cone*(1.-smoothstep(10.,98.,dist))*.65;
-c*=lit+head;float f=smoothstep(uFar*.15,uFar,vDistance);gl_FragColor=vec4(mix(c,uFog,f),1.);}`;
+c*=lit+head;float f=smoothstep(uFar*.15,uFar,vDistance);gl_FragColor=vec4(mix(c,uFog,f),m>18.5&&m<19.5?.22:1.);}`;
 const SKY_VS=`attribute vec2 aSky;varying vec2 vSky;void main(){vSky=aSky*.5+.5;gl_Position=vec4(aSky,0.,1.);}`;
 const SKY_FS=`precision mediump float;varying vec2 vSky;uniform float uDay;uniform float uHeading;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),u.x),mix(h(i+vec2(0,1)),h(i+1.),u.x),u.y);}void main(){vec2 p=vSky;vec3 low=vec3(.80,.78,.69),hi=vec3(.34,.56,.73);vec3 sky=mix(low,hi,smoothstep(.05,.98,p.y));vec2 c=p*vec2(5.0,2.5)+vec2(uHeading*.22,0.);float cloud=.62*n(c)+.25*n(c*2.)+.13*n(c*5.);cloud=smoothstep(.55,.76,cloud)*smoothstep(.25,.8,p.y);sky=mix(sky,vec3(.92,.92,.88),cloud*.82);vec2 sunpos=vec2(.85,.64);float ds=length((p-sunpos)*vec2(1.65,1.));sky=mix(sky,vec3(.99,.89,.61),.18*exp(-ds*6.));gl_FragColor=vec4(mix(vec3(.075,.09,.10),sky,uDay),1.);}`;
 function shader(type,source){let sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh}
@@ -110,9 +112,22 @@ function railPieces(s,e){
  }
  return pieces;
 }
-function driveRail(s,e,r,tie){
+// Cosmetic guideway sections for the selected airport fleet only.
+ // Keep the existing centreline/topology/clearance and signalling contract.
+ function airportGuideway(draw,kind){
+    if(kind==='straddle'){
+       draw(-.29,.29,-.78,.24,[.39,.41,.43],12);
+       for(const x of [-.31,.31])draw(x-.018,x+.018,-.15,.08,[.34,.38,.41],1);
+    }else if(kind==='lim'){
+       // Aluminium linear-induction reaction rail between steel running rails.
+       draw(-.25,.25,.12,.20,[.68,.69,.68],1);
+    }
+ }
+ function driveRail(s,e,r,tie){
  const {from:a,to:b}=r;
  const draw=(lo,hi,y0,y1,c,mat=0)=>sweptPrism(s,e,[a.x+lo,a.x+hi,a.y+y0,a.y+y1],[b.x+lo,b.x+hi,b.y+y0,b.y+y1],c,false,mat);
+ const kind=route.fleet.guideway;airportGuideway(draw,kind);
+ if(kind==='straddle')return;
  for(const side of [-RAIL_CENTRE,RAIL_CENTRE]){
     draw(side-.075,side+.075,.055,.17,[.35,.28,.23],1);
     draw(side-.041,side+.041,.08,.24,[.72,.72,.68],1);
@@ -142,6 +157,9 @@ function worldPrism(p,s,e,x0,x1,y0,y1,c,mat=0){
 function networkRailPiece({lane,lo:s,hi:e}){
     const grade=BNSDriveRoute.networkGrade(route,lane,(s+e)/2),elevated=grade>4.1;
     const bed=elevated?[.35,.39,.39]:[.28,.28,.26];
+    const kind=lane.selected?route.fleet.guideway:'rail',j=route.network.junctions;
+    airportGuideway((lo,hi,y0,y1,c,mat)=>networkPrism(lane,s,e,lo,hi,y0,y1,c,mat),kind);
+    if(kind!=='straddle'){
     networkPrism(lane,s,e,-2.12,2.12,elevated?-.82:-.48,-.145,bed,elevated?12:2);
     for(const r of [-RAIL_CENTRE,RAIL_CENTRE]){
         networkPrism(lane,s,e,r-.075,r+.075,.055,.17,[.35,.28,.23],1);
@@ -150,7 +168,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     }
     // Keep third rails clear of real route junctions. The running rails
     // themselves continue to their common, direction-specific endpoints.
-    const j=route.network.junctions,c=route.terminalReturn,v=route.network.edgeVisits.get(lane.edge);
+    const c=route.terminalReturn,v=route.network.edgeVisits.get(lane.edge);
     const distance=at=>v.lo+(v.hi-v.lo)*(lane.dir===v.lane.dir?at/lane.length:1-at/lane.length);
     const crossing=c&&v&&Math.min(distance(s),distance(e))<c.hi+4&&Math.max(distance(s),distance(e))>c.lo-4;
     if(!crossing&&!(j.has(lane.from)&&s<Math.max(25,lane.leads[0]?.reach||0)||j.has(lane.to)&&e>lane.length-Math.max(25,lane.leads[1]?.reach||0)||lane.terminalApproaches[0]&&s<lane.terminalApproaches[0].reach||lane.terminalApproaches[1]&&e>lane.length-lane.terminalApproaches[1].reach)){
@@ -158,6 +176,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
         networkPrism(lane,s,e,1.12,1.4,.38,.46,[.44,.39,.29],3);
     }
     for(let at=s+.5;at<e;at+=1.05)networkPrism(lane,at-.115,Math.min(e,at+.115),-1.2,1.2,0,.115,[.26,.19,.13],3);
+    }
     // Other explicitly placed groups are genuine independent rails in
     // the same station footprint. Their deck is owned by one lane per
     // island, or by each outer lane for side platforms. Never duplicate
@@ -748,89 +767,101 @@ function person(s,x,n,deck=1.14){let coats=[[.24,.36,.42],[.48,.28,.19],[.27,.35
  cylBetween(point(s+.02,x,y+1.28),point(s+.02,x,y+1.38),.055,skin,0,8);
  let cen=point(s+.02,x,y+1.47),radx=.114;for(let i=0;i<6;i++){let t0=-Math.PI/2+i*Math.PI/6,t1=t0+Math.PI/6;for(let j=0;j<10;j++){let a=j*2*Math.PI/10,b=a+2*Math.PI/10;let p=(t,theta)=>vadd(cen,[radx*Math.cos(t)*Math.cos(theta),.151*Math.sin(t),radx*Math.cos(t)*Math.sin(theta)]);quad(p(t0,a),p(t0,b),p(t1,b),p(t1,a),i>=4?[.19,.15,.12]:skin);}}
 }
-// Dimensioned proxy geometry for fleet selection and physical testing.
-// Class-specific detailed meshes, cab interiors and ride navigation replace
-// this proxy later; no external game assets or textures are used.
-function fleetPreviewUnit(unit,i,count,bxl,pt,door,doorSide){
- const w=unit.width,l=unit.bodyLength,h=unit.height+.24,y=Math.min(h-1.5,.24+unit.sill),half=l/2,
- steel=[.68,.72,.73],black=[.10,.14,.16],glass=[.12,.26,.34],light=[.88,.9,.82],trim=unit.color;
- const loco=unit.role==='locomotive',roof=h-.22,windowBottom=Math.min(roof-.85,y+.72),windowH=Math.min(.93,roof-windowBottom-.18);
- bxl(0,.34,0,w*.89,Math.max(.12,y-.34),l*.97,black);
- bxl(0,y,0,w*.92,.09,l,steel);
- bxl(0,roof,0,w*.93,.22,l,steel,6);
- for(let side of [-1,1]){
-   const x=side*(w/2-.05),outer=x+side*.033,open=side===doorSide?door:0;
-   bxl(x,roof-.15,0,.08,.15,l,steel,6);
-   let intervals=unit.doors.map(d=>[d.z-d.width/2,d.z+d.width/2]).sort((a,b)=>a[0]-b[0]),last=-half;
-   for(const span of intervals.concat([[half,half]])){
-     const len=span[0]-last;
-     if(len>.08){
-       const middle=last+len/2;
-       bxl(x,y,middle,.08,Math.max(.18,windowBottom-y),len,steel,6);
-       bxl(outer,y+.12,middle,.015,.13,len,trim);
-       bxl(x,windowBottom,middle,.085,roof-windowBottom,len,steel,6);
-       if(!loco){
-         const n=Math.max(1,Math.round(len/1.55));
-         for(let j=0;j<n;j++){
-           const z=last+(j+.5)*len/n,ww=Math.max(.10,Math.min(1.30,len/n-.20));
-           bxl(outer,windowBottom,z,.035,windowH,ww,glass,7);
-           if(unit.decks===2)bxl(outer,roof-.85,z,.035,.64,ww,glass,7);
-         }
-       }else{
-         for(let z=last+.65;z<span[0]-.4;z+=.55)bxl(outer,windowBottom,z,.035,.70,.36,black);
-         bxl(outer,windowBottom+.82,0,.035,.22,l*.75,trim);
-       }
-     }
-     last=span[1];
-   }
-   for(const d of unit.doors){
-      const dh=Math.min(2.00,roof-y-.09),leaf=d.width/d.leaves;
-      bxl(x,y,d.z-d.width/2-.042,.10,dh,.08,black);
-      bxl(x,y,d.z+d.width/2+.042,.10,dh,.08,black);
-      bxl(x,y+dh,d.z,.10,.06,d.width,black);
-      for(let j=0;j<d.leaves;j++){
-        const sign=d.leaves===1?1:(j===0?-1:1),z=d.z-d.width/2+leaf*(j+.5)+sign*open*(leaf+.025);
-        bxl(x-side*open*.07,y,z,.10,dh,leaf-.025,steel,6);
-        bxl(outer-side*open*.07,y+dh*.45,z,.035,dh*.38,leaf*.68,glass,7);
-      }
-      if(!loco&&side===doorSide)bxl(0,y+.08,d.z,w*.85,.035,d.width,light);
-   }
-   // A visible floor and seat blocks give the doorway meaningful depth;
-   // they are placeholder furniture, not the final riding-mode interior.
-   if(!loco)for(let z=-half+.75;z<half-.5;z+=1.05){
-     if(unit.doors.some(d=>Math.abs(d.z-z)<d.width/2+.27))continue;
-     bxl(side*w*.34,y+.14,z,w*.23,.35,.64,trim);
-     bxl(side*w*.43,y+.49,z,.12,.45,.64,trim);
-   }
+// All detailed models and passenger cameras use the same rigid car transform.
+function fleetUnitTransform(s,v,train=state,oriented=true){
+ const {unit,offset}=v,mid=s-offset,A=vehiclePose(s,mid,train),
+   a=vehiclePose(s,mid-unit.poseHalf,train).p,b=vehiclePose(s,mid+unit.poseHalf,train).p;
+ let f=norm([b[0]-a[0],0,b[2]-a[2]]);
+ if(!Math.hypot(f[0],f[2]))f=A.f;
+ const r=[-f[2],0,f[0]],slope=(b[1]-a[1])/(2*unit.poseHalf),dir=oriented?v.facing:1;
+ return (x,y,z)=>[A.p[0]+dir*(r[0]*x+f[0]*z),A.p[1]+y+dir*z*slope,A.p[2]+dir*(r[2]*x+f[2]*z)];
+}
+// Cache local geometry by model, cab role and quantized door position.
+ // Moving vehicles transform cached vertices rather than rebuilding every seat,
+ // window frame and truck at every simulation frame.
+const fleetDetailCache=new Map();
+let fleetCacheRoute=null,fleetCacheAtlas='',fleetCacheBytes=0;
+function detailedLocal(v,i,count,door,side){
+ const unit=v.unit,shape=BNSFleetModels.noseTransform(unit),opened=Math.round(clamp(door,0,1)*24)/24,
+   doorSide=opened?side*v.facing:1,leading=i===0&&v.facing===1,trailing=i===count-1&&v.facing===-1,
+   openFront=v.facing===1?v.openFront:v.openBack,openBack=v.facing===1?v.openBack:v.openFront,
+   leadingEnd=i===0?v.facing:0,trailingEnd=i===count-1?-v.facing:0;
+ const atlas=signAtlas.w+':'+signAtlas.h;
+ if(fleetCacheRoute!==route||fleetCacheAtlas!==atlas){
+   fleetDetailCache.clear();fleetCacheRoute=route;fleetCacheAtlas=atlas;fleetCacheBytes=0;
  }
- if(unit.decks===2){
-    bxl(0,y+1.45,0,w*.89,.08,l*.82,steel);
+ const key=[unit.id,opened,doorSide,leading,trailing,openFront,openBack,leadingEnd,trailingEnd].join(':');
+ if(fleetDetailCache.has(key)){const mesh=fleetDetailCache.get(key);fleetDetailCache.delete(key);fleetDetailCache.set(key,mesh);return mesh;}
+ const previous=scene,glazing=[],pt=shape;scene=[];
+function bxl(x,y,z,w,h,l,c,mat=0){let x0=x-w/2,x1=x+w/2,z0=z-l/2,z1=z+l/2;let a=pt(x0,y,z0),b=pt(x1,y,z0),c1=pt(x1,y,z1),d=pt(x0,y,z1),e=pt(x0,y+h,z0),f=pt(x1,y+h,z0),g=pt(x1,y+h,z1),h1=pt(x0,y+h,z1);quad(e,f,g,h1,c,mat);quad(a,b,f,e,shade(c,.91),mat);quad(b,c1,g,f,c,mat);quad(c1,d,h1,g,shade(c,.89),mat);quad(d,a,e,h1,c,mat);quad(a,d,c1,b,shade(c,.78),mat);}
+ const q=(a,b,c,d,color,mat)=>quad(pt(...a),pt(...b),pt(...c),pt(...d),color,mat);
+ const api={box:bxl,quad:q,rod:(a,b,r,c,m,n)=>cylBetween(pt(...a),pt(...b),r,c,m,n),
+    beam:(a,b,w,c,m)=>beam(pt(...a),pt(...b),w,c,m),
+    glass:(a,b,c,d)=>{const opaque=scene;scene=glazing;q(a,b,c,d,[.22,.34,.40],19);scene=opaque;},
+    sign:(x,y,z,size,e)=>{const {u0,u1,v0,v1}=bulletRect(),a=pt(x-size/2,y,z),b=pt(x+size/2,y,z),c=pt(x+size/2,y+size,z),d=pt(x-size/2,y+size,z);
+       quad(b,a,d,c,[1,1,1],9,[[u0,v1],[u1,v1],[u1,v0],[u0,v0]]);}};
+ let mesh;
+ try{
+    BNSFleetModels.draw(unit,{openFront,openBack},api,{door:opened,doorSide,leading,trailing,leadingEnd,trailingEnd});
+    mesh={solid:new Float32Array(scene),glass:new Float32Array(glazing)};
+ }finally{scene=previous;}
+ const bytes=mesh.solid.byteLength+mesh.glass.byteLength;
+ while(fleetDetailCache.size&&fleetCacheBytes+bytes>24*1024*1024){
+    const first=fleetDetailCache.keys().next().value,entry=fleetDetailCache.get(first);
+    fleetCacheBytes-=entry.solid.byteLength+entry.glass.byteLength;fleetDetailCache.delete(first);
  }
- for(let end of [-1,1]){
-    const z=end*half,leading=i===0&&end===1,trailing=i===count-1&&end===-1,exposed=leading||trailing;
-    bxl(0,y,z,w*.94,roof-y,.10,exposed?trim:steel,6);
-    if(exposed||unit.cab){
-       const face=z+end*.058;
-       bxl(0,windowBottom,face,w*.73,Math.min(1.02,roof-windowBottom-.10),.038,glass,7);
-       for(let x of [-w*.32,w*.32])bxl(x,y+.20,face,.20,.15,.035,leading?[.98,.93,.68]:[.67,.11,.07],8);
-       // Keep the route display an original geometric placeholder.
-       bxl(0,roof-.14,face,w*.37,.11,.04,black);
-    }else if(unit.gangway){
-       bxl(0,y,z+end*.05,w*.63,Math.min(2,roof-y),.14,black);
-    }else bxl(0,y+.18,z+end*.06,w*.30,1.75,.12,black);
-    if(!exposed)bxl(0,.35,z+end*.10,.38,.26,.25,black);
+ fleetDetailCache.set(key,mesh);fleetCacheBytes+=bytes;
+ return mesh;
+}
+function copyFleetLocal(src,dst,at,pt){
+ const p=pt(0,0,0),r=vsub(pt(1,0,0),p),f=vsub(pt(0,0,1),p);
+ dst.set(src,at);
+ for(let i=0;i<src.length;i+=STRIDE){
+   const j=at+i,x=src[i],y=src[i+1],z=src[i+2];
+   dst[j]=p[0]+r[0]*x+f[0]*z;dst[j+1]=p[1]+y+f[1]*z;dst[j+2]=p[2]+r[2]*x+f[2]*z;
+   const nx=src[i+6],ny=src[i+7],nz=src[i+8]-f[1]*ny;
+   const ax=r[0]*nx+f[0]*nz,az=r[2]*nx+f[2]*nz,n=Math.hypot(ax,ny,az)||1;
+   dst[j+6]=ax/n;dst[j+7]=ny/n;dst[j+8]=az/n;
  }
- for(let z of unit.bogies){
-   bxl(0,.15,z,w*.72,.42,1.31,black);
-   for(let k of [-.43,.43])for(let side of [-1,1])
-     cylBetween(pt(side*.73-.08,.28,z+k),pt(side*.73+.08,.28,z+k),.27,black,1,10);
+}
+function detailedTrainMesh(s,door,doorSide,train,units){
+ const entries=units.map((v,i)=>({mesh:detailedLocal(v,i,units.length,door,doorSide),pt:fleetUnitTransform(s,v,train)}));
+ scene=[];
+ // The five interior bogies on the permanently coupled Newark formation
+ // follow the shared connection, not separate trucks on each short cabin.
+ if(route.fleet.sharedBogie)for(let i=1;i<units.length;i++){
+   const a=units[i-1],b=units[i],p=vehiclePose(s,s-a.back,train);
+   const pt=(x,y,z)=>[p.p[0]+p.r[0]*x+p.f[0]*z,p.p[1]+y,p.p[2]+p.r[2]*x+p.f[2]*z];
+   const api={box:(x,y,z,w,h,l,c,mat)=>worldPrism((at,xx,yy)=>pt(xx,yy,at),z-l/2,z+l/2,x-w/2,x+w/2,y,y+h,c,mat),
+     rod:(a,b,r,c,m,n)=>cylBetween(pt(...a),pt(...b),r,c,m,n)};
+   BNSFleetModels.airtrainBogie(api,0,Math.min(a.unit.width,b.unit.width));
+   const ap=fleetUnitTransform(s,a,train,false),bp=fleetUnitTransform(s,b,train,false);
+   beam(ap(0,.61,-a.unit.bodyLength/2),bp(0,.61,b.unit.bodyLength/2),.15,[.22,.24,.25],1);
  }
- if(unit.pantograph){
-   const top=h+.52;
-   bxl(0,h-.015,0,w*.62,.09,1.4,black);
-   for(let x of [-.36,.36]){beam(pt(x,h,.50),pt(x,top,-.28),.05,black);beam(pt(x,top,-.28),pt(x,h,-.50),.05,black);}
-   beam(pt(-.64,top,-.28),pt(.64,top,-.28),.046,black);
+ // Swept gangway bellows bridge the actual neighbouring rigid car poses.
+for(let i=1;i<units.length;i++){
+ const a=units[i-1],b=units[i];
+ if(!a.openBack||!b.openFront)continue;
+ const p=fleetUnitTransform(s,a,train,false),q=fleetUnitTransform(s,b,train,false);
+ const width=Math.min(a.unit.width,b.unit.width)*.34,y=.24+a.unit.sill,
+  top=y+Math.min(2.06,a.unit.height-a.unit.sill-.36,b.unit.height-b.unit.sill-.36);
+ const z1=-a.unit.bodyLength/2,z2=b.unit.bodyLength/2;
+ const corner=(t,x,h)=>{const c=p(x,h,z1),d=q(x,h,z2);return c.map((v,j)=>mix(v,d[j],t));};
+ for(let j=0;j<6;j++){
+   const t=j/6,next=(j+1)/6,ww=width+(j%2?.028:0),nn=width+((j+1)%2?.028:0),
+     c=j%2?[.17,.19,.20]:[.095,.11,.12];
+   for(const e of [-1,1])quad(corner(t,e*ww,y),corner(next,e*nn,y),corner(next,e*nn,top),corner(t,e*ww,top),c,13);
+   quad(corner(t,-ww,top),corner(t,ww,top),corner(next,nn,top),corner(next,-nn,top),c,13);
+   quad(corner(t,-width,y),corner(t,width,y),corner(next,width,y),corner(next,-width,y),[.32,.35,.38],18);
  }
+}
+ const solid=entries.reduce((n,e)=>n+e.mesh.solid.length,scene.length),glass=entries.reduce((n,e)=>n+e.mesh.glass.length,0);
+ const mesh=new Float32Array(solid+glass);let a=0,b=solid;
+ for(const e of entries){
+   copyFleetLocal(e.mesh.solid,mesh,a,e.pt);a+=e.mesh.solid.length;
+   copyFleetLocal(e.mesh.glass,mesh,b,e.pt);b+=e.mesh.glass.length;
+ }
+ mesh.set(scene,a);mesh.opaqueCount=solid/STRIDE;return mesh;
 }
 function trainMesh(s,door=0,train=state){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
 let count=route.carCount,physical=BNSDriveRoute.trafficTrackS(route,train,s),profile=sceneProfile(physical),doorSide=profile.layout==='outside-express'||(route.platformPlans&&profile.platforms.length&&!profile.platforms.some(x=>x>0))?-1:1;
@@ -841,10 +872,10 @@ if(route.fleet.preview&&door>0&&!train?.returning&&!terminal){
  if(index>=0)doorSide=route.stopMarkers[index].side;
 }
 const units=BNSDriveRoute.fleet.unitsFor(route,train);
-for(let i=0;i<count;i++){const {unit,offset}=units[i];let mid=s-offset,A=vehiclePose(s,mid,train),a=vehiclePose(s,mid-unit.poseHalf,train).p,b=vehiclePose(s,mid+unit.poseHalf,train).p,f=norm([b[0]-a[0],0,b[2]-a[2]]);if(!Math.hypot(f[0],f[2]))f=A.f;let r=[-f[2],0,f[0]],slope=(b[1]-a[1])/(2*unit.poseHalf);
-let pt=(x,y,z)=>[A.p[0]+r[0]*x+f[0]*z,A.p[1]+y+z*slope,A.p[2]+r[2]*x+f[2]*z];
+if(route.fleet.preview)return detailedTrainMesh(s,door,doorSide,train,units);
+for(let i=0;i<count;i++){
+ const v=units[i],{unit}=v,pt=fleetUnitTransform(s,v,train,false);
 function bxl(x,y,z,w,h,l,c,mat=0){let x0=x-w/2,x1=x+w/2,z0=z-l/2,z1=z+l/2;let a=pt(x0,y,z0),b=pt(x1,y,z0),c1=pt(x1,y,z1),d=pt(x0,y,z1),e=pt(x0,y+h,z0),f=pt(x1,y+h,z0),g=pt(x1,y+h,z1),h1=pt(x0,y+h,z1);quad(e,f,g,h1,c,mat);quad(a,b,f,e,shade(c,.91),mat);quad(b,c1,g,f,c,mat);quad(c1,d,h1,g,shade(c,.89),mat);quad(d,a,e,h1,c,mat);quad(a,d,c1,b,shade(c,.78),mat);}
-if(!unit.legacy){fleetPreviewUnit(unit,i,count,bxl,pt,door,doorSide);continue;}
 function slice(y,x0,x1,z0,z1,c,mat){quad(pt(x0,y,z0),pt(x1,y,z0),pt(x1,y,z1),pt(x0,y,z1),c,mat)}
 // Rigid car shell with rounded shoulder, ribbed roof and underfloor frame.
 bxl(0,.31,0,2.52,.30,15.7,black);bxl(0,.60,0,2.47,.16,15.7,metal,6);bxl(0,.77,0,2.25,.08,15.6,[.42,.43,.40],5);bxl(0,2.96,0,2.66,.16,15.78,body,6);
@@ -885,10 +916,31 @@ for(let end of [-1,1]){let z=end*7.9,face=z+end*.035;
 for(let z of [-5.45,5.45]){bxl(0,.17,z,2.13,.43,1.38,[.14,.17,.17]);for(let k of [-.50,.50])for(let side of [-1,1])cylBetween(pt(side*.73-.07,.27,z+k),pt(side*.73+.07,.27,z+k),.26,[.21,.24,.24],1,10);}
 if(i<count-1)bxl(0,.36,-8.21,1.16,.68,.65,black);
 }
-return new Float32Array(scene)}
+const mesh=new Float32Array(scene);mesh.opaqueCount=mesh.length/STRIDE;return mesh}
 function drawBuffer(buf,count,offset=0){gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(let [k,size,offset] of [['aPos',3,0],['aColor',3,12],['aNormal',3,24],['aMat',1,36],['aUV',2,40]]){if(loc[k]>=0){gl.enableVertexAttribArray(loc[k]);gl.vertexAttribPointer(loc[k],size,gl.FLOAT,false,STRIDE*4,offset)}}gl.drawArrays(gl.TRIANGLES,offset,count)}
-const CAMERAS=['cab','front','nose','side','external','orbit'];let orbitAngle=-.85,orbitDrag=null,meshAt=NaN,meshDoor=NaN,meshCount=0;
+const CAMERAS=['cab','front','nose','side','external','orbit','interior'];
+let interiorKey='';
+function updateInteriorOptions(){
+ const options=BNSDriveRoute.fleet.unitsFor(route,state).flatMap(v=>BNSFleetModels.interiorViews(v.unit).map(view=>
+    new Option('Car / section '+(v.canonicalIndex+1)+' · '+view,v.canonicalIndex+':'+view)));
+ const sel=$('interior-car'),previous=sel.value;
+ sel.replaceChildren(...options);sel.value=options.some(o=>o.value===previous)?previous:options[0]?.value??'';
+ $('interior-button').disabled=!options.length;
+ if(!options.length&&camera==='interior')cameraMode('cab');
+ sel.hidden=camera!=='interior'||!options.length;
+ interiorKey=sel.value;
+}
+function interiorCamera(s){
+ const units=BNSDriveRoute.fleet.unitsFor(route,state),[idx,view]=interiorKey.split(':');
+ const v=units.find(v=>v.canonicalIndex===Number(idx)&&BNSFleetModels.interiorViews(v.unit).includes(view))
+   ||units.find(v=>BNSFleetModels.interiorViews(v.unit).length);
+ if(!v)return null;
+ const local=BNSFleetModels.interiorPose(v.unit,view,v.unit.cab),pt=fleetUnitTransform(s,v);
+ return {eye:pt(...local.eye),target:pt(...local.target),anchor:s-v.offset};
+}
+let orbitAngle=-.85,orbitDrag=null,meshAt=NaN,meshDoor=NaN,meshCount=0;
 function cameraPose(s){let under=BNSDriveRoute.isUnderground(route,s),eye,target;const point=(at,x,y)=>vehiclePoint(s,at,x,y);
+ if(camera==='interior'){const interior=interiorCamera(s);if(interior)return interior;}
  if(camera==='external'){let tail=route.trainLength;eye=point(s-tail-12,under?-.7:-3.5,under?3.4:6.4);target=point(s-tail+10,0,1.9)}
  else if(camera==='nose'){eye=point(s+10.5,under?-1.8:-2.6,under?3.1:3.9);target=point(s-3,0,1.8)}
  else if(camera==='side'){eye=point(s-9,under?2.28:3.9,under?2.4:2.9);target=point(s-1,0,1.9)}
@@ -897,7 +949,7 @@ function cameraPose(s){let under=BNSDriveRoute.isUnderground(route,s),eye,target
  eye=point(s+.16,0,camera==='cab'?eyeY:2.10);target=point(s+28,0,camera==='cab'?eyeY-.22:2.08)}
  return {eye,target}
 }
-let signalKey=null,signalCount=0,leadAt=NaN,leadDoor=NaN,leadCount=0;
+let signalKey=null,signalCount=0,leadAt=NaN,leadDoor=NaN,leadCount=0,leadOpaque=0,meshOpaque=0,meshReverse=null,leadReverse=null;
 const signalColors={stop:[1,.075,.045],caution:[1,.72,.07],clear:[.11,1,.49]};
 function drawOperationalSignals(s,day){
     const range=mix(210,570,day),blocks=[];
@@ -924,16 +976,24 @@ function drawLeadTrain(s,day){
     if(!lead||!lead.active)return;
     const p=vehiclePose(s,s).p,q=vehiclePose(lead.s,lead.s,lead).p;
     if(Math.hypot(p[0]-q[0],p[2]-q[2])>mix(200,565,day)+route.trainLength)return;
-    if(!Number.isFinite(leadAt)||Math.abs(lead.s-leadAt)>.65||Math.abs(lead.doorAnim-leadDoor)>.035){
+    if(leadReverse!==Boolean(lead.consistReversed)||!Number.isFinite(leadAt)||Math.abs(lead.s-leadAt)>.65||Math.abs(lead.doorAnim-leadDoor)>.035){
         const mesh=trainMesh(lead.s,lead.doorAnim,lead);gl.bindBuffer(gl.ARRAY_BUFFER,trafficBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);
-        leadCount=mesh.length/STRIDE;leadAt=lead.s;leadDoor=lead.doorAnim;
+        leadCount=mesh.length/STRIDE;leadOpaque=mesh.opaqueCount;leadReverse=Boolean(lead.consistReversed);leadAt=lead.s;leadDoor=lead.doorAnim;
     }
-    if(leadCount)drawBuffer(trafficBuffer,leadCount);
+    if(leadCount)drawFleetBuffer(trafficBuffer,leadCount,leadOpaque);
 }
-function render(){if(!gl||!state)return;let width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5)),height=Math.round(canvas.clientHeight*Math.min(devicePixelRatio,1.5));if(width===0||height===0)return;if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);let s=state.s,{eye,target}=cameraPose(s);let day=sceneDay(s),fog=[mix(.075,.69,day),mix(.095,.73,day),mix(.105,.72,day)];gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+function drawFleetBuffer(buffer,count,opaque){
+ if(opaque>0)drawBuffer(buffer,opaque);
+ if(count>opaque){
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);drawBuffer(buffer,count-opaque,opaque);
+    gl.depthMask(true);gl.disable(gl.BLEND);
+ }
+}
+function render(){if(!gl||!state)return;let width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5)),height=Math.round(canvas.clientHeight*Math.min(devicePixelRatio,1.5));if(width===0||height===0)return;if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);let s=state.s,{eye,target,anchor=s}=cameraPose(s);let day=sceneDay(anchor),fog=[mix(.075,.69,day),mix(.095,.73,day),mix(.105,.72,day)];gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.disable(gl.DEPTH_TEST);gl.useProgram(skyProgram);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc.aSky);gl.vertexAttribPointer(skyLoc.aSky,2,gl.FLOAT,false,8,0);gl.uniform1f(skyLoc.uDay,day);gl.uniform1f(skyLoc.uHeading,Math.atan2(target[0]-eye[0],target[2]-eye[2]));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
- gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='side'?67:66)*rad,width/height,.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uHead,vehiclePoint(s,s+.2,0,.95));gl.uniform3fv(loc.uHeadDir,vehiclePose(s,s).f);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(s,day);drawOperationalSignals(s,day);drawLeadTrain(s,day);
- if(camera!=='cab'&&camera!=='front'){let d=state.doorAnim??0;if(meshRoute!==route||!Number.isFinite(meshAt)||Math.abs(s-meshAt)>.28||Math.abs(d-meshDoor)>.018){let mesh=trainMesh(s,d);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);meshCount=mesh.length/STRIDE;meshAt=s;meshDoor=d;meshRoute=route}drawBuffer(dynamicBuffer,meshCount)}
+ gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,mm(perspective((camera==='interior'?78:camera==='side'?67:66)*rad,width/height,camera==='interior'?.035:.10,920),view(eye,target)));gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uHead,vehiclePoint(s,s+.2,0,.95));gl.uniform3fv(loc.uHeadDir,vehiclePose(s,s).f);gl.uniform1f(loc.uFar,mix(145,470,day));gl.uniform1f(loc.uDay,day);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.uniform1i(loc.uSigns,0);drawScene(anchor,day);drawOperationalSignals(s,day);drawLeadTrain(s,day);
+ if(camera!=='cab'&&camera!=='front'){let d=state.doorAnim??0;if(meshReverse!==Boolean(state.consistReversed)||meshRoute!==route||!Number.isFinite(meshAt)||Math.abs(s-meshAt)>.28||Math.abs(d-meshDoor)>.018){let mesh=trainMesh(s,d);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,mesh,gl.DYNAMIC_DRAW);meshCount=mesh.length/STRIDE;meshOpaque=mesh.opaqueCount;meshReverse=Boolean(state.consistReversed);meshAt=s;meshDoor=d;meshRoute=route}drawFleetBuffer(dynamicBuffer,meshCount,meshOpaque)}
 }
 let meshRoute=null;
 const notchLabels=['Full service','Service brake','Light brake','Coast','Power 1','Power 2','Power 3'];
@@ -1048,16 +1108,16 @@ function configureRoute(snapshot){
     bullet.classList.toggle('long',route.line.length>1);bullet.classList.toggle('diamond',route.diamond);
     $('selected-service').textContent=route.name+(route.reverse?' · Reverse':' · Forward');
     $('selected-service').title=$('selected-service').textContent;
-    $('fleet-summary').textContent=route.fleet.label+' · '+route.trainLength.toFixed(1)+' m'+(route.fleet.preview?' · Preview':'');
+    $('fleet-summary').textContent=route.fleet.label+' · '+route.trainLength.toFixed(1)+' m'+(route.fleet.preview?' · Detailed model':'');
     $('service-name').textContent=route.name+' · '+(route.category==='unassigned'?'Category not assigned':route.category.replace('_',' '));
     const visits=new Map(),options=snapshot.stops.slice(0,-1);options.forEach(st=>visits.set(st.id,(visits.get(st.id)||0)+1));
     $('start').replaceChildren(...options.map((st,j)=>new Option(st.name+(visits.get(st.id)>1?' → '+snapshot.stops[j+1].name:''),j)));
     $('start').value=String(i);$('terrain').value='auto';
     $('terminal-tracks').disabled=!affectedTerminalZones().length;
     $('structure-note').textContent=route.structureMatches?route.structureMatches+' / '+route.stops.length+' station structures'+(route.landmarks.length?' · '+route.landmarks.length+' pass-throughs':''):'Category-based scenery';
-    resetState(route.closed?0:i);
+    resetState(route.closed?0:i);updateInteriorOptions();
 }
-function cameraMode(c){camera=c;document.body.classList.toggle('cab-mode',c==='cab');$('cab').classList.toggle('show',c==='cab');for(let name of CAMERAS){$(name+'-button').classList.toggle('selected',c===name);$(name+'-button').setAttribute('aria-pressed',c===name)} canvas.style.cursor=c==='orbit'?'grab':'default';}
+function cameraMode(c){if(c==='interior'&&!route?.fleet.preview)c='cab';camera=c;$('interior-car').hidden=c!=='interior';document.body.classList.toggle('cab-mode',c==='cab');$('cab').classList.toggle('show',c==='cab');for(let name of CAMERAS){$(name+'-button').classList.toggle('selected',c===name);$(name+'-button').setAttribute('aria-pressed',c===name)} canvas.style.cursor=c==='orbit'?'grab':'default';}
 function toggleAuto(){if(state.ended)return;if(state.emergency){setMessage('Emergency brake active','Release the emergency brake when stopped before enabling auto drive.');return}state.auto=!state.auto;if(state.auto){setMessage('Automatic driving','The controller will accelerate, brake for stops and cycle the doors.')}else{state.notch=0;setMessage('Manual operation','Automatic driving released. You have the controller.')}updateUI()}
 function update(dt){
     let a=state;if(a.paused)return;
@@ -1162,7 +1222,7 @@ function restart(){
     }else resetState(i);
     buildScene();updateUI();render();
 }
-function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{const previousReturn=route.terminalReturn;route.terrain=$('terrain').value;route.terminalReturn=BNSDriveRoute.terminalReturnPlan(route);ops=BNSDriveOps.build(route);if(lead?.returning&&JSON.stringify(previousReturn)!==JSON.stringify(route.terminalReturn))lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;buildScene();updateUI();render()};$('start').onchange=restart;$('terminal-tracks').onchange=requestTerminalTrackMode;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
+function bind(){setupControls();for(let c of CAMERAS)$(c+'-button').addEventListener('click',()=>cameraMode(c));$('interior-car').onchange=()=>{interiorKey=$('interior-car').value;render()};for(let b of $('notches').children)b.onclick=()=>setNotch(+b.dataset.notch);$('doors').onclick=()=>handleDoors();$('auto').onclick=toggleAuto;$('pause').onclick=pause;$('emergency').onclick=setEmergency;$('reset').onclick=restart;$('traffic').onclick=toggleTraffic;const sound=window.BNSDriveSound;$('sound').disabled=!sound||!sound.supported();$('sound').onclick=()=>{let on=false;try{on=sound.toggle()}catch(error){$('sound').disabled=true;setMessage('Audio unavailable','Driving is still available without sound.')} $('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-pressed',String(on));};window.addEventListener('pagehide',()=>sound&&sound.close());$('terrain').onchange=()=>{const previousReturn=route.terminalReturn;route.terrain=$('terrain').value;route.terminalReturn=BNSDriveRoute.terminalReturnPlan(route);ops=BNSDriveOps.build(route);if(lead?.returning&&JSON.stringify(previousReturn)!==JSON.stringify(route.terminalReturn))lead=trafficEnabled?BNSDriveOps.createLead(ops,state.s):null;buildScene();updateUI();render()};$('start').onchange=restart;$('terminal-tracks').onchange=requestTerminalTrackMode;window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();sendParent('bns-drive3d-close');return}if(!state||e.repeat||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||e.target.id==='lever'&&['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;switch(e.key.toLowerCase()){case 'arrowup':e.preventDefault();setNotch(state.notch+1);break;case 'arrowdown':e.preventDefault();setNotch(state.notch-1);break;case ' ':e.preventDefault();setEmergency();break;case 'd':handleDoors();break;case 'p':pause();break;case 'r':restart();break;case 'c':cameraMode(CAMERAS[(CAMERAS.indexOf(camera)+1)%CAMERAS.length]);break;case 'a':toggleAuto();break;}});canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='The graphics context was interrupted. Reload this page to restart.';if(state)state.paused=true;sendParent('bns-drive3d-error')})}
 let last=performance.now(),lastUI=0;
 function tick(now){let dt=clamp((now-last)/1000,0,.15);last=now;for(let t=0;t<dt;t+=.025)update(Math.min(.025,dt-t));if(pendingTerminalTrackMode!==null)applyPendingTerminalTrackMode();render();if(now-lastUI>75){updateUI();window.BNSDriveSound?.update(state);lastUI=now}requestAnimationFrame(tick)}
 function setupControls(){

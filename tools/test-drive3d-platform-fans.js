@@ -19,7 +19,7 @@ module.exports=function testPlatformFans(run,sandbox){
         trip_trace_distance:(a,b)=>Math.hypot(xy[a][0]-xy[b][0],xy[a][1]-xy[b][1]),
         get_route_category:r=>r.category,bullet_text:()=> 'T',is_diamond_bullet:()=>false,
         track_edge_key:(a,b)=>[a,b].sort().join(':'),station_complex_topology:()=>topology,$:()=>{},window:{addEventListener(){}}});
-    for(const file of ['subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
+    for(const file of ['track-standard.js','subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
     ctx.trip_trace_station=station;
     ctx.trip_trace_distance=(a,b)=>Math.hypot(xy[a][0]-xy[b][0],xy[a][1]-xy[b][1]);
     ctx.drive3d_part_sampler=p=>({length:ctx.trip_trace_distance(p.from,p.to),position:t=>({lat:points[p.from][0]+(points[p.to][0]-points[p.from][0])*t,lng:points[p.from][1]+(points[p.to][1]-points[p.from][1])*t})});

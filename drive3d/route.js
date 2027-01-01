@@ -1,9 +1,10 @@
 /* BNS Drive 3D: immutable route snapshot / metric path model. No DOM or game globals. */
 (function (root, factory) {
-    var api = factory(typeof module === 'object' && module.exports ? require('./station-structures') : root.BNSStationStructures || []);
+    var api = factory(typeof module === 'object' && module.exports ? require('./station-structures') : root.BNSStationStructures || [],
+        typeof module === 'object' && module.exports ? require('../js/track-standard') : root.BNSTrackStandard);
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.BNSDriveRoute = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures,Standard) {
     'use strict';
     const RAD = Math.PI / 180, clamp = (n, a, b) => Math.min(b, Math.max(a, n));
     const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -12,10 +13,11 @@
     const color = (value, fallback) => /^#[\da-f]{6}$/i.test(String(value)) ? value : fallback;
 
     // Illustrative simulator standards, not surveyed track specifications.
-    const PLATFORM_HALF={subway:88,commuter_rail:105,airtrain:42,light_rail:42};
+    const PLATFORM_HALF=Object.fromEntries(Object.entries(Standard.profiles).map(([k,v])=>[k,v.platformHalf]));
     // Minimum radii for NEW inferred transitions only. If the user's
     // geography cannot fit them, retain the authored curve and speed limit.
-    const INFERRED_RADIUS={subway:70,commuter_rail:100,airtrain:45,light_rail:45};
+    const INFERRED_RADIUS=Object.fromEntries(Object.entries(Standard.profiles).map(([k,v])=>[k,v.radius]));
+    const HALF_SPACING=Standard.trackSpacing/2;
     const STRUCTURE_HEIGHT = {'Subway':-8,'Elevated':9,'Viaduct':9,'Open Cut':-4.5,'At Grade':0,'Embankment':3.6};
     const normalized = s => String(s).toLowerCase().replace(/avenue/g,'av').replace(/street/g,'st').replace(/[^a-z0-9]/g,'');
     const structureIndex = new Map();
@@ -203,7 +205,7 @@
             for(let dir=0;dir<2;dir++)for(let slot=0;slot<serviceGroups[dir].length;slot++){
                 if(!serviceGroups[dir][slot].length)continue;
                 const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
-                const lane={id:laneKey(i,dir,slot),edge:i,dir,slot,base,length:edge.length,offset:serviceGroups[dir].length===2?(slot?2:9):e.services[1-dir].length?2:0,
+                const lane={id:laneKey(i,dir,slot),edge:i,dir,slot,base,length:edge.length,offset:serviceGroups[dir].length===2?(slot?2:9):e.services[1-dir].length?HALF_SPACING:0,
                     services:serviceGroups[dir][slot],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],stationApproaches:[null,null],terminalApproaches:[null,null]};
                 for(const side of [0,1]){
                     const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
@@ -237,7 +239,7 @@
             // bend (the average of normals is shorter than a unit normal).
             // Preserve full track spacing on the common tangent.
             if(chosen.length>1&&chosen.every(e=>e.lane.offset===chosen[0].lane.offset&&
-                (edges[e.lane.edge].four||category==='subway'&&edges[e.lane.edge].lanes.length===2&&e.lane.offset===2))){
+                (edges[e.lane.edge].four||edges[e.lane.edge].lanes.length===2&&e.lane.offset===HALF_SPACING))){
                 const p=nodePositions.get(members[0].node),offset=chosen[0].lane.offset;
                 x=p.x-fz*offset;z=p.z+fx*offset;
             }
@@ -285,35 +287,65 @@
             const l=edges[i].lanes.find(l=>l.from===node),p=l.base[0],q=polyAt(l.base,Math.min(100,l.length*.24));
             return unit(q.x-p.x,q.z-p.z);
         };
-        const pairOnly=ids=>ids.every(i=>edges[i].lanes.length===2&&edges[i].lanes.every(l=>l.offset===2&&l.slot===0));
+        const pairOnly=ids=>ids.every(i=>edges[i].lanes.length===2&&edges[i].lanes.every(l=>l.offset===HALF_SPACING&&l.slot===0));
         // Assign one mesh owner per approach side and running direction.
         // The routes retain their own legal itinerary links.
         function commonFan(node,ids,signs,axis,terminal=false,strict=false){
-            const shortest=Math.min(...ids.map(i=>edges[i].length)),short=category==='airtrain'||category==='light_rail',
-                length=Math.min(short?46:category==='commuter_rail'?109:96,shortest*.28),
+            const shortest=Math.min(...ids.map(i=>edges[i].length)),short=category==='airtrain'||category==='light_rail';
+            let length=Math.min(short?46:category==='commuter_rail'?109:96,shortest*.28),
                 reach=Math.min(shortest*.46,short?260:Infinity,length+Math.max(105,shortest*.28));
             // Both arrival and departure consists must fit the shared
             // platform. A departing nose is set forward from the marker.
             const extension=26;
             if(length<12||reach<=length+8||terminal&&length<trainLength-extension+8)return false;
-            const p=nodePositions.get(node),[dx,dz]=axis;
-            if(strict){
-                if(reach<55)return false;
-                for(const i of ids){
-                    const lane=edges[i].lanes.find(l=>l.from===node),sign=signs.get(i);
-                    if(!curveFits(smoothLead(lane,0,{length,reach,fx:dx*sign,fz:dz*sign}),INFERRED_RADIUS[category]||45))return false;
+            const p=nodePositions.get(node);let [dx,dz]=axis;
+            const fits=(length,reach,radius)=>ids.every(i=>{
+                const lane=edges[i].lanes.find(l=>l.from===node),sign=signs.get(i);
+                return curveFits(smoothLead(lane,0,{length,reach,fx:dx*sign,fz:dz*sign}),radius);
+            });
+            if(strict==='adaptive'){
+                // Find room for a full two-track throat first. If the
+                // authored geography is too tight, shorten the platform
+                // before relaxing the radius target. Both travel directions
+                // use the SAME curve, with exact opposite normal offsets.
+                const target=INFERRED_RADIUS[category]+HALF_SPACING,
+                    maxReach=shortest*.46,minimum=terminal?Math.max(12,trainLength-extension+8):Math.min(length,Math.max(24,trainLength/2+6));
+                let candidate=null;
+                // The bisector is a starting point, not a mandatory
+                // heading. Try nearby headings and choose the first
+                // full-length, radius-compliant throat before shortening.
+                const headings=[0,5,-5,10,-10,15,-15,20,-20].map(deg=>{
+                    const a=deg*RAD;return [axis[0]*Math.cos(a)-axis[1]*Math.sin(a),
+                        axis[0]*Math.sin(a)+axis[1]*Math.cos(a)];
+                });
+                search:for(const min of [...new Set([minimum,terminal?minimum:12])]){
+                    for(const radius of [target,25+HALF_SPACING,12+HALF_SPACING]){
+                        for(let flat=length;flat>=min-.001;flat-=2){
+                            if(maxReach<=flat+8)continue;
+                            for(const heading of headings){
+                                [dx,dz]=heading;
+                                if(fits(flat,maxReach,radius)){
+                                    candidate={length:flat,reach:maxReach};break search;
+                                }
+                            }
+                        }
+                    }
                 }
+                if(!candidate)return false;
+                ({length,reach}=candidate);
+            }else if(strict){
+                if(reach<55||!fits(length,reach,INFERRED_RADIUS[category]||45))return false;
             }
             for(const sign of new Set(signs.values())){
                 const arm=ids.filter(i=>signs.get(i)===sign),ownerEdge=arm[0];
                 for(const side of [0,1]){
                     const owner=edges[ownerEdge].lanes.find(l=>side?l.to===node:l.from===node);
                     const fx=dx*sign*(side?-1:1),fz=dz*sign*(side?-1:1),
-                        x=p.x-fz*2,z=p.z+fx*2;
+                        x=p.x-fz*HALF_SPACING,z=p.z+fx*HALF_SPACING;
                     for(const i of arm){
                         const lane=edges[i].lanes.find(l=>side?l.to===node:l.from===node),e=ends[lane.ends[side]];
                         lane.delta[side]=[x-e.x,z-e.z];lane.tangent[side]=[fx,fz];
-                        lane.leads[side]={owner,length,reach,anchor:{x,z},fx,fz,smooth:true};
+                        lane.leads[side]={owner,length,reach,anchor:{x,z},fx,fz,smooth:true,fanArms:arm.length};
                     }
                     if(terminal){
                         (owner.fanEnds||(owner.fanEnds=[0,0]))[side]=extension;
@@ -325,8 +357,9 @@
             return true;
         }
         for(const [node,incident] of nodes){
-            if(category!=='subway'&&requested(node)!=='double')continue;
-            if(!configured.has(node)||!stationNodes.has(node)||incident.size<2)continue;
+            const autoLightTerminal=category==='light_rail'&&data.terminalFans?.includes(node);
+            if(category!=='subway'&&requested(node)!=='double'&&!autoLightTerminal)continue;
+            if(!configured.has(node)&&!autoLightTerminal||!stationNodes.has(node)||incident.size<2)continue;
             const ids=sortedIncident(node,incident);if(!pairOnly(ids))continue;
             const vectors=new Map(ids.map(i=>[i,outward(node,i)]));
             if(data.terminalFans?.includes(node)&&!['through','mixed','single'].includes(requested(node))){
@@ -334,7 +367,7 @@
                 // approaches converge onto two separate buffered tracks.
                 const axis=unit(ids.reduce((v,i)=>v+vectors.get(i)[0],0),ids.reduce((v,i)=>v+vectors.get(i)[1],0));
                 if(ids.every(i=>vectors.get(i)[0]*axis[0]+vectors.get(i)[1]*axis[1]>.12))
-                    commonFan(node,ids,new Map(ids.map(i=>[i,1])),axis,true);
+                    commonFan(node,ids,new Map(ids.map(i=>[i,1])),axis,true,autoLightTerminal?'adaptive':false);
                 continue;
             }
             if(ids.length<4)continue;
@@ -362,6 +395,32 @@
             }
             const axis=unit(...vector(ids));
             if(ids.every(i=>(vectors.get(i)[0]*axis[0]+vectors.get(i)[1]*axis[1])*signs.get(i)>.12)&&commonFan(node,ids,signs,axis))
+                sharedStationFans.add(node);
+        }
+        // Infer a reciprocal light-rail throat from actual permitted
+        // through movements, irrespective of service name or platform
+        // editor configuration. A connected bipartite graph tells us
+        // which arms lie on each side; no extra movement is invented.
+        // This handles Y, multi-branch and four-arm junctions.
+        for(const [node,incident] of nodes){
+            if(category!=='light_rail'||!stationNodes.has(node)||incident.size<3||
+                sharedStationFans.has(node)||terminalFans.has(node))continue;
+            const ids=sortedIncident(node,incident);if(!pairOnly(ids))continue;
+            const adjacency=new Map(ids.map(i=>[i,new Set()]));
+            const links=stitched.map(([a,b])=>[lanes.get(a),lanes.get(b)]).filter(([a])=>a.to===node);
+            for(const [a,b] of links)if(links.some(([u,v])=>u.edge===b.edge&&v.edge===a.edge)){
+                adjacency.get(a.edge)?.add(b.edge);adjacency.get(b.edge)?.add(a.edge);
+            }
+            const signs=new Map([[ids[0],1]]),queue=[ids[0]];let valid=true;
+            for(let k=0;k<queue.length;k++)for(const next of adjacency.get(queue[k])){
+                const sign=-signs.get(queue[k]);
+                if(!signs.has(next)){signs.set(next,sign);queue.push(next);}
+                else if(signs.get(next)!==sign)valid=false;
+            }
+            if(!valid||signs.size!==ids.length)continue;
+            const vectors=ids.map(i=>outward(node,i).map(v=>v*signs.get(i))),
+                axis=unit(vectors.reduce((s,v)=>s+v[0],0),vectors.reduce((s,v)=>s+v[1],0));
+            if(vectors.every(v=>v[0]*axis[0]+v[1]*axis[1]>.12)&&commonFan(node,ids,signs,axis,false,'adaptive'))
                 sharedStationFans.add(node);
         }
         // Standard station geometry: a real two-track station should have a
@@ -413,9 +472,9 @@
         // light-rail special layouts untouched.
         for(const lane of lanes.values())for(const side of [0,1]){
             const lead=lane.leads[side];
-            if(!lead?.smooth||!lead.anchor||lane.offset!==2||edges[lane.edge].lanes.length!==2||lead.reach<55)continue;
+            if(!lead?.smooth||!lead.anchor||lane.offset!==HALF_SPACING||edges[lane.edge].lanes.length!==2||lead.reach<55)continue;
             const p=polyAt(lane.base,side?lane.length:0);
-            if(Math.hypot(lead.anchor.x-(p.x-lead.fz*2),lead.anchor.z-(p.z+lead.fx*2))<.03)
+            if(Math.hypot(lead.anchor.x-(p.x-lead.fz*HALF_SPACING),lead.anchor.z-(p.z+lead.fx*HALF_SPACING))<.03)
                 lead.curve=smoothLead(lane,side,lead);
         }
         // Recognize a station where opposite trunk lanes connect to two
@@ -560,11 +619,16 @@
                         const variant=lane.terminalVariant,term=variant===undefined?null:lane.terminalApproaches[variant];
             const start=term?(variant?lane.length-term.reach:term.length):skip(0)-(lane.partialEnds?.[0]||0)-(lane.fanEnds?.[0]||0),
                 end=term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0)+(lane.partialEnds?.[1]||0)+(lane.fanEnds?.[1]||0);
-            for(let s=start;s<end;s+=4){
-                const e=Math.min(s+4,end),p=lanePose(lane,(s+e)/2),a=lanePose(lane,s),b=lanePose(lane,e),
+            for(let s=start;s<end;){
+                let e=Math.min(s+Standard.meshMaxStep,end);
+                const a=lanePose(lane,s);let b=lanePose(lane,e);
+                while(e-s>Standard.meshMinStep&&a.fx*b.fx+a.fz*b.fz<Math.cos(Math.PI/45)){
+                    e=(s+e)/2;b=lanePose(lane,e);
+                }
+                const p=lanePose(lane,(s+e)/2),
                     ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
                 if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
-                cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});
+                cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});s=e;
             }
         }
         for(const buffer of [...terminalBuffers,...partialBuffers,...fanBuffers]){
@@ -1175,7 +1239,7 @@
     }
     function sectionRails(section){
         const rail=(id,x,y=0)=>({id,x,y});
-        const main=rail('main',0),other=rail('other',-4);
+        const main=rail('main',0),other=rail('other',-Standard.trackSpacing);
         switch(section.layout){
             case 'single': return [main];
             case 'four': return [rail('localLeft',-11.5),other,main,rail('localRight',7.5)];
@@ -1380,7 +1444,7 @@
                     (route.network.sharedStationFans.has(st.node??st.id)||route.network.straightStations.has(st.node??st.id));
                 const joined=at=>{if(route.wrapLoop)at=((at%route.total)+route.total)%route.total;const v=networkVisit(route,at),l=v.lane,side=l.to===(st.node??st.id)?1:l.from===(st.node??st.id)?0:-1;
                     if(side<0)return false;const lead=l.leads[side];
-                    return !lead||Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)<=lead.length-.5;};
+                    return !lead||route.category==='light_rail'&&lead.fanArms===1&&lead.length<route.platformExtent||Math.abs(at-(side?v.hi:v.lo))*l.length/(v.hi-v.lo)<=lead.length-.5;};
                 const ok=d=>[-2,0,2].every(q=>(!route.fanStart||st.s+d+q>=route.trackStart+3)&&(!route.fanEnd||st.s+d+q<=route.trackEnd-3)&&(!paired||trackGeometryAt(route,st.s+d+q).layout==='double')&&(!fan||joined(st.s+d+q))&&platformClear(route,st.s+d+q,platformOffsetAt(route,st.s+d+q,candidate)));
                 if(!ok(0))continue;
                 let a=0,b=0;
@@ -1444,5 +1508,5 @@
         }
         return out;
     }
-    return {build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

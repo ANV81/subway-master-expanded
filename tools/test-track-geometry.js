@@ -25,7 +25,7 @@ context.map={
 };
 let locations=[];
 context.get_track_point=id=>({marker:{getLatLng:()=>latLng(locations[id])}});
-for (const file of ['js/spline.js','js/subway-line.js','js/subway-drive.js'])
+for (const file of ['js/spline.js','js/track-standard.js','js/subway-line.js','js/subway-drive.js'])
     vm.runInContext(read(file),context,{filename:file});
 const run=code=>vm.runInContext(code,context);
 const geometry=run('Line.prototype.generate_control_points');

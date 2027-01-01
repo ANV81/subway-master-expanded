@@ -178,8 +178,9 @@ class Line {
                     var point = get_track_point(id).marker.getLatLng();
                     return [point.lat,point.lng];
                 });
+                var category = typeof get_route_category==='function'?get_route_category(this):'light_rail';
                 var handles = coordinates.map(function(point,i) {
-                    return track_proportional_handles(coordinates[i-1],point,coordinates[i+1]);
+                    return track_proportional_handles(coordinates[i-1],point,coordinates[i+1],category);
                 });
                 for (var i=1;i<coordinates.length;i++) {
                     this.control_points[i-1] = [handles[i-1][1],handles[i][0]];
@@ -190,7 +191,7 @@ class Line {
                     // seam, except where a balloon reverses at its terminus.
                     if (this.draw_map[0]===this.draw_map[n-1] &&
                         this.draw_map[1]!==this.draw_map[n-2] && n>3) {
-                        var seam=track_proportional_handles(coordinates[n-2],coordinates[0],coordinates[1]);
+                        var seam=track_proportional_handles(coordinates[n-2],coordinates[0],coordinates[1],category);
                         this.control_points[0][0]=seam[1];
                         this.control_points[n-2][1]=seam[0];
                     }
@@ -395,7 +396,7 @@ class Line {
 // up to a common scale. The former uniform spline used the span across BOTH
 // neighbors to size each handle; a long segment could dominate a very short
 // one, inducing loops, reverse progress and unrealistic S-bends.
-function track_proportional_handles(previous,point,next) {
+function track_proportional_handles(previous,point,next,category) {
     var scale = Math.max(1e-6,Math.cos(point[0]*Math.PI/180));
     function vector(neighbor) {
         if (!neighbor) return null;
@@ -422,7 +423,9 @@ function track_proportional_handles(previous,point,next) {
     if (magnitude<1e-3) {
         return [handle(before,before.length*ratio),handle(after,after.length*ratio)];
     }
-    var reach=Math.min(before.length,after.length)*ratio*magnitude/2;
+    var shortest=Math.min(before.length,after.length), metres=111132;
+    var reach=BNSTrackStandard.handleReach(shortest*metres,magnitude/2,BEZIER_SHARPNESS,
+        BNSTrackStandard.profile(category).radius)/metres;
     var tangent={y:y/magnitude,x:x/magnitude};
     return [handle({y:-tangent.y,x:-tangent.x},reach),handle(tangent,reach)];
 }

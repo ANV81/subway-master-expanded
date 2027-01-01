@@ -49,6 +49,51 @@ module.exports=function testTrackStandard(run,sandbox){
             assert(run('route.network.sharedStationFans.has(1)&&staticCount>0'));
         }
     }
+    // Fictional reciprocal light-rail network: two opposite-side arms
+    // share a station with two branching arms. No configured platform
+    // group or line-name exception is needed.
+    const arms=[point(0,0),point(-160,-420),point(300,-420),point(-300,480),point(150,480)];
+    const edgeAt=(a,b,services)=>({a,b,path:[arms[a],arms[b]],services:[services,services]});
+    const fanNet={edges:[edgeAt(1,0,[1,2]),edgeAt(2,0,[3]),edgeAt(0,3,[1,3]),edgeAt(0,4,[2])],
+        links:[[0,0,2,0],[2,1,0,1],[0,0,3,0],[3,1,0,1],[1,0,2,0],[2,1,1,1]],
+        stationServices:[[0,[1,2,3]],[1,[1,2]],[2,[3]],[3,[1,3]],[4,[2]]]};
+    for(const reverse of [false,true]){
+        const ids=reverse?[3,0,1]:[1,0,3],visits=reverse?[[0,1,2,1],[1,2,0,1]]:[[0,1,0,0],[1,2,2,0]];
+        const snap={...snapshot(ids,visits,fanNet,'light_rail'),path:ids.map(i=>arms[i]),
+            stops:ids.map((id,i)=>({id,name:'Light rail '+id,pointIndex:i,lat:arms[id][0],lng:arms[id][1]}))};
+        const r=model.build(snap),n=r.network,st=r.stops[1];
+        assert(n.sharedStationFans.has(0),'Reciprocal light-rail services share a physical station throat');
+        for(const e of n.edges){
+            const [a,b]=e.lanes;
+            const side=a.to===0?1:0,lead=a.leads[side];
+            assert(lead?.curve);
+            for(let d=0;d<=lead.reach;d+=2){
+                const x=model.lanePose(a,side?a.length-d:d),y=model.lanePose(b,side?d:b.length-d);
+                assert(Math.abs(distance(x,y)-model.trackStandard.trackSpacing)<.01,'Exact pair spacing in light-rail fan');
+                if(d>=2){
+                    const prev=model.lanePose(a,side?a.length-d+2:d-2);
+                    assert(x.fx*prev.fx+x.fz*prev.fz>Math.cos(12*Math.PI/180),'Continuous physical heading');
+                }
+            }
+        }
+        assert(r.platformPlans.get(st.s).length>=1);
+        assert(r.platformPlans.get(st.s).every(p=>p.hi-p.lo>=r.carCount*16.65));
+        const ops=require('../drive3d/operations').build(r);
+        assert(ops.limits.every(Number.isFinite)&&ops.envelope.every((v,i)=>v<=ops.limits[i]+1e-5));
+    }
+    // Separate two-arm terminal: both services end here, no legal
+    // through link exists, so the shared throat has two actual buffers.
+    const terminalNet={edges:[edgeAt(0,3,[1]),edgeAt(0,4,[2])],links:[],
+        terminalFans:[0],stationServices:[[0,[1,2]],[3,[1]],[4,[2]]]};
+    for(const reverse of [false,true]){
+        const ids=reverse?[3,0]:[0,3],snap={...snapshot(ids,[[0,1,0,Number(reverse)]],terminalNet,'light_rail'),
+            path:ids.map(i=>arms[i]),stops:ids.map((id,i)=>({id,name:'End '+id,pointIndex:i,lat:arms[id][0],lng:arms[id][1]}))};
+        const r=model.build(snap);
+        assert(r.network.terminalFans.has(0));
+        assert.equal(r.network.fanBuffers.filter(b=>b.node===0).length,2);
+        assert(reverse?r.fanEnd:r.fanStart);
+    }
+    assert.equal(model.trackStandard.gauge,1.435);
     // An unshared route still tries a straight station and smooth
     // tangent transitions without changing stop distances.
     const raw=snapshot([0,1,2],[],network);
@@ -77,5 +122,5 @@ module.exports=function testTrackStandard(run,sandbox){
         assert.equal(double.terminalLayouts.get(1).actual,'double');
         assert.equal(model.trackGeometryAt(double,reverse?0:double.total).layout,'double');
     }
-    console.log('Track design standard: two-direction airport Y, platform clearance, smooth fallback stations and selectable open terminal layouts passed.');
+    console.log('Track design standard: two-direction airport Y, reciprocal light-rail junction/terminal, gauge, platform clearance, smooth fallback stations and selectable open terminal layouts passed.');
 };

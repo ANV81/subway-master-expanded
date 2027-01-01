@@ -14,15 +14,22 @@
         unassigned:{max:35,accel:1.0,brake:1.10,dwell:12,platform:25}
     };
     function curveLimit(route,s,max){
-        // Estimate heading change over 36 m from sampled authored curves.
-        const a=Route.samplesAt(route,s-18),b=Route.samplesAt(route,s),c=Route.samplesAt(route,s+18);
-        const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z;
-        const l=Math.hypot(ux,uz),r=Math.hypot(vx,vz);
-        if(l<.001||r<.001)return 10;
-        const angle=Math.acos(clamp((ux*vx+uz*vz)/(l*r),-1,1));
-        if(angle<.025)return max;
-        const radius=(l+r)/(2*angle);
-        return clamp(Math.floor(Math.sqrt(radius*1.05)/MPH/5)*5,10,max);
+        // Check local physical geometry throughout the speed-limit bin.
+        // A single broad heading average can hide a short sharp turnout.
+        let radius=Infinity;
+        for(let d=-4;d<=24;d+=4){
+            const at=clamp(s+d,0,route.total);
+            if(route.turnbackStops.some(st=>Math.abs(st.s-at)<4.01))continue;
+            const a=Route.samplesAt(route,at-4),b=Route.samplesAt(route,at),c=Route.samplesAt(route,at+4);
+            const ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z,
+                l=Math.hypot(ux,uz),r=Math.hypot(vx,vz);
+            if(l<.001||r<.001){radius=Math.min(radius,5);continue;}
+            // Circumradius of three actual points, not a visual map scale.
+            const cross=Math.abs(ux*vz-uz*vx);
+            if(cross>1e-7)radius=Math.min(radius,l*r*Math.hypot(ux+vx,uz+vz)/(2*cross));
+            else if(ux*vx+uz*vz<0)radius=Math.min(radius,5);
+        }
+        return clamp(Math.floor(Math.sqrt(radius*Route.trackStandard.curveAcceleration)/MPH/5)*5,5,max);
     }
 
     // Two distant visits can occupy the same physical rail or intersect at

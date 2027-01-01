@@ -30,6 +30,7 @@ const sandbox={console,document:{getElementById:elem,documentElement:{style:{set
     performance:{now:()=>0},devicePixelRatio:1,requestAnimationFrame(){},Option:class{constructor(text,value){this.text=text;this.value=value}},Math,Error,Float32Array,Uint8Array};
 vm.createContext(sandbox);
 vm.runInContext(read('station-structures.js'),sandbox);
+vm.runInContext(read('../js/track-standard.js'),sandbox);
 vm.runInContext(read('route.js'),sandbox);
 vm.runInContext(read('operations.js'),sandbox);
 vm.runInContext(read('sound.js'),sandbox);
@@ -316,7 +317,7 @@ const bridge=vm.createContext({line,N_lines:[line],$:()=>{},window:{addEventList
     trip_trace_station:station,get_track_point:station,get_route_category:r=>r.category,
     bullet_text:()=>line.html,is_diamond_bullet:()=>false,trip_trace_distance:()=>440,
     track_edge_key:(u,v)=>[u,v].sort().join(':')});
-for(const file of ['subway-loop.js','subway-drive.js'])
+for(const file of ['track-standard.js','subway-loop.js','subway-drive.js'])
     vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../js',file),'utf8'),bridge);
 bridge.drive3d_part_sampler=part=>({length:440,position:t=>{
     const u=coords.get(part.from),v=coords.get(part.to);
@@ -451,7 +452,7 @@ const st=id=>({active:true,name:'Station '+id,marker:{getLatLng:()=>({lat:points
 const defs=[[1,[1,2,3,4,5,6,9,10,11],[1,2,3,4,5,6,9,10,11]],[2,[1,2,3,4,5,6,9,10,11],[1,2,3,6,9,11]],[3,[7,8,3,4,5,6,9,10,11],[7,8,3,4,5,6,9,10,11]],[4,[7,8,3,4,5,6,9,10,11],[7,8,3,6,9,11]]];
 const lines=defs.map(([id,draw_map,stations])=>({id,name:'Service '+id,html:String(id),category:'subway',draw_map,stations,tracks:draw_map.slice(1).map(()=>({})),track_reversed:draw_map.slice(1).map(()=>false)}));
 const ctx=vm.createContext({N_lines:lines,N_stations:points,get_track_point:st,trip_trace_station:st,trip_trace_distance:()=>440,get_route_category:r=>r.category,bullet_text:s=>s,is_diamond_bullet:()=>false,track_edge_key:(a,b)=>[a,b].sort().join(':'),$:()=>{},window:{addEventListener(){}}});
-for(const file of ['subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
+for(const file of ['track-standard.js','subway-loop.js','subway-trip-trace.js','subway-drive.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file),'utf8'),ctx);
 ctx.trip_trace_station=st;ctx.trip_trace_distance=()=>440;
 ctx.drive3d_part_sampler=p=>({length:440,position:t=>({lat:points[p.from][0]+(points[p.to][0]-points[p.from][0])*t,lng:points[p.from][1]+(points[p.to][1]-points[p.from][1])*t})});
 for(const line of lines){

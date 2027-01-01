@@ -1,3 +1,4 @@
+const RAIL_CENTRE=(BNSTrackStandard.gauge+BNSTrackStandard.railHeadWidth)/2;
 'use strict';
 
 
@@ -112,7 +113,7 @@ function railPieces(s,e){
 function driveRail(s,e,r,tie){
  const {from:a,to:b}=r;
  const draw=(lo,hi,y0,y1,c,mat=0)=>sweptPrism(s,e,[a.x+lo,a.x+hi,a.y+y0,a.y+y1],[b.x+lo,b.x+hi,b.y+y0,b.y+y1],c,false,mat);
- for(const side of [-.72,.72]){
+ for(const side of [-RAIL_CENTRE,RAIL_CENTRE]){
     draw(side-.075,side+.075,.055,.17,[.35,.28,.23],1);
     draw(side-.041,side+.041,.08,.24,[.72,.72,.68],1);
     draw(side-.12,side+.12,.025,.065,[.32,.32,.31]);
@@ -142,7 +143,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     const grade=BNSDriveRoute.networkGrade(route,lane,(s+e)/2),elevated=grade>4.1;
     const bed=elevated?[.35,.39,.39]:[.28,.28,.26];
     networkPrism(lane,s,e,-2.12,2.12,elevated?-.82:-.48,-.145,bed,elevated?12:2);
-    for(const r of [-.72,.72]){
+    for(const r of [-RAIL_CENTRE,RAIL_CENTRE]){
         networkPrism(lane,s,e,r-.075,r+.075,.055,.17,[.35,.28,.23],1);
         networkPrism(lane,s,e,r-.041,r+.041,.08,.24,[.72,.72,.68],1);
         networkPrism(lane,s,e,r-.12,r+.12,.025,.065,[.32,.32,.31]);
@@ -382,7 +383,7 @@ if(crossover)for(let s=Math.max(start,crossover.lo);s<Math.min(end,crossover.hi)
     const e=Math.min(s+2,end,crossover.hi);
     for(const alt of [false,true]){
         const project=(at,x,y)=>{const p=BNSDriveRoute.terminalCrossoverPose(route,at,alt);return [p.x+p.rx*x,elevation(at)+y,p.z+p.rz*x];};
-        for(const x of [-.72,.72]){
+        for(const x of [-RAIL_CENTRE,RAIL_CENTRE]){
             worldPrism(project,s,e,x-.075,x+.075,.055,.17,[.35,.28,.23],1);
             worldPrism(project,s,e,x-.041,x+.041,.08,.24,[.72,.72,.68],1);
         }

@@ -1410,3 +1410,10 @@ their specialized layouts. Grouping does not survey individual platforms,
 track counts, parallel lateral offsets, or complex station footprints.
 Old saves without groups retain their existing behavior; review and apply
 groups only where appropriate. No private custom map is bundled.
+
+## Shared metric track geometry and reciprocal light-rail fans
+
+- The map, route model, rail renderer and simulated curve speed limits use a common metric track policy. Radius-aware bounded map controls preserve the itinerary and samples; denser sampling and adaptive rail mesh subdivision improve sharp bends.
+- Reciprocal light-rail station junctions use a two-sided legal-movement graph instead of a service-name exception. Shared leads have a common tangent; both directions offset the same curve by half the 4 m centre spacing. Rendering emits each shared lead once. Alternate headings and shorter leads are attempted when local geography is tight.
+- All-ending light-rail hubs may share two buffered terminal tracks when their approach geometry fits. Same-mode connected approaches are considered transitively while the render neighbourhood remains bounded. No through links or stations are manufactured.
+- Added synthetic multi-arm, terminal, spacing, and curvature regression coverage. See `docs/drive3d-track-standard.md` for simulator dimensions and fallback policy.

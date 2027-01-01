@@ -32,6 +32,49 @@ const bad=fixture('light_rail','auto','side',false,true);
 bad.network.complexNodes[0][4].height='bogus';
 assert.equal(profile(model.build(bad)).platformEntries[0].height.type,'low');
 console.log('Platform height model: automatic light rail curbs, high default for other modes, explicit side/island heights, both directions, fallback and independent groups passed.');
+
+for(const [name,bullet] of [['SIRR','SI'],['SIRR-Extension','SIRR'],['Staten Island Railway','SI']]){
+ for(const height of ['auto','low','high']){
+  const snap=fixture('light_rail',height),r=model.build({...snap,service:{...snap.service,name,bullet}});
+  assert.equal(r.carCount,4,'SIR uses the existing subway-style four-car formation');
+  assert.equal(model.platformHeight(r,r.stops[1]).type,height==='low'?'low':'high','Explicit platform choice overrides SIR automatic high deck');
+ }
+}
+// Stop targets and station-centre chainages must be distinct in normal
+// running, and the world-space board must be at the opposite end when the
+// trip reverses. Validate actual planned platform bounds.
+for(const network of [true,false]){
+ const positions=[];
+ for(const reverse of [false,true]){
+  const snap=fixture('light_rail','auto','side',reverse,network),r=model.build(snap),centre=r.stopD[1],target=r.stopTargets[1];
+  assert(target>centre+8,'Cab stops near the departure end, not the middle');
+  assert.equal(r.stops[1].s,centre);
+  assert.equal(r.stopMarkers[1].s,target);
+  const station=model.sceneAt(r,target);
+  assert.equal(station.station.id,1);
+  const active=station.platformEntries.find(e=>Math.abs(e.x)<=5.1);
+  assert(active,'A usable platform is next to the stopping rail');
+  if(active.plan)assert(target<=active.plan.hi-2.9&&target>=active.plan.hi-5,'Board is just inside the planned departure edge');
+  assert(r.stopTargets.every((s,i,d)=>i===0||s>d[i-1]));
+  assert(r.runEnd<=r.trackEnd-8);
+  assert.equal(model.upperTarget(r,centre),1,'Target lookup does not skip a station centre');
+  positions.push(model.samplesAt(r,target));
+ }
+ assert(Math.abs(positions[0].z-positions[1].z)>40,'Opposite directions choose opposite physical platform ends');
+}
+for(const length of [40,100,140]){
+ const snap=fixture('light_rail','auto','island');
+ snap.network.complexNodes[0][4].length=length;
+ const r=model.build(snap),p=model.sceneAt(r,r.stopTargets[1]);
+ assert(p.platformEntries.some(e=>e.plan&&r.stopTargets[1]>=e.plan.lo&&r.stopTargets[1]<=e.plan.hi-2.9));
+}
+const skipped=fixture('light_rail','auto','side',false,false);
+skipped.landmarks=[skipped.stops.splice(1,1)[0]];
+const express=model.build(skipped);
+assert.equal(express.stopTargets.length,2);
+assert(!express.stopTargets.some(t=>t===express.landmarks[0].s),'No target at a skipped platform');
+console.log('SIR automatic height exception and direction-aware platform stop targets passed.');
+
 module.exports=function(run,sandbox){
  // Ordinary at-grade/forced-surface geometry. Inspect actual vertex data,
  // not just a requested height setting. Tactile strips use material 11.
@@ -55,4 +98,19 @@ module.exports=function(run,sandbox){
   const old=scene;scene=[];networkRailPiece({lane,lo,hi});let top=-Infinity;
   for(let i=9;i<scene.length;i+=STRIDE)if(scene[i]===11)top=Math.max(top,scene[i-8]);scene=old;return Math.abs(top-.61)<.001})()`),'Neighboring low island tactile top is rendered at its own height');
  console.log('Platform height renderer: low/high tactile meshes, deck-grounded people and signs, and adjacent low island beside the higher group passed.');
+
+ for(const reverse of [false,true]){
+  sandbox.heightSnapshot=fixture('light_rail','auto','side',reverse,true);
+  run('configureRoute(heightSnapshot);buildSignAtlas();trafficEnabled=false;lead=null;state.target=1;state.s=route.stopD[1];state.speed=0;handleDoors();');
+  assert(run('!state.doors&&state.message[0]==="Not at a platform"'),'Old centre no longer opens doors');
+  assert(run('stopD[1]===route.stopTargets[1]&&stopD[1]>route.stopD[1]+8'));
+  assert(run(`(()=>{const saved=box,boards=[];box=function(...a){if(a[2]===1.94&&a[3]===.29&&a[4]===.48)boards.push(a[0]);return saved(...a)};
+    try{buildSceneChunk(chunkIndex(stopD[1]));return boards.some(s=>Math.abs(s-stopD[1])<.001)&&!boards.some(s=>Math.abs(s-route.stopD[1])<.001);}finally{box=saved;}})()`),'Actual board mesh is built at the braking target, not the map centre');
+  run('state.s=stopD[1];handleDoors();updateUI()');
+  assert(run('state.doors&&state.notch===0&&state.accuracy===0'),'Doors open exactly at the visible stopping board');
+  run('handleDoors();state.doorAnim=0;state.auto=true;for(let i=0;i<20000&&!state.ended;i++)update(.05)');
+  assert(run('state.ended&&state.missed===0&&state.served===2&&Math.abs(state.s-route.runEnd)<.001'),'Auto drive aligns at the new final marker');
+ }
+ console.log('Direction-aware stop board mesh, manual door target and full automatic arrival passed.');
+
 };

@@ -1014,16 +1014,16 @@
         const at=trafficTrackS(route,train,s),p=terminalCrossoverPose(route,at);
         return {...p,fx:-p.fx,fz:-p.fz,rx:-p.rx,rz:-p.rz};
     }
-    function turnbackDeparture(route,index,arrival=route.stopD[index]){
-        const st=route.stops[index],next=route.stopD[index+1];
+    function turnbackDeparture(route,index,arrival=(route.stopTargets||route.stopD)[index]){
+        const st=route.stops[index],next=(route.stopTargets||route.stopD)[index+1];
         if(index===0&&route.fanStart&&Number.isFinite(next)){
             // The same two buffer tips serve arriving and departing trains.
             // Put a departing consist completely inside the platform,
             // rather than extending fictitious rails behind its rear cab.
             const v=route.network.visits[0],length=route.carCount*16.65-route.fanStart.extension+4;
-            return Math.max(0,Math.min(length*(v.hi-v.lo)/v.lane.length,next-1.5));
+            return Math.max(route.stopTargets?.[0]??0,Math.max(0,Math.min(length*(v.hi-v.lo)/v.lane.length,next-1.5)));
         }
-        if(!st?.turnback||!Number.isFinite(next))return st?.s??0;
+        if(!st?.turnback||!Number.isFinite(next))return route.stopTargets?.[index]??st?.s??0;
         let distance=route.carCount*16.65-.55+Math.max(0,st.s-arrival);
         if(route.useNetwork){
             const depart=networkVisit(route,st.s+.00001),arrive=networkVisit(route,Math.max(0,st.s-.00001));
@@ -1116,21 +1116,22 @@
         const category = ['subway','commuter_rail','light_rail','airtrain'].includes(service.category) ?
             service.category : 'unassigned';
         const name = String(service.name || 'Rail service');
+        const sir=/^(?:SIRR?|Staten Island Railway)(?:$|[-\s])/i.test(name)||/^SI(?:RR?)?$/i.test(String(service.bullet||'').trim());
         const route = {
             name, line: String(service.bullet || name), color: color(service.color, '#476b87'),
             textColor: color(service.textColor, '#ffffff'), diamond: !!service.diamond,
-            category, closed: !!service.closed, reverse: !!service.reverse,
+            category, sir, closed: !!service.closed, reverse: !!service.reverse,
             stops, samples, origin: first.slice(), originCos, stopD: stops.map(st => st.s), total: length,
             terrain: 'auto'
         };
         route.defaultTerrain = category === 'airtrain' ? 'elevated' :
-            (category === 'commuter_rail' || category === 'light_rail' || /^SIRR?$/i.test(name)) ? 'surface' : 'tunnel';
-        route.carCount = /^SIRR?$/i.test(name) ? 4 :
+            (category === 'commuter_rail' || category === 'light_rail' || sir) ? 'surface' : 'tunnel';
+        route.carCount = sir ? 4 :
             category === 'airtrain' || category === 'light_rail' ? 2 : 5;
         // Match nearby station records by the service's actual bullet,
         // allowing spelling differences but rejecting unrelated platforms.
         // MTA describes station structure, not interstation elevations.
-        const token = /^SIRR?$/i.test(name) || route.line === 'SI' ? 'SIR' : route.line.trim().toUpperCase();
+        const token = sir ? 'SIR' : route.line.trim().toUpperCase();
         const eligible = category === 'subway' || token === 'SIR';
         const fallback = route.defaultTerrain === 'surface' ? 0 : route.defaultTerrain === 'elevated' ? 9 : -8;
         const matches = stops.map(st => eligible ? matchStructure(st, token) : null);
@@ -1292,6 +1293,7 @@
                 endpoint?(trackGeometryAt(route,st.s).layout==='single'?'single':'double'):requested==='open'?'open':'through';
             route.terminalLayouts.set(node,{requested,actual});
         }
+        planStopMarkers(route);
         route.terminalReturn=terminalReturnPlan(route);
         route.points=stops.map(st=>{const p=samplesAt(route,st.s);return [p.x,p.z];});
         let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
@@ -1380,8 +1382,7 @@
         return n>.001?{x:p.x-dz/n*2*weight,z:p.z+dx/n*2*weight}:p;
     }
 
-    function upperStop(route, s) {
-        const d = route.stopD;
+    function upperDistance(d,s) {
         let lo = 0, hi = d.length;
         while (lo < hi) {
             const m = (lo + hi) >> 1;
@@ -1390,11 +1391,16 @@
         }
         return lo;
     }
+    const upperStop=(route,s)=>upperDistance(route.stopD,s);
+    const upperTarget=(route,s)=>upperDistance(route.stopTargets||route.stopD,s);
 
     function nearStop(route, s, radius) {
         const d = route.stopD, i = upperStop(route, s);
+        const targets=route.stopTargets||d,j=upperDistance(targets,s);
         return (i < d.length && Math.abs(d[i] - s) < radius) ||
-            (i > 0 && Math.abs(d[i-1] - s) < radius);
+            (i > 0 && Math.abs(d[i-1] - s) < radius) ||
+            (j < targets.length && Math.abs(targets[j]-s)<radius) ||
+            (j > 0 && Math.abs(targets[j-1]-s)<radius);
     }
 
     function baseElevation(route, s) {
@@ -1779,7 +1785,7 @@
     function platformHeight(route,station){
         const requested=route.network?.complexNodes.get(station?.node??station?.id)?.design?.height;
         const mode=requested==='low'||requested==='high'?requested:station?.platformHeight;
-        return Standard.platformHeights[mode==='low'||mode==='high'?mode:route.category==='light_rail'?'low':'high'];
+        return Standard.platformHeights[mode==='low'||mode==='high'?mode:route.category==='light_rail'&&!route.sir?'low':'high'];
     }
     function sceneAt(route,s) {
         let station=sceneStationAt(route,s,route.platformPlans?route.platformExtent+2:88);
@@ -1820,6 +1826,60 @@
         const left=Math.min(...geom.rails.map(r=>r.x))-2.25,right=Math.max(...geom.rails.map(r=>r.x))+2.25;
         return {kind,layout,station,tracks,platforms,platformEntries,left,right,rails:geom.rails,transition:geom.transition};
     }
+    // The map point remains the station/geometry anchor. The stopping
+    // target is the front of the train near the departure edge of a deck
+    // that actually serves its running rail. Never aim at an adjacent
+    // corridor or across a turnout just because a longer deck exists.
+    function planStopMarkers(route){
+        const visual=route.visualStations,visualIndex=new Map(visual.map((st,i)=>[st.s,i]));
+        const adjacent=(profile,rail=0)=>profile.platformEntries.filter(e=>{
+            const delta=e.x-rail;
+            return Math.abs(delta)>=2.4&&Math.abs(delta)<=5.1&&
+                !profile.rails.some(r=>r.y<.45&&Math.abs(r.x-rail)>.25&&
+                    Math.sign(r.x-rail)===Math.sign(delta)&&Math.abs(r.x-rail)<Math.abs(delta)-.25);
+        });
+        const stopAt=(st,i,dir=1)=>{
+            const centre=st.s,p=sceneAt(route,centre);
+            // Reversing visits already locate the cab at the track nose.
+            // Moving them beyond the reversal would put the cab on the
+            // departing leg and break the physical turnback/berth lock.
+            if(st.turnback)return {s:centre,side:1};
+            const rail=dir===1?0:p.rails.filter(r=>r.y<.45&&r.x<-.5).sort((a,b)=>b.x-a.x)[0]?.x;
+            if(!Number.isFinite(rail))return {s:centre,side:1};
+            const v=visualIndex.get(centre);
+            const neighbour=visual[v+dir],next=route.stops[i+dir];
+            const room=Math.min(neighbour?Math.abs(neighbour.s-centre)*.49:Infinity,
+                next?Math.abs(next.s-centre)*.45:Infinity,
+                dir>0?route.trackEnd-centre-9:centre-route.trackStart-9);
+            const extent=route.platformPlans?route.platformExtent:Math.min(88,route.stationCurves?.find(z=>z.at===centre)?.flat??88);
+            const options=adjacent(p,rail).map(e=>{
+                const end=e.plan?(dir===1?e.plan.hi:e.plan.lo):centre+dir*extent;
+                return {entry:e,distance:Math.max(0,Math.min(room,Math.abs(end-centre)-3))};
+            }).sort((a,b)=>b.distance-a.distance||b.entry.x-a.entry.x);
+            for(const {entry,distance} of options){
+                for(let d=distance;d>=0;d-=2){
+                    const at=centre+dir*d,scene=sceneAt(route,at);
+                    if(scene.station?.s!==centre||!adjacent(scene,rail).some(e=>e.key===entry.key))continue;
+                    return {s:at,side:Math.sign(entry.x-rail)||1};
+                }
+            }
+            // A clearance-constrained or zero-deck station remains at its
+            // authored anchor rather than inventing a stopping position.
+            return {s:centre,side:1};
+        };
+        route.stopMarkers=route.stops.map((st,i)=>stopAt(st,i));
+        // A complete circuit visits the same physical platform twice.
+        // Render one board, but stop at its corresponding lap distance.
+        if(route.closed&&route.stops[0].id===route.stops.at(-1).id&&route.wrapLoop){
+            route.stopMarkers.at(-1).s=route.total+route.stopMarkers[0].s;
+            route.stopMarkers.at(-1).side=route.stopMarkers[0].side;
+            route.stopMarkers.at(-1).duplicate=true;
+        }
+        route.stopTargets=route.stopMarkers.map(m=>m.s);
+        route.reverseStopTargets=route.stops.map((st,i)=>stopAt(st,i,-1).s);
+        route.runEnd=route.stopTargets.at(-1);
+        for(let i=0;i<route.stops.length;i++)route.stops[i].stopTarget=route.stopTargets[i];
+    }
     function separatorColumns(route,s){
         const p=sceneAt(route,s);
         if(p.kind!=='tunnel')return [];
@@ -1832,5 +1892,5 @@
         }
         return out;
     }
-    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, upperTarget, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

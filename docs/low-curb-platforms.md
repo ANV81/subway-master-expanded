@@ -3,7 +3,9 @@
 Optional per-group `design.height` (low/high; absent is automatic) is
 validated, saved and exported to both the connected physical network and
 served/pass-through station visits. Automatic height is low for light rail
-and high otherwise; an explicit choice affects only that physical group.
+except the Staten Island Railway (SIRR), which defaults to high even when
+labeled light rail. Other categories default high. Explicit low/high
+choices override the automatic default for that physical group.
 It is independent of the existing side/island plan, relative station grade,
 track count, platform length and terminal type.
 
@@ -24,3 +26,19 @@ Mesh regression checks actual vertex elevations and prop footings, not
 just the saved field. No route paths, service orders, train model or
 boarding logic are changed. This is a visual simulator dimension, not
 a surveyed or certified accessible platform design.
+
+
+## Driving stop boards
+
+Keep station-centre chainages for rendered track geometry, elevation and
+station plans. Compute separate directional cab stopping chainages from
+platform spans adjacent to the actual selected rail. Boards sit near the
+departure edge with an inset, respect neighboring station distances and
+buffer clearance, and share one target with the HUD, manual door
+interlock, automatic driving and AI arrivals. Internal reversing noses
+retain their protected anchor; clearance-constrained platforms fall back
+to the original anchor when no safe departure-edge location is available.
+Complete loops share the same departure board across the lap seam.
+Returning AI uses the opposite platform end rather than the outbound
+stop marker. No map coordinates, authored track paths or save topology
+are rewritten.

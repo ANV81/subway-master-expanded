@@ -50,7 +50,7 @@ signTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,signTexture);gl.texI
 gl.enable(gl.DEPTH_TEST);}
 let route,ops,lead=null,trafficEnabled=true,points=[],total=0,stopD=[],samples=[],state,scene=[],camera='cab';
 // The ordered sample path is copied from Trip Trace (not re-splined through stations).
-function installPath(nextRoute,nextOps){route=nextRoute;ops=nextOps;points=route.points;total=route.total;stopD=route.stopD;samples=route.samples;prepareCompanionChunks()}
+function installPath(nextRoute,nextOps){route=nextRoute;ops=nextOps;points=route.points;total=route.total;stopD=route.stopTargets;samples=route.samples;prepareCompanionChunks()}
 function buildPath(snapshot){const nextRoute=BNSDriveRoute.build(snapshot);installPath(nextRoute,BNSDriveOps.build(nextRoute))}
 function horizontal(s){let p=BNSDriveRoute.samplesAt(route,s);return [p.x,p.z]}
 function elevation(s){return BNSDriveRoute.elevation(route,s)}
@@ -347,6 +347,7 @@ function companionChunks(s,day,full){
 function clearChunks(){clearNetworkChunks();for(const ch of chunkCache.values())gl.deleteBuffer(ch.buffer);chunkCache.clear();staticCount=0;meshAt=NaN;leadAt=NaN;signalKey=null}
 function chunkIndex(s){return Math.max(0,Math.floor((s-SCENE_START)/CHUNK_METRES))}
 function neededChunks(s,day){
+    if(route.wrapLoop&&s>total)s%=total;
     const range=mix(240,570,day),backward=camera==='nose',around=camera==='side'||camera==='orbit';
     const lo=s-(around||backward?range:240),hi=s+(backward?240:range),indices=new Set();
     const first=route.wrapLoop?chunkIndex(0):0,last=chunkIndex(route.wrapLoop?total-.0001:total+159);
@@ -700,14 +701,16 @@ for(const st of route.visualStations){let s=st.s;if(s<start-90||s>end+90)continu
  }
  }
 
- if(st.served&&s>=start&&s<end){
-    // At the reversing marker, keep the entire stop board in the
-    // arriving track's frame instead of spanning two opposite tangents.
+}
+for(let i=0;i<route.stopMarkers.length;i++){
+    const marker=route.stopMarkers[i],st=route.stops[i],s=marker.s;
+    if(marker.duplicate||s<start||s>=end)continue;
+    // A stop board shares the exact braking/door target, not the station
+    // centre. Reverse-direction trips independently choose the far edge.
     if(st.turnback)sceneAnchor=s>0?s-.01:s+.01;
-    for(let x of p.layout==='single'?[1.67]:[-5.3,1.67]){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
+    const sides=st.turnback&&sceneProfile(s).layout!=='single'?[-5.3,1.67]:[marker.side*1.67];
+    for(const x of sides){box(s,x,.13,.08,2.0,.08,steelDark);box(s,x,1.94,.29,.48,.12,[.11,.14,.14]);box(s-.085,x,2.04,.24,.28,.05,[.91,.83,.64],false,8);}
     sceneAnchor=null;
- }
-
 }
     for(const [enabled,at,out] of [[route.terminalEnds.start&&!route.fanStart,route.trackStart+1,-1],[route.terminalEnds.end&&!route.fanEnd,route.trackEnd-1,1]]){
        if(!enabled||at<start||at>=end)continue;
@@ -898,7 +901,7 @@ function applyPendingTerminalTrackMode(){
         const nextRoute=BNSDriveRoute.build(BNSDriveRoute.rotateSnapshot({...departureSnapshot,terminalTracks:mode},Number($('start').value)));
         nextRoute.terrain=oldRoute.terrain;
         nextRoute.terminalReturn=BNSDriveRoute.terminalReturnPlan(nextRoute);
-        if(nextRoute.stopD.length!==stopD.length||nextRoute.stopD.some((s,i)=>Math.abs(s-stopD[i])>.001)||
+        if(nextRoute.stopTargets.length!==stopD.length||nextRoute.stopTargets.some((s,i)=>Math.abs(s-stopD[i])>.001)||
             nextRoute.stops.some((s,i)=>s.id!==oldRoute.stops[i].id))throw Error('Terminal layout changed the itinerary');
         const nextOps=BNSDriveOps.build(nextRoute);
         const cleared=train=>{
@@ -1000,7 +1003,7 @@ function update(dt){
         a.s=target;a.speed=0;a.accel=0;
     }
     if(BNSDriveOps.physicalOverlap(route,a,lead)){a.s=old;a.speed=0;a.accel=0;a.protected=true;setMessage('Track occupied','Waiting for the other train to clear the route.');}
-    if(a.s>=total+8){a.s=total+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return;}
+    if(a.s>=route.runEnd+8){a.s=route.runEnd+8;a.speed=0;a.notch=0;a.auto=false;a.ended=true;setMessage('End of track','The run has ended. Restart to improve your platform stops.');return;}
     if(a.s>target+8&&a.target<stopD.length-1){a.missed++;a.target++;setMessage('Station missed','Continue to the next stop. Restart to practice this station.');}
     else if(a.s>target+8&&a.target===stopD.length-1){a.speed=0;a.notch=0;a.ended=true;setMessage('Terminal overrun','You passed the stopping marker. Restart to improve your braking.');}
 }
@@ -1044,7 +1047,7 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
    $('traffic-state').textContent=lead.returning?'Returning train · '+Math.round(world*3.28084)+' ft':lead.finishing&&route.terminalReturn?'Terminal: changing cabs':world+route.carCount*16.65<along||along<0?'Train nearby · '+Math.round(world*3.28084)+' ft':Math.max(0,Math.round(along*3.28084))+' ft to train ahead';
  }else $('traffic-state').textContent=trafficEnabled?'Track clear':'Traffic disabled';
  $('dwell-time').textContent=a.turnbackPending!==null?'Changing cabs':a.doors?Math.ceil(a.dwell)+' s':a.protected?'Brake protection':a.auto?'Auto driving':'Manual';
- let percent=clamp(Math.round((a.s-stopD[a.startIndex])/(total-stopD[a.startIndex])*100),0,100);$('progress').style.width=percent+'%';$('progress-label').textContent=percent+'% of run · '+(Math.max(0,total-stopD[a.startIndex])/1000).toFixed(1)+' km';
+ let percent=clamp(Math.round((a.s-stopD[a.startIndex])/(route.runEnd-stopD[a.startIndex])*100),0,100);$('progress').style.width=percent+'%';$('progress-label').textContent=percent+'% of run · '+(Math.max(0,route.runEnd-stopD[a.startIndex])/1000).toFixed(1)+' km';
  $('distance').textContent=a.ended?'—':dist<0?Math.abs(Math.round(dist*3.28084))+' ft past':Math.round(dist*3.28084).toLocaleString()+' ft';$('served').textContent=a.served+' / '+(route.stops.length-a.startIndex-1);$('accuracy').textContent=a.accuracy===null?'—':(a.accuracy*3.28084).toFixed(1)+' ft';$('status-title').textContent=a.paused?'Paused':a.protected?'Brake protection':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Waiting for signal':a.message[0];$('status').textContent=a.paused?'Resume to continue your run.':a.protected?'Speed or signal protection is applying braking.':a.auto&&!a.ended&&!a.doors&&auth.next.aspect==='stop'?'Automatic driving will resume when the block clears.':a.message[1];updateLever();updateDial(mph);drawMini();}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function pause(){if(!state.ended)state.paused=!state.paused}

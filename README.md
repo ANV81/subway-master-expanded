@@ -570,7 +570,8 @@ the existing fallback warning instead of guessing a new anchor.
 Open a station's **Edit** menu, then choose **Platform height** in
 **Platform and track design** for the required physical platform group.
 
-- **Automatic (service type):** low curb for light rail, high platform for
+- **Automatic (service type):** low curb for light rail; high platform for
+  Staten Island Railway (SIRR) even if categorized as light rail, and for
   other rail categories, including commuter rail.
 - **Low curb (approx. 14 in):** a low boarding deck approximately 350 mm
   above the rendered rail head, inspired by low-floor Hudson-Bergen
@@ -586,6 +587,12 @@ no explicit height use the automatic default. The scenery, furnishings
 and the 3D status follow the actual chosen height; rail paths, train
 operations, ridership and save topology are unchanged. This is scenery and
 platform geometry, not a new rolling-stock or accessible boarding model.
+
+Driving stop boards now mark the front of the train near the departure end
+of the serving platform, with the corresponding braking, dwell and door
+target. Reverse trips use the opposite platform end. If clearance or an
+internal cab reversal requires it, the existing safe anchor is retained.
+The map station coordinates and track geometry remain unchanged.
 
 ### Explicit shared running tracks (Drive 3D)
 

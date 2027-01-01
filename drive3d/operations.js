@@ -241,7 +241,7 @@
         train.s+=(speed+v)*.5*dt;train.speed=v;train.accel=v===0?0:accel;
     }
     function createLead(ops,start){
-        const d=ops.route.stopD,trainLength=ops.route.carCount*16.65;
+        const d=ops.route.stopTargets,trainLength=ops.route.carCount*16.65;
         if(ops.route.total-start<trainLength+170)return null;
         // Prefer a stationary train at a platform a safe distance ahead.
         const next=nextSignal(ops,start,null);
@@ -249,14 +249,14 @@
         const min=Math.max(start+trainLength+55,next.s+trainLength+8);
         if(min>=ops.route.total-10)return null;
         const unsafe=front=>ops.conflicts.some(c=>start>=c.a0&&start-trainLength<=c.a1&&front>=c.b0&&front-trainLength<=c.b1);
-        const i=Route.upperStop(ops.route,min);
+        const i=Route.upperTarget(ops.route,min);
         if(i<d.length&&d[i]-start<365&&i<d.length-1&&!ops.route.stops[i].turnback&&!unsafe(d[i]))
             return {s:d[i],speed:0,accel:0,target:i+1,dwell:ops.profile.dwell+5,doors:true,doorAnim:1,active:true,finishing:false,turnbackPending:null};
         const front=Math.min(ops.route.total-5,Math.max(min,start+trainLength+150));
         // Do not initialize a train halfway through a terminal's shared
         // throat or on its returning lane while the player is approaching.
         if(unsafe(front)||ops.route.turnbackStops.some(st=>st.s>start&&Math.abs(front-st.s)<trainLength+135))return null;
-        return {s:front,speed:0,accel:0,target:Route.upperStop(ops.route,front),dwell:0,doors:false,doorAnim:0,active:true,finishing:false,turnbackPending:null};
+        return {s:front,speed:0,accel:0,target:Route.upperTarget(ops.route,front),dwell:0,doors:false,doorAnim:0,active:true,finishing:false,turnbackPending:null};
     }
     function leadConflictStop(ops,lead,player){
         if(!player)return Infinity;
@@ -279,7 +279,7 @@
     function updateReturningLead(ops,lead,dt,player){
         const route=ops.route,c=route.terminalReturn,T=route.total;
         if(lead.returnParked)return;
-        const station=route.stopD[lead.returnIndex],physical=Route.trafficTrackS(route,lead);
+        const station=route.reverseStopTargets[lead.returnIndex],physical=Route.trafficTrackS(route,lead);
         const goal=2*T-Math.max(c.limit,station??c.limit);
         if(goal-lead.s<=1.3&&lead.speed<.28){
             const old=lead.s;lead.s=goal;
@@ -310,7 +310,7 @@
             if((lead.endCabDelay=(lead.endCabDelay??3)-dt)>0)return;
             const c=ops.route.terminalReturn,old=lead.s;
             // The new front is the old rear; retain the occupied track.
-            lead.s=ops.route.total+c.length;lead.returning=true;
+            lead.s=2*ops.route.total-old+c.length;lead.returning=true;
             if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;lead.returning=false;return;}
             lead.finishing=false;lead.returnIndex=ops.route.stopD.length-2;lead.speed=0;lead.accel=0;
             return;
@@ -321,7 +321,7 @@
             if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;return;}
             lead.turnbackPending=null;lead.speed=0;lead.accel=0;return;
         }
-        const d=ops.route.stopD,station=d[lead.target];
+        const d=ops.route.stopTargets,station=d[lead.target];
         if(lead.target>=d.length){lead.active=false;return;}
         if(station-lead.s<=1.3&&lead.speed<.28&&station<=leadConflictStop(ops,lead,player)){
             const old=lead.s;lead.s=station;if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;return;}

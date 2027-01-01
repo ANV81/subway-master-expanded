@@ -451,7 +451,9 @@ for(let s=start;s<end;){
  const hall=(profile.layout==='four'||sharedHall&&profile.layout==='double')&&platforms.length>0&&pa.layout===profile.layout&&pb.layout===profile.layout;
  for(const side of [-1,1]){
     const aa=side<0?leftA:rightA,bb=side<0?leftB:rightB,mm=side<0?left:right;
-    if(junction&&!hall)continue;
+    // Station walls are independent: keep each safe wall, not an entire
+    // wall-free fan. The swept volume still checks every physical rail.
+    if(junction&&!hall&&!station)continue;
     if(route.useNetwork&&(!BNSDriveRoute.platformClear(route,s,aa,1.85)||
        !BNSDriveRoute.platformClear(route,middle,mm,1.85)||!BNSDriveRoute.platformClear(route,e,bb,1.85)))continue;
     const wallSpan=side<0?[-.35,0]:[0,.35];
@@ -584,7 +586,9 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     // in a turnout clearance envelope, or duplicate the platform columns.
     if(sweptStructureClear(s-.19,s+.19,[left,right,roofHeight-.40,roofHeight-.02],[left,right,roofHeight-.40,roofHeight-.02]))box(s,(left+right)/2,roofHeight-.40,right-left,.38,.38,steelDark);
     let column=x=>{let height=roofHeight-.05;if(!sweptStructureClear(s-.32,s+.32,[x-.25,x+.25,-.08,height],[x-.25,x+.25,-.08,height]))return;box(s,x,-.08,.18,height,.26,steel);box(s,x-.13,-.08,.045,height,.43,steelDark);box(s,x+.13,-.08,.045,height,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
-    if(!(route.terminalReturn&&s>=route.terminalReturn.lo-4&&s<=route.terminalReturn.hi+4)&&(!BNSDriveRoute.nearNetworkJunction(route,s,68)||p.layout==='four'&&p.platforms.length)){
+    // A station may be inside the junction envelope. Separator columns
+    // still need individual clearance, not blanket suppression.
+    if(!(route.terminalReturn&&s>=route.terminalReturn.lo-4&&s<=route.terminalReturn.hi+4)&&(!BNSDriveRoute.nearNetworkJunction(route,s,68)||p.layout==='four'&&p.platforms.length||station)){
         for(const x of BNSDriveRoute.separatorColumns(route,s))if(!route.useNetwork||BNSDriveRoute.platformClear(route,s,x,1.85))column(x);
         if(!station){column(left+.2);column(right-.2);}
     }
@@ -1013,6 +1017,8 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
    if(d.labels.length)$('env').textContent+=' · Tracks '+d.labels.join(', ');
    if(d.tracks&&d.tracks!==t||d.bearing!==null&&!design.placed||d.platform!=='auto'&&d.platform!==actual||d.length&&design.actualLength<d.length-4)$('env').textContent+=' (design constrained by geometry)';
  }
+ const constraint=p.station&&route.platformConstraints?.get(p.station.s);
+ if(constraint)$('env').textContent+=constraint.length?' · platform constrained by geometry':' · no clear platform footprint';
  if(route.useNetwork){
    const v=BNSDriveRoute.networkVisit(route,a.s),shared=new Set(route.network.edges[v.lane.edge].services.flat()).size;
    if(BNSDriveRoute.nearNetworkJunction(route,a.s,90))$('env').textContent+=' · junction';

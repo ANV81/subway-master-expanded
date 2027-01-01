@@ -1,10 +1,42 @@
 // Passenger station IDs stay unchanged. These opt-in groups describe
 // physical 3D corridor nodes, including services that pass without stopping.
+var STATION_TERMINAL_LAYOUTS={
+    auto:'Automatic',through:'Through station',single:'Single-track stub',
+    double:'Two-track stub',mixed:'Mixed through / terminal'
+};
+function station_complex_terminal_layout(value){return Object.hasOwn(STATION_TERMINAL_LAYOUTS,value)?value:'auto';}
+function station_complex_copy_group(g){
+    return {name:g.name,level:g.level,...(g.terminalLayout&&g.terminalLayout!=='auto'?{terminalLayout:g.terminalLayout}:{}),services:g.services.map(s=>({...s}))};
+}
+// Interpret a group's actual route visits, not the station's name or
+// service bullet. An end of one service need not be a physical dead end.
+function station_complex_layout_error(station,group){
+    var mode=station_complex_terminal_layout(group.terminalLayout);
+    if(mode==='auto')return '';
+    var through=false,ending=false,arms=new Set();
+    for(var item of group.services){
+        var line=N_lines[item.id],path=line?.draw_map||[],closed=!!line&&loop_is_closed(line),last=path.length-1;
+        for(var i=0;i<path.length;i++)if(path[i]===station){
+            if(closed&&i===last&&path[0]===station)continue;
+            var a=i?path[i-1]:closed?path[last-1]:undefined,b=i<last?path[i+1]:closed?path[1]:undefined;
+            if(a!==undefined&&a!==station)arms.add(a);
+            if(b!==undefined&&b!==station)arms.add(b);
+            if(a!==undefined&&b!==undefined&&a!==b)through=true;
+            else ending=true;
+        }
+    }
+    if(mode==='through'&&!through)return 'Through station needs a continuing route.';
+    if(mode==='mixed'&&!(through&&ending))return 'Mixed layout needs both a continuing and a terminating service.';
+    if((mode==='single'||mode==='double')&&(!ending||through))return 'A buffered stub cannot block a continuing route.';
+    if(mode==='single'&&arms.size!==1)return 'Single-track stub needs one physical approach.';
+    if(mode==='double'&&arms.size<1)return 'Two-track stub needs an approach.';
+    return '';
+}
 function station_complex_valid(groups) {
     if (!Array.isArray(groups) || groups.length > 32) return false;
     var seen = new Set();
     return groups.every(g => g && typeof g.name === 'string' && g.name.trim().length > 0 &&
-        g.name.length <= 80 && Number.isInteger(g.level) && Math.abs(g.level) <= 3 &&
+        g.name.length <= 80 && (g.terminalLayout===undefined||Object.hasOwn(STATION_TERMINAL_LAYOUTS,g.terminalLayout)) && Number.isInteger(g.level) && Math.abs(g.level) <= 3 &&
         Array.isArray(g.services) && g.services.length > 0 && g.services.every(s => {
             if (!s || !Number.isInteger(s.id) || s.id < 0 || typeof s.name !== 'string' ||
                 !s.name || seen.has(s.id)) return false;
@@ -50,19 +82,14 @@ function station_complex_suggest(entries) {
 }
 
 function station_complex_live_groups(station, entries) {
-    return (station.platform_groups || []).map(g => ({name:g.name,level:g.level,
-        services:g.services.filter(s => entries.get(s.id)?.name === s.name).map(s=>({...s}))
-    })).filter(g => g.services.length);
+    return (station.platform_groups || []).map(g => station_complex_copy_group({...g,services:g.services.filter(s => entries.get(s.id)?.name === s.name)})).filter(g => g.services.length);
 }
 
-// A compact popup exposes Edit only where a physical platform grouping
-// can be configured, including one stopping service plus a passing service.
+// Even a single-service station can have a physical terminal layout.
 function station_complex_can_edit(station) {
-    if(station.platform_groups?.length||station.lines.length>=2)return true;
-    var count=0;
+    if(station.platform_groups?.length||station.lines.length>=1)return true;
     for(var line of N_lines){
-        if(!line||line.name==='N/A'||!Array.isArray(line.draw_map)||!line.draw_map.includes(station.id))continue;
-        if(++count>=2)return true;
+        if(line&&line.name!=='N/A'&&Array.isArray(line.draw_map)&&line.draw_map.includes(station.id))return true;
     }
     return false;
 }
@@ -103,7 +130,7 @@ function station_complex_topology() {
         var nodes = new Map(); aliases.set(id,nodes);
         for (var g of groups) {
             var node = next++;
-            info.set(node,{station:id,level:g.level});
+            info.set(node,{station:id,level:g.level,...(!station_complex_layout_error(id,g)&&g.terminalLayout?{terminalLayout:g.terminalLayout}:{})});
             for (var s of g.services) nodes.set(s.id,node);
         }
     }
@@ -124,7 +151,11 @@ function station_complex_close() {
 function station_complex_open(id, stationOnly=false) {
     if (!can_start_game() || !N_game_started) return;
     var rows = station_complex_audit();
-    if (Number.isInteger(id) && !rows.some(r=>r.id===id)) return;
+    if (Number.isInteger(id) && !rows.some(r=>r.id===id)){
+        var entries=station_complex_index().get(id);
+        if(!entries?.size)return;
+        rows.push({id,name:N_stations[id].name,entries,suggested:station_complex_suggest(entries),configured:false});
+    }
     cancel_pending_transfer();
     map.closePopup();
     stationOnly=stationOnly&&Number.isInteger(id);
@@ -174,7 +205,8 @@ function station_complex_select() {
 function station_complex_render() {
     var ed=station_complex_editor;if(!ed)return;
     var list=document.getElementById('station-complex-groups'), services=document.getElementById('station-complex-services');
-    list.replaceChildren(); services.replaceChildren();
+    var layouts=document.getElementById('station-complex-layouts');
+    list.replaceChildren(); services.replaceChildren();layouts.replaceChildren();
     var status=document.getElementById('station-complex-status');
     status.textContent=ed.row?(ed.row.configured?'Saved groups loaded.':'Automatic layout. Suggested groups only; review before applying.'):'No multi-service station complexes yet.';
     document.getElementById('station-complex-apply').disabled=!ed.row;
@@ -191,6 +223,13 @@ function station_complex_render() {
         for(var v=-3;v<=3;v++)level.add(new Option(v===0?'Level 0':('Level '+(v>0?'+':'')+v),v));
         level.value=String(g.level);
         row.append(number,name,level);list.append(row);
+        var layoutRow=document.createElement('label');layoutRow.className='complex-service';
+        var groupLabel=document.createElement('span');groupLabel.textContent=g.name;
+        $(name).on('input change',()=>groupLabel.textContent=name.value||'Group '+(i+1));
+        var layout=document.createElement('select');layout.setAttribute('aria-label','Group '+(i+1)+' terminal layout');
+        for(var [key,caption] of Object.entries(STATION_TERMINAL_LAYOUTS))layout.add(new Option(caption,key));
+        layout.value=station_complex_terminal_layout(g.terminalLayout);
+        layoutRow.append(groupLabel,layout);layouts.append(layoutRow);
     });
     for(var e of ed.row.entries.values()){
         var row=document.createElement('label');row.className='complex-service';
@@ -209,13 +248,14 @@ function station_complex_read_draft() {
     var ed=station_complex_editor;
     if(!ed?.row)return null;
     var rows=[...document.querySelectorAll('#station-complex-groups .complex-group')];
-    var selections=[...document.querySelectorAll('#station-complex-services select')];
-    if(rows.length!==ed.groups.length||selections.length!==ed.row.entries.size)return null;
+    var selections=[...document.querySelectorAll('#station-complex-services select')],layouts=[...document.querySelectorAll('#station-complex-layouts select')];
+    if(rows.length!==ed.groups.length||layouts.length!==rows.length||selections.length!==ed.row.entries.size)return null;
     var groups=[], assignments=new Map(), seen=new Set();
     for(var row of rows){
         var name=row.querySelector('input'), level=row.querySelector('select');
         if(!name||!level||level.value===''||!Number.isInteger(Number(level.value))||Math.abs(Number(level.value))>3)return null;
-        groups.push({name:name.value,level:Number(level.value),services:[]});
+        var mode=layouts[groups.length].value;if(!Object.hasOwn(STATION_TERMINAL_LAYOUTS,mode))return null;
+        groups.push({name:name.value,level:Number(level.value),...(mode!=='auto'?{terminalLayout:mode}:{}),services:[]});
     }
     for(var select of selections){
         var id=Number(select.dataset.serviceId), group=Number(select.value);
@@ -263,6 +303,10 @@ function initialize_station_complex_editor(){
         var groups=draft.filter(g=>g.services.length).map(g=>({...g,name:g.name.trim()}));
         if(!station_complex_valid(groups)){
             $('#station-complex-status').text('Every occupied group needs a valid name.');return;
+        }
+        for(var g of groups){
+            var error=station_complex_layout_error(ed.row.id,g);
+            if(error){$('#station-complex-status').text(g.name+': '+error);return;}
         }
         N_stations[ed.row.id].platform_groups=groups;
         N_stations[ed.row.id].generate_popup();

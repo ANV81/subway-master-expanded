@@ -86,7 +86,7 @@ class Station {
             "id": this.id,
             "active": this.active
         };
-        if (this.active && this.platform_groups?.length) json.platform_groups = this.platform_groups.map(g=>({name:g.name,level:g.level,services:g.services.map(s=>({...s}))}));
+        if (this.active && this.platform_groups?.length) json.platform_groups = this.platform_groups.map(station_complex_copy_group);
         return json;
     }
 

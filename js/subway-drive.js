@@ -243,8 +243,8 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
     return {edges,visits,links,stationServices:[...stationServices],
-        terminalFans:[...nodes.keys()].filter(id=>category==='subway'&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
-        complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level])};
+        terminalFans:[...nodes.keys()].filter(id=>(category==='subway'||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
+        complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level,...(v.terminalLayout?[v.terminalLayout]:[])])};
 }
 
 // Terminal markings are tied to actual served itinerary visits, not just
@@ -280,7 +280,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
     if (!edges || !edges.length) return null;
     var topology=typeof station_complex_topology==='function'?station_complex_topology():{node:id=>id,info:new Map()};
     var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology);
-    function physical(id){var node=topology.node(id,line.id);return node===id?{}:{node,level:topology.info.get(node).level};}
+    function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{})};}
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);
@@ -357,7 +357,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
 
     var physicalTurnbacks=drive3d_mark_terminal_visits(line,stops,partSpans,network);
 
-    function physicalTerminal(st){var id=st.node??st.id;return network.stub(id)||get_route_category(line)==='subway'&&network.terminalFan(id);}
+    function physicalTerminal(st){var id=st.node??st.id,mode=topology.info.get(id)?.terminalLayout;return mode!=='through'&&mode!=='mixed'&&(network.stub(id)||(get_route_category(line)==='subway'||mode==='double')&&network.terminalFan(id));}
 
     // Copy only plain serializable values. The simulator receives no Line,
     // Station, Leaflet objects, demand data, or access to game mutations.

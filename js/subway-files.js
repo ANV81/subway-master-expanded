@@ -186,7 +186,7 @@ function load_game_json(data) {
     data.stations.forEach(function(d) {
         var station = new Station(d.lat, d.lng, d.name, d.info);
         station.active = d.active;
-        if (d.platform_groups?.length) station.platform_groups = d.platform_groups.map(g=>({name:g.name,level:g.level,services:g.services.map(s=>({...s}))}));
+        if (d.platform_groups?.length) station.platform_groups = d.platform_groups.map(station_complex_copy_group);
         var info = d.info.split("<br />");
         station.borough = info[0] || "None";
         station.neighborhood = info[1] || "None";

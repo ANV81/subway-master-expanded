@@ -813,7 +813,7 @@ function syncTerminalTrackControl(failed=false){
     $('terminal-track-status').textContent=failed?' · unchanged':pending?' · queued':'';
 }
 function terminalCanHaveTwo(term,trainLength){
-    return !!term&&term.length>=trainLength+10&&term.reach-term.length>=47;
+    return !!term&&(!term.layout||term.layout==='auto')&&term.length>=trainLength+10&&term.reach-term.length>=47;
 }
 function affectedTerminalZones(){
     return ops.terminals.filter(z=>terminalCanHaveTwo(route.network?.terminals.get(z.st.node??z.st.id),route.carCount*16.65));
@@ -966,6 +966,9 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count===2&&a.s>=z.enter&&a.s<=z.exit);
  $('env').textContent=(p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='cut'?'Open cut':p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · 4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
  if(terminalZone)$('env').textContent='Two-track terminal · Track '+(1+(a.berths?.[terminalZone.st.s]||0))+' · approx.';
+ const savedLayout=p.station&&route.terminalLayouts?.get(p.station.node);
+ const layoutNames={auto:'Automatic geometry',through:'Through station',single:'Single-track stub',double:'Two-track stub',mixed:'Mixed terminal'};
+ if(savedLayout)$('env').textContent+=' · '+layoutNames[savedLayout.actual]+(savedLayout.requested!==savedLayout.actual?' (layout fallback)':'');
  if(route.useNetwork){
    const v=BNSDriveRoute.networkVisit(route,a.s),shared=new Set(route.network.edges[v.lane.edge].services.flat()).size;
    if(BNSDriveRoute.nearNetworkJunction(route,a.s,90))$('env').textContent+=' · junction';

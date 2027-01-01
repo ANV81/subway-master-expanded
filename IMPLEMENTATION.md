@@ -1417,3 +1417,60 @@ groups only where appropriate. No private custom map is bundled.
 - Reciprocal light-rail station junctions use a two-sided legal-movement graph instead of a service-name exception. Shared leads have a common tangent; both directions offset the same curve by half the 4 m centre spacing. Rendering emits each shared lead once. Alternate headings and shorter leads are attempted when local geography is tight.
 - All-ending light-rail hubs may share two buffered terminal tracks when their approach geometry fits. Same-mode connected approaches are considered transitively while the render neighbourhood remains bounded. No through links or stations are manufactured.
 - Added synthetic multi-arm, terminal, spacing, and curvature regression coverage. See `docs/drive3d-track-standard.md` for simulator dimensions and fallback policy.
+
+## Physical platform design (station editor)
+
+The station's existing Edit menu retains transactional per-group settings.
+An optional `design` record in each platform group stores platform type
+(automatic, side or island), desired track count (automatic or one to four),
+track labels, desired platform length in metres, compass bearing and lateral
+offset. A separate unbuffered service-terminal type is available for a
+passenger service end that is not to receive buffer stops. Old saves, existing
+passenger station IDs, service sequences and scoring are unchanged.
+
+Drive 3D can place and widen a proved pair of rails using a straight platform
+lead and radius-checked transitions to the mapped approaches. Separate
+explicitly positioned groups at the same station are included in the bounded
+neighbourhood without creating new legal connections. Island and side decks
+use actual rail cross-sections; neighbouring positioned decks are rendered
+with clearance checks. For larger/more complex track counts the existing
+inferred rail network remains authoritative; a requested count is not a
+license to invent service edges or switches. The 3D status shows the actual
+configuration and flags geometrically constrained requests. The station
+footprint, bearing and length may fall back on tight or incompatible
+approaches, and specialized source-informed corridors retain precedence.
+Track labels identify configured groups and supported two-berth terminal
+assignments; they are not surveyed track IDs, and the editor does not provide
+an arbitrary interlocking/yard designer or full station-wide AI dispatch.
+
+Regression coverage includes valid/invalid track labels, save/reload,
+unapplied changes, independent station groups, actual island/side deck
+clearance in both directions, unbuffered ends and unsupported track-count
+fallback.
+
+
+## Running-track sharing and open-cut preview
+
+The existing Follow Existing Tracks editor accepts an optional
+`running_tracks: "shared"` field on saved follow, branch and chain locks.
+The Drive 3D exporter applies this only to the actual compatible reference
+edges inside each lock (not geometry-only connectors) and only in
+directions both services use. Connected target/reference groups follow the
+reference track assignment after automatic local/express inference. Other
+service partitions and passenger itineraries are unchanged. A new request
+with incompatible categories or separate configured physical platform
+groups is rejected transactionally; subsequent group edits take precedence
+and inconsistent edges are excluded with a warning in the saved section
+list. Old alignments have automatic inference. Explicit sharing selects the
+network renderer where the route would otherwise use a curated cross-section.
+This is a shared-lane model, not arbitrary yard signalling or new train
+dispatch logic.
+
+Open cut is a live scenery override at an illustrative 4.5 m below street
+level, with daylight, retaining walls and exposed rails. The route,
+stopping sequence and train's current progress are preserved. Adjacent
+network branches do not get underground tunnel roofs in this mode, and
+ground slabs are clearance-checked over the actual rail approaches.
+Regression tests cover live mode changes, sharing on bounded stretches,
+both directions, multiple reference chains and transitive sharing,
+independent stops, serialization and incompatible platform groups.

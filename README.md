@@ -247,7 +247,9 @@ matched anchors or category-based defaults. Subway, elevated, viaduct,
 open-cut, embankment and at-grade stations influence the generated scene.
 The MTA data describes structures at stations, not surveyed rail elevations,
 so the interstation grades, portals, streets, buildings and platforms remain
-illustrative. Underground, Elevated and Surface overrides remain available.
+illustrative. Underground, Elevated, Surface and Open cut overrides remain available.
+Change the scenery preview during a drive without restarting the service;
+Open cut exposes the recessed track and retaining walls to daylight.
 The data is local and no API requests are needed during driving. To update the
 reference, optionally run `python tools/build-drive3d-structures.py` with
 internet access.
@@ -562,6 +564,30 @@ serving it keeps that physical subdivision. These edits survive save/reload.
 Adding a service to an existing off-route station affects only that service.
 Removing an original alignment anchor or reference junction still produces
 the existing fallback warning instead of guessing a new anchor.
+
+### Explicit shared running tracks (Drive 3D)
+
+Open **Follow Existing Tracks**, choose the service and its From / To
+anchors, and select a reference. Choose **Same running tracks** under
+Running tracks, then apply. Follow and branch can set separate join and
+leave stations; Chain multiple routes applies sharing to each followed
+reference stretch, not to the connecting curves. Use multiple saved
+sections to change which service is shared at different points. Existing
+alignments default to Automatic (local / express), as before.
+
+This overrides inferred local/express track assignment on the selected
+physical edges in both supported directions, without changing either
+service's stops. Compatible services in the same transit category can
+share tracks, including at pass-through stations. Use the same physical
+platform group where the services share a station; independent groups
+are not silently merged. To change back, edit the saved section and
+choose Automatic. Save the game to retain the setting. Existing
+custom Loop / Travel Path itineraries use their own editor; this control
+does not modify those itineraries.
+
+Explicit sharing uses the physical network model instead of specialized
+source-informed track cross-sections when necessary. Scene grades and
+structures remain illustrative.
 
 ### Alignment maintenance
 

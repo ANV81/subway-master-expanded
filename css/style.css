@@ -1220,3 +1220,9 @@ textarea.station-name-edit {
 
 #station-complex-search {width:100%; box-sizing:border-box; margin:4px 0;}
 #station-complex-dialog .complex-review {display:block; margin:5px 0 9px;}
+
+#station-complex-designs .complex-design {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;border:1px solid #65818b;border-radius:5px;padding:10px;margin:8px 0;min-width:0}
+#station-complex-designs legend {font-weight:bold;padding:0 6px}
+#station-complex-designs label {display:grid;gap:3px;min-width:0}
+#station-complex-designs input,#station-complex-designs select {min-width:0;width:100%;box-sizing:border-box}
+@media(max-width:480px){#station-complex-designs .complex-design {grid-template-columns:1fr}}

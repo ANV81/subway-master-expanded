@@ -71,11 +71,17 @@ run('state.s=stopD[1];state.speed=0;handleDoors();state.doorAnim=1;cameraMode("s
 assert(run('state.doors&&state.notch===0'));
 run('handleDoors();setNotch(3)');assert.equal(run('state.notch'),0);
 run('state.doorAnim=0;setNotch(3)');assert.equal(run('state.notch'),3);
-for (const terrain of ['tunnel','elevated','surface','auto']){
-    const before=capture.deleted;elem('terrain').value=terrain;elem('terrain').onchange();
+assert(read('index.html').includes('<option value="open_cut">Open cut</option>'));
+for (const terrain of ['tunnel','elevated','surface','open_cut','auto']){
+    const before=capture.deleted, live=run('JSON.stringify([state.s,state.speed,state.target,stopD])');elem('terrain').value=terrain;elem('terrain').onchange();
+    assert.equal(run('JSON.stringify([state.s,state.speed,state.target,stopD])'),live,'Scenery mode must not restart the drive');
     assert(capture.deleted>before);
     assert(run('chunkCache.size<=MAX_SCENE_CHUNKS'));
     assert.equal(run('route.terrain'),terrain);
+    if(terrain==='open_cut'){
+        assert(run("sceneProfile(state.s).kind==='cut'&&sceneDay(state.s)===1&&elevation(state.s)===-4.5&&BNSDriveRoute.surfaceMode(route,state.s)"));
+        assert.match(elem('env').textContent,/Open cut/);
+    }
 }
 // Enable mixed traffic and force a stationary leading train in the next
 // block. The player must not pass its red signal even with power held.
@@ -156,6 +162,13 @@ for(const [position,kind,layout] of [
     assert(capture.draws.length>1);
     if(kind==='water')assert(run('Array.from(chunkCache.values()).some(ch=>{let a=ch.buffer.data;for(let i=9;i<a.length;i+=STRIDE)if(a[i]===15)return true;return false})'));
 }
+// Explicit open-cut scenery preserves the existing multi-track cross-section.
+const aPosition=run('state.s');
+run('state.s=route.landmarks.find(s=>s.name==="Shepherd Av").s;state.target=BNSDriveRoute.upperStop(route,state.s)');
+elem('terrain').value='open_cut';elem('terrain').onchange();
+assert(run("sceneProfile(state.s).kind==='cut'&&sceneProfile(state.s).layout==='four'&&sceneDay(state.s)===1"));
+elem('terrain').value='auto';elem('terrain').onchange();
+run('state.s='+aPosition+';state.target=BNSDriveRoute.upperStop(route,state.s)');
 run('state.speed=0;handleDoors()');
 assert.equal(run('state.doors'),false,'Cannot board at passed local station');
 run('updateUI()');
@@ -219,10 +232,14 @@ assert(run('route.useNetwork&&route.network.lanes.size===6&&route.network.edges.
 assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
 assert(run('networkWanted(state.s,1).some(c=>c.pieces.some(p=>p.lane.edge===2))'),'Unselected branch renders within the spatial range');
 assert(run('route.network.stitched.length===4'));
-for(const terrain of ['surface','tunnel','elevated','auto']){
+for(const terrain of ['surface','tunnel','elevated','open_cut','auto']){
  elem('terrain').value=terrain;elem('terrain').onchange();
  assert(run('networkCache.size>0&&networkCache.size<=MAX_NETWORK_CHUNKS'));
  assert(capture.draws.length>1);
+ if(terrain==='open_cut'){
+    assert(run("sceneProfile(state.s).kind==='cut'&&sceneDay(state.s)===1&&route.useNetwork"));
+    assert(run("(()=>{const old=scene;scene=[];const lane=route.network.edges[2].lanes[0];networkRailPiece({lane,lo:100,hi:104});const clear=!scene.some((v,i)=>i%STRIDE===9&&v===16);scene=old;return clear})()"),'Unselected open-cut branch must not emit a tunnel roof');
+ }
 }
 // A narrow branch fan at a served station must not spawn two
 // overlapping running-rail meshes or carry the platform over a branch.
@@ -589,6 +606,7 @@ assert.equal(model.build({...base,terminalEnds:{end:false}}).terminalReturn,null
 }
 require('./test-drive3d-platform-fans')(run,sandbox);
 require('./test-drive3d-track-standard')(run,sandbox);
+require('./test-station-design');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 4 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

@@ -548,6 +548,7 @@ function reset_line_slot(line) {
   line.connector_parent = null;
   line.category = 'unassigned';
   delete line.appearance_customized;
+  delete line.drive_fleet;
 }
 
 function select_default_line() {

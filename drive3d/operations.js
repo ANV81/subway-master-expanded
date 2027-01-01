@@ -38,7 +38,7 @@
     // are intentionally separate. Grade-separated crossings are separate.
     function physicalConflicts(route){
         if(!route.useNetwork&&!route.closed)return [];
-        const STEP=2.5,R=3.8,CELL=5,grid=new Map(),pairs=new Map(),L=route.carCount*16.65;
+        const STEP=2.5,R=3.8,CELL=5,grid=new Map(),pairs=new Map(),L=route.trainLength;
         const terminal=route.turnbackStops.filter(st=>st.bufferStop&&route.useNetwork).map(st=>{
             const a=Route.networkVisit(route,Math.max(0,st.s-.001)),b=Route.networkVisit(route,Math.min(route.total,st.s+.001));
             const ar=a.lane.terminalApproaches[1],br=b.lane.terminalApproaches[0];
@@ -70,7 +70,7 @@
     }
     function terminalZones(route){
         if(!route.useNetwork)return [];
-        const L=route.carCount*16.65;
+        const L=route.trainLength;
         return route.turnbackStops.filter(st=>st.bufferStop).map(st=>{
             const term=route.network.terminals.get(st.node??st.id);
             const a=Route.networkVisit(route,Math.max(0,st.s-.001)),b=Route.networkVisit(route,Math.min(route.total,st.s+.001));
@@ -103,28 +103,32 @@
     function physicalOverlap(route,a,b){
         if(!a||!b?.active)return false;
         const pose=(train,s)=>Route.trafficPoseAt(route,train,s);
-        const p=pose(a,a.s),q=pose(b,b.s),L=route.carCount*16.65;
+        const p=pose(a,a.s),q=pose(b,b.s),L=route.trainLength;
         if(Math.hypot(p.x-q.x,p.z-q.z)>2*L+20)return false;
         function cars(t){
             const arr=[];
-            for(let i=0;i<route.carCount;i++){
-                const mid=t.s-8.15-i*16.65,c=pose(t,mid),u=pose(t,mid-6.7),v=pose(t,mid+6.7),n=Math.hypot(v.x-u.x,v.z-u.z)||1;
-                arr.push({x:c.x,z:c.z,y:Route.elevation(route,Route.trafficTrackS(route,t,mid)),fx:(v.x-u.x)/n,fz:(v.z-u.z)/n});
+            for(const {unit,offset} of Route.fleet.unitsFor(route,t)){
+                const mid=t.s-offset,c=pose(t,mid),u=pose(t,mid-unit.poseHalf),v=pose(t,mid+unit.poseHalf),n=Math.hypot(v.x-u.x,v.z-u.z)||1;
+                arr.push({x:c.x,z:c.z,y:Route.elevation(route,Route.trafficTrackS(route,t,mid)),fx:(v.x-u.x)/n,fz:(v.z-u.z)/n,
+                    halfLength:unit.bodyLength/2,halfWidth:unit.width/2+(unit.legacy?0:.08),height:unit.height});
             }
             return arr;
         }
         for(const u of cars(a))for(const v of cars(b)){
-            if(Math.abs(u.y-v.y)>3.55||Math.hypot(u.x-v.x,u.z-v.z)>18)continue;
+            if(u.y-v.y>v.height||v.y-u.y>u.height||
+                Math.hypot(u.x-v.x,u.z-v.z)>Math.hypot(u.halfLength,u.halfWidth)+Math.hypot(v.halfLength,v.halfWidth)+1.2)continue;
             const axes=[[u.fx,u.fz],[-u.fz,u.fx],[v.fx,v.fz],[-v.fz,v.fx]];
-            if(axes.every(([x,z])=>Math.abs((u.x-v.x)*x+(u.z-v.z)*z)<
-                8.25*(Math.abs(u.fx*x+u.fz*z)+Math.abs(v.fx*x+v.fz*z))+
-                1.47*(Math.abs(-u.fz*x+u.fx*z)+Math.abs(-v.fz*x+v.fx*z))))return true;
+            const projected=(c,x,z)=>c.halfLength*Math.abs(c.fx*x+c.fz*z)+c.halfWidth*Math.abs(-c.fz*x+c.fx*z);
+            if(axes.every(([x,z])=>Math.abs((u.x-v.x)*x+(u.z-v.z)*z)<projected(u,x,z)+projected(v,x,z)))return true;
         }
         return false;
     }
     function build(route){
         const profile={...PROFILES[route.category]||PROFILES.unassigned};
-        const spacing=Math.max(150,route.carCount*16.65+50);
+        if(route.fleet.speed)profile.max=Math.min(profile.max,route.fleet.speed);
+        if(route.fleet.accel)profile.accel=route.fleet.accel;
+        if(route.fleet.brake)profile.brake=route.fleet.brake;
+        const spacing=Math.max(150,route.trainLength+50);
         const n=Math.ceil(route.total/STEP)+1;
         const limits=new Float32Array(n),envelope=new Float32Array(n);
         for(let i=0;i<n;i++){
@@ -152,7 +156,7 @@
             const c=ops.route.terminalReturn;
             return c&&Route.trafficTrackS(ops.route,lead,lead.s-c.length)>c.lo&&boundary<=c.hi&&boundary+ops.spacing>=c.lo?'stop':'clear';
         }
-        const rear=lead.s-ops.route.carCount*16.65,front=lead.s;
+        const rear=lead.s-ops.route.trainLength,front=lead.s;
         const occupied=(a,b)=>front>=a && rear<b;
         if(occupied(boundary,boundary+ops.spacing))return 'stop';
         if(occupied(boundary+ops.spacing,boundary+2*ops.spacing))return 'caution';
@@ -176,7 +180,7 @@
         }else if(lead&&lead.active){
             // Protect the rear of the leading train even on a very short
             // block or when it is in the same block as the player.
-            stop=lead.s-ops.route.carCount*16.65-25;
+            stop=lead.s-ops.route.trainLength-25;
             const c=ops.route.terminalReturn;
             if(c&&lead.s>=c.lo)stop=Math.min(stop,c.lo-10);
             let separate=false;
@@ -191,7 +195,7 @@
                 else if(different&&s>z.st.s&&s<=z.parkedTo){separate=true;stop=z.parkedTo;}
                 else if(s<z.enter)stop=Math.min(stop,z.enter-1);
             }
-            const L=ops.route.carCount*16.65;
+            const L=ops.route.trainLength;
             for(const c of ops.conflicts){
                 if(s<c.a0&&lead.s>=c.a0&&lead.s-L<=c.b1)stop=Math.min(stop,c.a0-1);
             }
@@ -241,7 +245,7 @@
         train.s+=(speed+v)*.5*dt;train.speed=v;train.accel=v===0?0:accel;
     }
     function createLead(ops,start){
-        const d=ops.route.stopTargets,trainLength=ops.route.carCount*16.65;
+        const d=ops.route.stopTargets,trainLength=ops.route.trainLength;
         if(ops.route.total-start<trainLength+170)return null;
         // Prefer a stationary train at a platform a safe distance ahead.
         const next=nextSignal(ops,start,null);
@@ -260,7 +264,7 @@
     }
     function leadConflictStop(ops,lead,player){
         if(!player)return Infinity;
-        let stop=Infinity,L=ops.route.carCount*16.65;
+        let stop=Infinity,L=ops.route.trainLength;
         for(const z of ops.terminals){
             if(!inside(player,z)&&!(player.berths?.[z.st.s]!==undefined&&player.s>=z.enter-26&&player.s<z.enter))continue;
             for(const other of ops.terminals){
@@ -310,15 +314,15 @@
             if((lead.endCabDelay=(lead.endCabDelay??3)-dt)>0)return;
             const c=ops.route.terminalReturn,old=lead.s;
             // The new front is the old rear; retain the occupied track.
-            lead.s=2*ops.route.total-old+c.length;lead.returning=true;
-            if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;lead.returning=false;return;}
+            lead.s=2*ops.route.total-old+c.length;lead.returning=true;lead.consistReversed=!lead.consistReversed;
+            if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;lead.returning=false;lead.consistReversed=!lead.consistReversed;return;}
             lead.finishing=false;lead.returnIndex=ops.route.stopD.length-2;lead.speed=0;lead.accel=0;
             return;
         }
         if(lead.turnbackPending!=null){
             if((lead.turnbackDelay-=dt)>0)return;
-            const old=lead.s;lead.s=Route.turnbackDeparture(ops.route,lead.turnbackPending,lead.s);
-            if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;return;}
+            const old=lead.s;lead.s=Route.turnbackDeparture(ops.route,lead.turnbackPending,lead.s);lead.consistReversed=!lead.consistReversed;
+            if(player&&physicalOverlap(ops.route,player,lead)){lead.s=old;lead.consistReversed=!lead.consistReversed;return;}
             lead.turnbackPending=null;lead.speed=0;lead.accel=0;return;
         }
         const d=ops.route.stopTargets,station=d[lead.target];

@@ -139,6 +139,9 @@ function load_game_json(data) {
         // Explicit saved categories win; built-in default values are authored
         // in initialize_game_state. Untyped custom lines remain unassigned.
         if (valid_route_category(d.category)) line.category = d.category;
+        // Unknown future fleet IDs safely restore the classic train.
+        if (BNSDriveFleet.valid(d.drive_fleet)) line.drive_fleet=d.drive_fleet;
+        else delete line.drive_fleet;
         line.stations = d.stations.filter(function(sid, index, ids) {
             return data.stations[sid].active && ids.indexOf(sid) === index;
         });

@@ -78,7 +78,7 @@ module.exports=function testPlatformFans(run,sandbox){
         assert.equal(cellBuffers.length,2,'The two buffers appear once in the spatial meshes');
         if(start){
             const nose=model.turnbackDeparture(r,0),scale=n.visits[0].lane.length/(n.visits[0].hi-n.visits[0].lo);
-            assert(nose>0&&(nose-r.trackStart)*scale>r.carCount*16.65,'Spawn the entire departing train inside the terminal');
+            assert(nose>0&&(nose-r.trackStart)*scale>r.trainLength,'Spawn the entire departing train inside the terminal');
         }else{
             assert.equal(Math.round(r.trackEnd-r.total),26);
             assert(r.terminalReturn,'A sufficiently long clear approach supports returning traffic');

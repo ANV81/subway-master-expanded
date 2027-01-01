@@ -54,6 +54,7 @@
     <script src='js/subway-data.js'></script>
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
+    <script src="js/drive-fleet.js"></script>
     <script src="js/subway-drive.js"></script>
     <script src="js/subway-station-complex.js"></script>
     <script src="js/subway-track-alignment.js"></script>
@@ -98,6 +99,11 @@
                 <div id="trip-trace-drive-departure" hidden>
                     <label for="trip-trace-drive-start">Drive 3D departure</label>
                     <select id="trip-trace-drive-start" disabled></select>
+                </div>
+                <div id="trip-trace-fleet-fields" hidden>
+                    <label for="trip-trace-fleet">Drive 3D fleet</label>
+                    <select id="trip-trace-fleet" disabled></select>
+                    <small id="trip-trace-fleet-info" aria-live="polite"></small>
                 </div>
                 <div id="trip-trace-loop-fields" hidden>
                     <label for="trip-trace-loop-start">Trace starting station</label>

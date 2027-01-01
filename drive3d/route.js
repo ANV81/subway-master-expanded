@@ -1,10 +1,11 @@
 /* BNS Drive 3D: immutable route snapshot / metric path model. No DOM or game globals. */
 (function (root, factory) {
     var api = factory(typeof module === 'object' && module.exports ? require('./station-structures') : root.BNSStationStructures || [],
-        typeof module === 'object' && module.exports ? require('../js/track-standard') : root.BNSTrackStandard);
+        typeof module === 'object' && module.exports ? require('../js/track-standard') : root.BNSTrackStandard,
+        typeof module === 'object' && module.exports ? require('../js/drive-fleet') : root.BNSDriveFleet);
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.BNSDriveRoute = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures,Standard) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures,Standard,Fleet) {
     'use strict';
     const RAD = Math.PI / 180, clamp = (n, a, b) => Math.min(b, Math.max(a, n));
     const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -473,7 +474,7 @@
             if(a.lanes.length!==1||b.lanes.length!==1)continue;
             const l=a.lanes[0],r=b.lanes[0],before=l.to===node?l:r,after=before===l?r:l;
             if(before.to!==node||after.from!==node||!stitched.some(([u,v])=>u===before.id&&v===after.id))continue;
-            const shortest=Math.min(before.length,after.length),length=Math.min((PLATFORM_HALF[category]||42)+4,shortest*.28),
+            const shortest=Math.min(before.length,after.length),length=Math.min(Math.max(PLATFORM_HALF[category]||42,(trainLength+6)/2)+4,shortest*.28),
                 reach=Math.min(shortest*.46,length+150),p=nodePositions.get(node);
             if(reach<55||reach<=length+8)continue;
             const [fx,fz]=unit(before.tangent[1][0]+after.tangent[0][0],before.tangent[1][1]+after.tangent[0][1]);
@@ -712,7 +713,7 @@
             if(signs.some(v=>Math.abs(v)<.25)||ids.length===2&&signs[0]*signs[1]>=0)continue;
             const half=d.platform==='island'?4.12:HALF_SPACING,shortest=Math.min(...ids.map(i=>edges[i].length));
             let selected=null;
-            const want=Math.min((d.length||2*(PLATFORM_HALF[category]||42))/2,shortest*.24);
+            const want=Math.min((d.length||2*Math.max(PLATFORM_HALF[category]||42,(trainLength+6)/2))/2,shortest*.24);
             // An ending corridor can consume more of its final approach
             // when no other station footprint is authored at the far end.
             const far=ids.length===1?(edges[ids[0]].a===node?edges[ids[0]].b:edges[ids[0]].a):null;
@@ -790,7 +791,7 @@
             // spacing and deduplicated leads are stronger than inference.
             const fitted=groups.flatMap(g=>g.members.filter(e=>e.lane.leads[e.side]?.curve).map(e=>({g,e})));
             const shortest=Math.min(...ids.map(i=>edges[i].length)),
-                maximum=Math.min((PLATFORM_HALF[category]||88)+4,shortest*.32),
+                maximum=Math.min(Math.max(PLATFORM_HALF[category]||88,(trainLength+6)/2)+4,shortest*.32),
                 minimum=Math.min(maximum,Math.max(24,trainLength/2+4));
             if(maximum<24)continue;
             const preferred=unit(...ids.reduce(([x,z],i)=>{const v=outward(node,i),sign=signs.get(i);return [x+v[0]*sign,z+v[1]*sign];},[0,0]));
@@ -939,7 +940,7 @@
         let chosen=null,stChosen=null;
         for(const st of route.turnbackStops){
             const at=st.s,term=route.network.terminals.get(st.node??st.id);
-            if(Math.abs(anchor-at)>Math.max(160,(term?.reach||0)+route.carCount*16.65+20))continue;
+            if(Math.abs(anchor-at)>Math.max(160,(term?.reach||0)+route.trainLength+20))continue;
             const arriving=at>0&&anchor<=at, v=networkVisit(route,arriving?at-.00001:at+.00001);
             if(arriving&&s>=at||!arriving&&s<=at){chosen=v;stChosen=st;break;}
             if(term?.count===2&&berths?.[at]===1&&s>=v.lo-.001&&s<=v.hi+.001){chosen=v;stChosen=st;break;}
@@ -974,7 +975,7 @@
     function terminalReturnPlan(route){
         const partial=route.partialEnd?.stubs.every(l=>l.slot===1)?route.partialEnd:null;
         if(route.closed||!route.terminalEnds.end&&!partial||!['subway','light_rail','commuter_rail'].includes(route.category))return null;
-        const T=route.total,L=route.carCount*16.65-.30,previous=route.stopD.at(-2);
+        const T=route.total,L=route.trainLength-.30,previous=route.stopD.at(-2);
         let hi=T-Math.max(L+18,112);
         if(route.fanEnd){
             const v=route.network.visits.at(-1);
@@ -1020,14 +1021,14 @@
             // The same two buffer tips serve arriving and departing trains.
             // Put a departing consist completely inside the platform,
             // rather than extending fictitious rails behind its rear cab.
-            const v=route.network.visits[0],length=route.carCount*16.65-route.fanStart.extension+4;
+            const v=route.network.visits[0],length=route.trainLength-route.fanStart.extension+4;
             return Math.max(route.stopTargets?.[0]??0,Math.max(0,Math.min(length*(v.hi-v.lo)/v.lane.length,next-1.5)));
         }
         if(!st?.turnback||!Number.isFinite(next))return route.stopTargets?.[index]??st?.s??0;
-        let distance=route.carCount*16.65-.55+Math.max(0,st.s-arrival);
+        let distance=route.trainLength-.55+Math.max(0,st.s-arrival);
         if(route.useNetwork){
             const depart=networkVisit(route,st.s+.00001),arrive=networkVisit(route,Math.max(0,st.s-.00001));
-            distance=(route.carCount*16.65-.55+Math.max(0,st.s-arrival)*arrive.lane.length/(arrive.hi-arrive.lo))*(depart.hi-depart.lo)/depart.lane.length;
+            distance=(route.trainLength-.55+Math.max(0,st.s-arrival)*arrive.lane.length/(arrive.hi-arrive.lo))*(depart.hi-depart.lo)/depart.lane.length;
         }
         return st.s+Math.min(distance,Math.max(.01,next-st.s-1.5));
     }
@@ -1116,7 +1117,7 @@
         const category = ['subway','commuter_rail','light_rail','airtrain'].includes(service.category) ?
             service.category : 'unassigned';
         const name = String(service.name || 'Rail service');
-        const sir=/^(?:SIRR?|Staten Island Railway)(?:$|[-\s])/i.test(name)||/^SI(?:RR?)?$/i.test(String(service.bullet||'').trim());
+        const sir=Fleet.isSir(name,service.bullet);
         const route = {
             name, line: String(service.bullet || name), color: color(service.color, '#476b87'),
             textColor: color(service.textColor, '#ffffff'), diamond: !!service.diamond,
@@ -1126,8 +1127,14 @@
         };
         route.defaultTerrain = category === 'airtrain' ? 'elevated' :
             (category === 'commuter_rail' || category === 'light_rail' || sir) ? 'surface' : 'tunnel';
-        route.carCount = sir ? 4 :
-            category === 'airtrain' || category === 'light_rail' ? 2 : 5;
+        const legacyCount=sir?4:category==='airtrain'||category==='light_rail'?2:5;
+        route.fleet=Fleet.resolve(service.fleet,category,sir,legacyCount);
+        route.consist=Fleet.consist(route.fleet);
+        route.trainLength=route.consist.length;
+        route.carCount=route.fleet.units.length;
+        route.vehicleCount=route.fleet.vehicles;
+        route.platformHalf=route.fleet.preview?Math.max(PLATFORM_HALF[category]||42,(route.trainLength+6)/2):PLATFORM_HALF[category]||42;
+        route.maxVehicleHeight=Math.max(...route.fleet.units.map(u=>u.height));
         // Match nearby station records by the service's actual bullet,
         // allowing spelling differences but rejecting unrelated platforms.
         // MTA describes station structure, not interstation elevations.
@@ -1138,7 +1145,7 @@
         route.structureMatches = matches.filter(Boolean).length;
         route.terminalEnds = {start: !route.closed && snapshot.terminalEnds?.start===true,
             end: !route.closed && snapshot.terminalEnds?.end===true};
-        route.trackStart=route.terminalEnds.start?-Math.max(110,route.carCount*16.65+18):-144;
+        route.trackStart=route.terminalEnds.start?-Math.max(110,route.trainLength+18):-Math.max(144,route.trainLength+18);
         route.trackEnd=route.terminalEnds.end?length+26:length+160;
         const spans=value=>(Array.isArray(value)?value:[])
             .filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isInteger)&&p[0]>=0&&p[1]>p[0]&&p[1]<atIndex.length)
@@ -1258,7 +1265,7 @@
             const a=route.trackSections[i],at=b.lo;
             return {at,lo:at-Math.min(72,(a.hi-a.lo)*.35),hi:at+Math.min(72,(b.hi-b.lo)*.35),from:a,to:b};
         }).filter(j=>j.hi-j.lo>.01);
-        route.network=route.sceneryZones.length&&snapshot.network?.explicitSharing!==true?null:buildSharedNetwork(snapshot.network,project,atIndex,category,new Set(stops.filter(st=>st.bufferStop).map(st=>st.node??st.id)),snapshot.terminalTracks,route.carCount*16.65,[...(route.terminalEnds.start?[stops[0].node]:[]),...(route.terminalEnds.end?[stops.at(-1).node]:[])]);
+        route.network=route.sceneryZones.length&&snapshot.network?.explicitSharing!==true?null:buildSharedNetwork(snapshot.network,project,atIndex,category,new Set(stops.filter(st=>st.bufferStop).map(st=>st.node??st.id)),snapshot.terminalTracks,route.trainLength,[...(route.terminalEnds.start?[stops[0].node]:[]),...(route.terminalEnds.end?[stops.at(-1).node]:[])]);
         // Preserve the source-informed A express/stacked cross-sections
         // rather than overwriting them with inferred two-track geometry,
         // unless the user explicitly requests physical running-track sharing.
@@ -1281,7 +1288,7 @@
             if(route.partialStart)route.trackStart=-route.partialStart.extension;
             if(route.partialEnd)route.trackEnd=length+route.partialEnd.extension;
         }
-        if(route.useNetwork&&PLATFORM_HALF[route.category]){route.platformExtent=Math.max(PLATFORM_HALF[route.category],...Array.from(route.network.designs.values(),d=>(d.requested.length||0)/2));route.platformPlans=planNetworkPlatforms(route);}
+        if(route.useNetwork&&PLATFORM_HALF[route.category]){route.platformExtent=Math.max(route.platformHalf,...Array.from(route.network.designs.values(),d=>(d.requested.length||0)/2));route.platformPlans=planNetworkPlatforms(route);}
         if(!route.useNetwork)route.stationCurves=planFallbackStationCurves(route);
         route.terminalLayouts=new Map();
         for(const st of route.visualStations){
@@ -1319,7 +1326,7 @@
 
     function planFallbackStationCurves(route){
         if(route.closed||route.separateLoop)return [];
-        const radius=INFERRED_RADIUS[route.category]||45,half=PLATFORM_HALF[route.category]||42,stations=route.visualStations;
+        const radius=INFERRED_RADIUS[route.category]||45,half=route.platformHalf,stations=route.visualStations;
         const curves=[];
         for(let i=0;i<stations.length;i++){
             const st=stations[i],at=st.s,centre=rawSamplesAt(route,at);
@@ -1674,7 +1681,7 @@
         return rails[i].x+(plan.railSide==='left'?-4.12:4.12);
     }
     function planNetworkPlatforms(route){
-        const plans=new Map(),defaultExtent=PLATFORM_HALF[route.category]||42;
+        const plans=new Map(),defaultExtent=route.platformHalf;
         route.trackLabels=new Map();route.platformConstraints=new Map();
         for(const st of route.visualStations){
             const design=route.network.designs.get(st.node??st.id),d=design?.requested;
@@ -1743,7 +1750,7 @@
                 while(a-2>=-extent&&ok(a-2))a-=2;
                 while(b+2<=extent&&ok(b+2))b+=2;
                 const half=Math.min(-a,b);
-                if(through&&2*half>=Math.min(extent*2,route.carCount*16.65)){
+                if(through&&2*half>=Math.min(extent*2,route.trainLength)){
                     a=-half;b=half;
                 }
                 return b-a>=16?{...candidate,lo:st.s+a,hi:st.s+b}:null;
@@ -1769,7 +1776,7 @@
             if(through&&st.served){
                 const length=actual.length?Math.max(...actual.map(p=>p.hi-p.lo)):0,
                     shift=actual.length?Math.max(...actual.map(p=>Math.abs((p.lo+p.hi)/2-st.s))):0;
-                if(!length||length<Math.min(2*extent,route.carCount*16.65)-4||shift>12)
+                if(!length||length<Math.min(2*extent,route.trainLength)-4||shift>12)
                     route.platformConstraints.set(st.s,{length,shift,requested:2*extent});
             }
             if(design){
@@ -1785,10 +1792,15 @@
     function platformHeight(route,station){
         const requested=route.network?.complexNodes.get(station?.node??station?.id)?.design?.height;
         const mode=requested==='low'||requested==='high'?requested:station?.platformHeight;
-        return Standard.platformHeights[mode==='low'||mode==='high'?mode:route.category==='light_rail'&&!route.sir?'low':'high'];
+        if(mode==='low'||mode==='high')return Standard.platformHeights[mode];
+        if(route.fleet?.preview){
+            const sill=route.fleet.units.find(u=>u.doors.length)?.sill;
+            if(Number.isFinite(sill))return {type:route.fleet.platform,deck:.24+sill,top:.26+sill};
+        }
+        return Standard.platformHeights[route.category==='light_rail'&&!route.sir?'low':'high'];
     }
     function sceneAt(route,s) {
-        let station=sceneStationAt(route,s,route.platformPlans?route.platformExtent+2:88);
+        let station=sceneStationAt(route,s,route.platformPlans?route.platformExtent+2:route.fleet.preview?route.platformHalf:88);
         if(station&&!route.useNetwork){
             const straight=route.stationCurves?.find(z=>z.at===station.s);
             if(straight&&Math.abs(s-station.s)>straight.flat)station=null;
@@ -1851,7 +1863,7 @@
             const room=Math.min(neighbour?Math.abs(neighbour.s-centre)*.49:Infinity,
                 next?Math.abs(next.s-centre)*.45:Infinity,
                 dir>0?route.trackEnd-centre-9:centre-route.trackStart-9);
-            const extent=route.platformPlans?route.platformExtent:Math.min(88,route.stationCurves?.find(z=>z.at===centre)?.flat??88);
+            const extent=route.platformPlans?route.platformExtent:Math.min(route.fleet.preview?route.platformHalf:88,route.stationCurves?.find(z=>z.at===centre)?.flat??(route.fleet.preview?route.platformHalf:88));
             const options=adjacent(p,rail).map(e=>{
                 const end=e.plan?(dir===1?e.plan.hi:e.plan.lo):centre+dir*extent;
                 return {entry:e,distance:Math.max(0,Math.min(room,Math.abs(end-centre)-3))};
@@ -1892,5 +1904,5 @@
         }
         return out;
     }
-    return {trackStandard:Standard,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, upperTarget, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {trackStandard:Standard,fleet:Fleet,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, upperTarget, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

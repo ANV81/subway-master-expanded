@@ -1506,3 +1506,12 @@ network clearance checks. Regression coverage includes mixed-track splits
 on both services and both directions, measured rail separation, centered
 platforms, continuous stitched endpoints, real wall/support meshes and
 preservation of a saved platform configuration.
+
+## Fleet foundation (Drive 3D)
+The opt-in fleet registry provides dimensioned fleet/formation previews and a
+single consistent occupied train length throughout rendering, route geometry,
+AI, terminal turnbacks and collision checks. Saved services may carry
+`drive_fleet`; legacy saves retain their classic train, and connectors can
+inherit or override their parent. See [fleet foundation](docs/fleet-foundation.md)
+for initial profiles, selection behavior, source limitations and remaining
+modeling/riding-mode work.

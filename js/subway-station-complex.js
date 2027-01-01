@@ -2,15 +2,16 @@
 // physical 3D corridor nodes, including services that pass without stopping.
 var STATION_TERMINAL_LAYOUTS={
     auto:'Automatic',through:'Through station',single:'Single-track stub',
-    double:'Two-track stub',open:'Service terminal (no buffers)',mixed:'Mixed through / terminal'
+    double:'Two-track stub',triple:'Three-track stub (buffers)',open:'Service terminal (no buffers)',mixed:'Mixed through / terminal'
 };
 function station_complex_terminal_layout(value){return Object.hasOwn(STATION_TERMINAL_LAYOUTS,value)?value:'auto';}
 var STATION_PLATFORMS={auto:'Automatic',side:'Side platforms',island:'Island platform(s)'};
 var STATION_PLATFORM_HEIGHTS={auto:'Automatic (service type)',low:'Low curb (approx. 14 in)',high:'High platform'};
+var STATION_ENVIRONMENTS={auto:"Automatic",overground:"Overground",underground:"Underground",elevated:"Elevated",street:"Street running",open_cut:"Open cut"};
 function station_design_valid(d){
     if(d===undefined)return true;
     return !!d&&typeof d==='object'&&!Array.isArray(d)&&
-        Object.hasOwn(STATION_PLATFORMS,d.platform)&&(d.height===undefined||Object.hasOwn(STATION_PLATFORM_HEIGHTS,d.height))&&[0,1,2,3,4].includes(d.tracks)&&
+        Object.hasOwn(STATION_PLATFORMS,d.platform)&&(d.height===undefined||Object.hasOwn(STATION_PLATFORM_HEIGHTS,d.height))&&(d.environment===undefined||Object.hasOwn(STATION_ENVIRONMENTS,d.environment))&&[0,1,2,3,4].includes(d.tracks)&&
         Array.isArray(d.labels)&&d.labels.length<=4&&
         (!d.labels.length||d.tracks===d.labels.length)&&
         d.labels.every(x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,7}$/.test(x))&&
@@ -29,7 +30,7 @@ function station_complex_layout_error(station,group){
     var mode=station_complex_terminal_layout(group.terminalLayout);
     var d=group.design;
     if(d?.platform==='island'&&(d.tracks===1||mode==='single'))return 'An island needs at least two tracks.';
-    if(d?.tracks&&((mode==='single'&&d.tracks!==1)||(mode==='double'&&d.tracks!==2)))return 'Track count must match the stub type.';
+    if(d?.tracks&&((mode==='single'&&d.tracks!==1)||(mode==='double'&&d.tracks!==2)||(mode==='triple'&&d.tracks!==3)))return 'Track count must match the stub type.';
     if(mode==='auto')return '';
     var through=false,ending=false,arms=new Set();
     for(var item of group.services){
@@ -46,8 +47,9 @@ function station_complex_layout_error(station,group){
     if(mode==='open'&&(!ending||through))return 'An unbuffered service terminal needs an ending service; use Through or Mixed for continuing routes.';
     if(mode==='through'&&!through)return 'Through station needs a continuing route.';
     if(mode==='mixed'&&!(through&&ending))return 'Mixed layout needs both a continuing and a terminating service.';
-    if((mode==='single'||mode==='double')&&(!ending||through))return 'A buffered stub cannot block a continuing route.';
+    if((['single','double','triple'].includes(mode))&&(!ending||through))return 'A buffered stub cannot block a continuing route.';
     if(mode==='single'&&arms.size!==1)return 'Single-track stub needs one physical approach.';
+    if(mode==='triple'&&arms.size!==1)return 'Three-track stub needs one physical approach; put independent approaches in separate platform groups.';
     if(mode==='double'&&arms.size<1)return 'Two-track stub needs an approach.';
     return '';
 }
@@ -277,6 +279,7 @@ function station_complex_render() {
         }
         choose('Platform type','platform',Object.entries(STATION_PLATFORMS),d.platform);
         choose('Platform height','height',Object.entries(STATION_PLATFORM_HEIGHTS),d.height||'auto');
+        choose('Station environment','environment',Object.entries(STATION_ENVIRONMENTS),d.environment||'auto');
         choose('Physical tracks','tracks',[[0,'Automatic'],[1,'1 track'],[2,'2 tracks'],[3,'3 tracks'],[4,'4 tracks']],d.tracks);
         var labels=document.createElement('input');labels.placeholder='e.g. 7, 8';labels.maxLength=35;labels.value=d.labels.join(', ');field('Track numbers / labels','labels',labels);
         function numericField(caption,key,value,min,max,placeholder){
@@ -315,10 +318,10 @@ function station_complex_read_draft() {
         if(!name||!level||level.value===''||!Number.isInteger(Number(level.value))||Math.abs(Number(level.value))>3)return null;
         var mode=layouts[groups.length].value;if(!Object.hasOwn(STATION_TERMINAL_LAYOUTS,mode))return null;
         var values=Object.fromEntries([...designRows[groups.length].querySelectorAll('[data-design-key]')].map(c=>[c.dataset.designKey,c.value]));
-        var d={platform:values.platform,...(values.height==='auto'?{}:{height:values.height}),tracks:Number(values.tracks),labels:values.labels.split(',').map(v=>v.trim()).filter(Boolean),
+        var d={platform:values.platform,...(values.height==='auto'?{}:{height:values.height}),...(values.environment==='auto'?{}:{environment:values.environment}),tracks:Number(values.tracks),labels:values.labels.split(',').map(v=>v.trim()).filter(Boolean),
             bearing:values.bearing===''?null:Number(values.bearing),offset:Number(values.offset),length:values.length===''?0:Number(values.length)};
-        if(!Object.hasOwn(STATION_PLATFORM_HEIGHTS,values.height)||!station_design_valid(d)||values.tracks===''||values.offset==='')return null;
-        var custom=d.platform!=='auto'||d.height||d.tracks||d.labels.length||d.bearing!==null||d.offset||d.length;
+        if(!Object.hasOwn(STATION_PLATFORM_HEIGHTS,values.height)||!Object.hasOwn(STATION_ENVIRONMENTS,values.environment)||!station_design_valid(d)||values.tracks===''||values.offset==='')return null;
+        var custom=d.platform!=='auto'||d.height||d.environment||d.tracks||d.labels.length||d.bearing!==null||d.offset||d.length;
         groups.push({name:name.value,level:Number(level.value),...(mode!=='auto'?{terminalLayout:mode}:{}),...(custom?{design:d}:{}),services:[]});
     }
     for(var select of selections){

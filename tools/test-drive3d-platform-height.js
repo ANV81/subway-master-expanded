@@ -28,6 +28,20 @@ for(const reverse of [false,true]){
  assert.deepEqual(a.stopD,b.stopD);
  assert.deepEqual(model.trackGeometryAt(a,a.stops[1].s),model.trackGeometryAt(b,b.stops[1].s),'Platform height never changes rail geometry');
 }
+
+for(const [environment,grade,kind] of [['overground',0,'surface'],['underground',-8,'tunnel'],['elevated',9,'urban'],['street',0,'street'],['open_cut',-4.5,'cut']]){
+ for(const reverse of [false,true])for(const network of [false,true]){
+  const snap=fixture('light_rail','auto','side',reverse,network);
+  snap.stops[1].environment=environment;
+  if(network)snap.network.complexNodes[0][4].environment=environment;
+  const r=model.build(snap),at=r.stopD[1];
+  assert.equal(model.sceneAt(r,at).environment,environment);
+  assert.equal(model.sceneAt(r,at).kind,kind);
+  assert.equal(model.elevation(r,at),grade);
+  assert.equal(model.isUnderground(r,at),environment==='underground');
+  r.terrain='surface';assert.equal(model.elevation(r,at),0);assert.equal(model.sceneAt(r,at).environment,undefined);
+ }
+}
 const bad=fixture('light_rail','auto','side',false,true);
 bad.network.complexNodes[0][4].height='bogus';
 assert.equal(profile(model.build(bad)).platformEntries[0].height.type,'low');

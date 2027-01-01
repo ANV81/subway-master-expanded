@@ -1515,3 +1515,35 @@ AI, terminal turnbacks and collision checks. Saved services may carry
 inherit or override their parent. See [fleet foundation](docs/fleet-foundation.md)
 for initial profiles, selection behavior, source limitations and remaining
 modeling/riding-mode work.
+
+## Configured shared light-rail platforms, station environments and three-track stubs
+
+When two light-rail services are assigned to one physical platform group,
+their legal through movements can define two sides of a common station
+throat even when all four mapped approaches are separate. The model aligns
+the reciprocal rail pairs, tries radius-aware headings and transition
+lengths, and emits one mesh per common lead. It does not connect unrelated
+passenger itineraries. If the mapped geometry cannot fit the shared throat,
+the clearance-constrained geometry remains authoritative.
+
+The station editor also stores an optional environment in the group's
+`design` record: overground, underground, elevated, street, or open cut.
+Automatic removes the override. In Automatic driving terrain, the selected
+environment applies to the platforms and a bounded, smoothly graded
+approach; existing relative level offsets remain independent. Street uses
+embedded pavement, and open cut has daylight and exposed rails rather than
+a tunnel roof. A manually forced Drive 3D terrain mode overrides these saved
+environment choices for the preview only. Existing saves default to
+Automatic.
+
+The Three-track stub (buffers) terminal layout requires terminating services
+with a single physical approach. When there is enough space for the consist
+and the turnout, it makes three connected physical berths with individual
+buffer stops and clearance-tested platform decks, including at ordinary
+end-of-line stations. It honors track labels and takes precedence over the
+automatic one/two-track setting. A too-short or incompatible approach uses
+the existing fallback and the driving status identifies the actual layout.
+On reversing itineraries, the existing player/lead-train dispatcher can
+select either free alternate berth and preserve the chosen track through a
+cab reversal. This does not add three simultaneous trains, unrestricted
+yard interlockings, or multi-approach three-track terminal fans.

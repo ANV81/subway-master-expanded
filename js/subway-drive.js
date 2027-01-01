@@ -316,7 +316,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     });
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
-    return {edges,visits,links,...(sharingNetwork?{explicitSharing:true}:{}),stationServices:[...stationServices],
+    return {edges,visits,links,...(sharingNetwork||[...topology.info].some(([id,v])=>nodes.has(id)&&v.terminalLayout==='triple')?{explicitSharing:true}:{}),stationServices:[...stationServices],
         terminalFans:[...nodes.keys()].filter(id=>(['subway','light_rail'].includes(category)||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
         complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level,...(v.design?[v.terminalLayout||'auto',v.design]:v.terminalLayout?[v.terminalLayout]:[])])};
 }
@@ -354,7 +354,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
     if (!edges || !edges.length) return null;
     var topology=typeof station_complex_topology==='function'?station_complex_topology():{node:id=>id,info:new Map()};
     var path = [], stops = [], landmarks = [], singleSpans = [], partSpans = [], network = drive3d_network_geometry(topology,get_route_category(line));
-    function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{}),...(['low','high'].includes(info.design?.height)?{platformHeight:info.design.height}:{})};}
+    function physical(id){var node=topology.node(id,line.id);var info=topology.info.get(node);return node===id?{}:{node,level:info.level,...(info.terminalLayout?{terminalLayout:info.terminalLayout}:{}),...(['low','high'].includes(info.design?.height)?{platformHeight:info.design.height}:{}),...(info.design?.environment&&info.design.environment!=='auto'?{environment:info.design.environment}:{})};}
     var oneWay = !!line.loop_path && line.loop_path.direction!=='both';
     function pushPosition(position) {
         var lat = Number(position.lat), lng = Number(position.lng);

@@ -184,7 +184,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
         for(const x of [-2.07,2.07])networkPrism(lane,s,e,x-.055,x+.055,-.12,.43,[.34,.40,.41]);
         if(Math.floor(s/4)%7===0&&!(j.has(lane.from)&&s<20||j.has(lane.to)&&e>lane.length-20))
             networkPrism(lane,s+1,Math.min(e,s+2.3),-.65,.65,-grade-1.4,-.82,[.47,.49,.47],12);
-    }else if(grade<-2.3&&!lane.selected&&route.terrain!=='open_cut'){
+    }else if(grade<-2.3&&!lane.selected&&route.terrain!=='open_cut'&&BNSDriveRoute.networkEnvironment(route,lane,(s+e)/2)!=='open_cut'){
         // Branch tunnel lining stays open near an actual junction so the
         // other running rails can be seen leaving the main bore.
         if(!(j.has(lane.from)&&s<Math.max(70,(lane.leads[0]?.reach||0)+25)||j.has(lane.to)&&e>lane.length-Math.max(70,(lane.leads[1]?.reach||0)+25))){
@@ -487,7 +487,7 @@ for(let s=start;s<end;){
  // too. Subdivide only an intersecting ground strip, leaving a narrow
  // opening over the actual rail envelopes instead of burying a branch.
  const cutGround=(a,b)=>{
-    if(route.terrain==='open_cut'&&route.useNetwork){
+    if((route.terrain==='open_cut'||profile.environment==='open_cut')&&route.useNetwork){
         const corners=[point(s,a[0],-1.4,true),point(s,a[1],-1.4,true),point(e,b[1],-1.4,true),point(e,b[0],-1.4,true)];
         if(!BNSDriveRoute.structureClear(route,corners,corners)){
             if(Math.max(a[1]-a[0],b[1]-b[0])>2){
@@ -510,6 +510,10 @@ for(let s=start;s<end;){
     sweptPrism(s,e,[aa-.035,aa+.035,topA+.86,topA+.93],[bb-.035,bb+.035,topB+.86,topB+.93],steel);
     box(s+2,(aa+bb)/2,(topA+topB)/2,.085,.91,.085,steelDark);
  }
+ }else if(profile.kind==='street'){
+ // Street-running rail is embedded in pavement; railheads remain exposed.
+ sweptFlat(s,e,[-70,70],[-70,70],-1.4,[.38,.40,.37],true,14);
+ sweptPrism(s,e,[leftA,rightA,-.35,.115],[leftB,rightB,-.35,.115],[.30,.31,.32],false,10);
  }else if(profile.kind==='water'){
  // Wide water background, narrow rock/steel causeway and two catwalks.
  // World-space ripple material is independent of chunk and travel direction.
@@ -556,7 +560,7 @@ for(let s=start;s<end;){
  for(let x of [left-4.25,right+3.45]){flat(s,e,x-1,x+1,-1.27,[.50,.51,.45],true,5);box(s+2,x,-1.4,.18,.22,4,[.57,.56,.51],true,12)}
  }}
  if(station){for(const entry of profile.platformEntries){
-    const {x,key,plan,height}=entry,shift=height.deck-1.14,terminalIsland=route.useNetwork&&route.network.terminals.get(station.node??station.id)?.count===2;
+    const {x,key,plan,height}=entry,shift=height.deck-1.14,terminalIsland=route.useNetwork&&route.network.terminals.get(station.node??station.id)?.count>1;
     const a=plan?Math.max(s,plan.lo):s,b=plan?Math.min(e,plan.hi):e;
     const aa=plan?BNSDriveRoute.platformOffsetAt(route,a,plan):x,bb=plan?BNSDriveRoute.platformOffsetAt(route,b,plan):x;
     if(b-a<.001||!Number.isFinite(aa)||!Number.isFinite(bb))continue;
@@ -830,7 +834,7 @@ function fleetPreviewUnit(unit,i,count,bxl,pt,door,doorSide){
 }
 function trainMesh(s,door=0,train=state){scene=[];const body=[.68,.72,.72],metal=[.62,.67,.68],dark=[.13,.19,.21],black=[.045,.07,.09],glass=[.12,.25,.30],warm=[.93,.9,.73];
 let count=route.carCount,physical=BNSDriveRoute.trafficTrackS(route,train,s),profile=sceneProfile(physical),doorSide=profile.layout==='outside-express'||(route.platformPlans&&profile.platforms.length&&!profile.platforms.some(x=>x>0))?-1:1;
-const terminal=ops.terminals.find(z=>!train?.returning&&s>=z.parkedFrom&&s<=z.parkedTo&&z.count===2);
+const terminal=ops.terminals.find(z=>!train?.returning&&s>=z.parkedFrom&&s<=z.parkedTo&&z.count>1);
 if(terminal)doorSide=(s<=terminal.st.s?1:-1)*(train?.berths?.[terminal.st.s]===1?-1:1);
 if(route.fleet.preview&&door>0&&!train?.returning&&!terminal){
  const index=route.stopTargets.findIndex(at=>Math.abs(at-s)<8.5);
@@ -968,7 +972,7 @@ function terminalLayoutClear(zones){
     const fresh=state.served===0&&state.missed===0&&state.turnbacks===0&&state.target===state.startIndex+1&&
         state.speed===0&&!state.doors&&!state.emergency&&
         state.turnbackPending===null&&state.s===BNSDriveRoute.turnbackDeparture(route,state.startIndex)&&
-        !Object.values(state.berths||{}).some(b=>b===1);
+        !Object.values(state.berths||{}).some(b=>b>0);
     return (!near(state)||fresh)&&state.turnbackPending===null&&
         (!lead?.active||(!lead.returning&&lead.turnbackPending==null&&!near(lead)));
 }
@@ -1105,14 +1109,15 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  for(const b of $('notches').children){b.classList.toggle('selected',+b.dataset.notch===a.notch);b.disabled=a.ended||a.emergency||a.turnbackPending!==null||((a.doors||a.doorAnim>.025)&&+b.dataset.notch>0);b.setAttribute('aria-pressed',+b.dataset.notch===a.notch)}
  $('auto').textContent=a.auto?'Manual drive':'Auto drive';$('auto').classList.toggle('selected',a.auto);$('auto').disabled=a.ended||a.emergency;$('doors').textContent=a.doors?'Close doors':'Open doors';$('doors').disabled=a.ended||a.turnbackPending!==null||a.speed>.12;$('doors-state').textContent=a.doors?'Open':'Closed';$('doors-state').style.color=a.doors?'#f0c87c':'';$('emergency').textContent=a.emergency?'Release brake':'Emergency';$('emergency').disabled=a.ended;$('pause').textContent=a.paused?'Resume':'Pause';$('pause').disabled=a.ended;
  let name=a.ended?'Run ended':route.stops[a.target].name+(route.stops[a.target].terminal?' · Terminal':'');
- if(!a.ended&&route.network?.terminals.get(route.stops[a.target].node??route.stops[a.target].id)?.count===2)name+=' · Track '+(route.network?.designs.get(route.stops[a.target].node)?.requested.labels[a.berths?.[route.stops[a.target].s]||0]??(1+(a.berths?.[route.stops[a.target].s]||0)));
+ if(!a.ended&&route.network?.terminals.get(route.stops[a.target].node??route.stops[a.target].id)?.count>1)name+=' · Track '+(route.network?.designs.get(route.stops[a.target].node)?.requested.labels[a.berths?.[route.stops[a.target].s]||0]??(1+(a.berths?.[route.stops[a.target].s]||0)));
  else if(!a.ended&&route.trackLabels?.has(route.stops[a.target].s))name+=' · Track '+route.trackLabels.get(route.stops[a.target].s); $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
- let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count===2&&a.s>=z.enter&&a.s<=z.exit);
+ let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count>1&&a.s>=z.enter&&a.s<=z.exit);
  $('env').textContent=(p.kind==='cut'?'Open cut'+(p.layout==='single'?' · single-track':''):p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · 4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
- if(terminalZone)$('env').textContent='Two-track terminal · Track '+(route.network?.designs.get(terminalZone.st.node)?.requested.labels[a.berths?.[terminalZone.st.s]||0]??(1+(a.berths?.[terminalZone.st.s]||0)))+' · approx.';
+ if(terminalZone)$('env').textContent=(terminalZone.count===3?'Three-track terminal':'Two-track terminal')+' · Track '+(route.network?.designs.get(terminalZone.st.node)?.requested.labels[a.berths?.[terminalZone.st.s]||0]??(1+(a.berths?.[terminalZone.st.s]||0)))+' · approx.';
  const savedLayout=p.station&&route.terminalLayouts?.get(p.station.node);
- const layoutNames={auto:'Automatic geometry',through:'Through station',single:'Single-track stub',double:'Two-track stub',mixed:'Mixed terminal',open:'Unbuffered service terminal'};
+ const layoutNames={auto:'Automatic geometry',through:'Through station',single:'Single-track stub',double:'Two-track stub',triple:'Three-track stub',mixed:'Mixed terminal',open:'Unbuffered service terminal'};
+ if(p.environment)$('env').textContent=({overground:'Overground',underground:'Underground',elevated:'Elevated',street:'Street running',open_cut:'Open cut'})[p.environment]+' · approx.';
  if(savedLayout)$('env').textContent+=' · '+layoutNames[savedLayout.actual]+(savedLayout.requested!==savedLayout.actual?' (layout fallback)':'');
  const design=p.station&&route.network?.designs.get(p.station.node);
  if(design){

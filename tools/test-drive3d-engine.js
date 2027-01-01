@@ -403,6 +403,43 @@ const savedDouble=model.build({...terminalLoop,terminalTracks:1,network:{...term
 assert.equal(savedDouble.network.terminals.get(12).count,2);
 assert.equal(savedDouble.network.terminals.get(10).count,1);
 assert.equal(twin.network.terminalBuffers.length,4);
+// A saved three-track stub takes precedence over the automatic two-berth
+// setting. Verify unique rails, physical buffers, island decks and the
+// third berth's cab reversal and dispatcher lock.
+const tripleSnap={...terminalLoop,terminalTracks:1,network:{...terminalLoop.network,complexNodes:[[12,12,0,'triple',{platform:'auto',tracks:3,labels:['1','2','3'],bearing:null,offset:0,length:0}]]}};
+const triple=model.build(tripleSnap),tripleTerm=triple.network.terminals.get(12);
+assert.equal(tripleTerm.count,3);
+assert.equal(triple.terminalLayouts.get(12).actual,'triple');
+const tripleBuffers=triple.network.terminalBuffers.filter(b=>b.node===12);
+assert.equal(tripleBuffers.length,3);
+const tips=tripleBuffers.map(b=>model.lanePose(b.lane,b.at));
+for(let i=0;i<tips.length;i++)for(let j=0;j<i;j++)assert(Math.hypot(tips[i].x-tips[j].x,tips[i].z-tips[j].z)>8);
+assert.equal(model.sceneAt(triple,at).rails.length,3);
+assert.equal(model.sceneAt(triple,at).platformEntries.length,2);
+const tripleOps=trafficOps.build(triple),tripleZone=tripleOps.terminals.find(z=>z.st.id===12);
+const tripleLead={s:at,speed:0,doors:true,active:true,berths:{}},triplePlayer={s:tripleZone.enter-12,speed:0,turnbacks:1,berths:{}};
+trafficOps.dispatch(tripleOps,triplePlayer,tripleLead);
+assert.equal(triplePlayer.berths[at],2);
+const third=model.vehiclePoseAt(triple,at-length/2,at,triplePlayer.berths),thirdReversed=model.vehiclePoseAt(triple,depart-length/2,depart,triplePlayer.berths);
+assert(Math.hypot(third.x-thirdReversed.x,third.z-thirdReversed.z)<.01);
+assert(!trafficOps.physicalOverlap(triple,{s:at,speed:0,berths:triplePlayer.berths},tripleLead));
+sandbox.tripleSnap=tripleSnap;
+run('configureRoute(tripleSnap);buildSignAtlas();trafficEnabled=false;lead=null;state.s=stopD[2]-1;state.target=2;buildScene();cameraMode("front");render();updateUI()');
+assert(run('Array.from(networkCache.values()).some(c=>c.bumpers>=3)||Array.from(networkCache.values()).reduce((n,c)=>n+c.bumpers,0)>=3'));
+assert.match(run("$('env').textContent"),/Three-track terminal/);
+for(const reverse of [false,true]){
+ const coords=reverse?[c,b,a]:[a,b,c],ids=reverse?[12,11,10]:[10,11,12],es=reverse?[1,0]:[0,1];
+ const endpoint=model.build({...tripleSnap,service:{...tripleSnap.service,closed:false,reverse},path:coords,
+  stops:ids.map((id,i)=>({id,name:'Station '+id,pointIndex:i,lat:coords[i][0],lng:coords[i][1],terminal:i===0||i===2,terminalLayout:id===12?'triple':undefined})),
+  terminalEnds:{start:true,end:true},network:{...tripleSnap.network,visits:es.map((e,i)=>[i,i+1,e,reverse?1:0])}});
+ assert.equal(endpoint.network.terminalBuffers.filter(b=>b.node===12).length,3);
+ assert.equal(endpoint.terminalLayouts.get(12).actual,'triple');
+ const stop=endpoint.stops.find(st=>st.id===12);
+ assert(model.sceneAt(endpoint,stop.s).platformEntries.length>0);
+ if(reverse)assert(model.turnbackDeparture(endpoint,0)>0,'Departing consist starts clear of the buffer');
+}
+
+
 const tz=twinOps.terminals.find(z=>z.st.id===12),other={s:at,speed:0,doors:true,doorAnim:1,dwell:13,target:3,active:true,turnbackPending:2,turnbackDelay:2};
 assert.equal(tz.count,2);
 const following={s:tz.enter-12,speed:0,berths:{}};
@@ -624,6 +661,8 @@ for(const [id,category,name] of [['r160-10','subway','Test Subway'],['r211t-5','
     assert(elem('fleet-summary').textContent.includes('Preview'));
 }
 require('./test-drive3d-fleet');
+
+require('./test-drive3d-shared-light-rail');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
 console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

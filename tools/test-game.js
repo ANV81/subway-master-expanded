@@ -3126,6 +3126,24 @@ function assertNoInactiveLinks(run) {
     assert.equal(snapshot(run).stations[1].platform_groups.find(g=>g.services[0].name==='Complex B').design.height,'high');
     run("designField('height').val('auto');$('#station-complex-apply').trigger('click')");
     assert.deepEqual(snapshot(run),cxDesign,'Automatic restores the old design shape, without a redundant height field');
+    assert.equal(run("designField('environment').val()"),'auto');
+    for(const environment of ['overground','underground','elevated','street','open_cut']){
+        run("designField('environment').val('"+environment+"');$('#station-complex-apply').trigger('click')");
+        assert.equal(snapshot(run).stations[1].platform_groups.find(g=>g.services[0].name==='Complex B').design.environment,environment);
+        assert(run("drive3d_snapshot(cxB,false).stops.some(st=>st.id===1&&st.environment==='"+environment+"')"));
+    }
+    const envSaved=snapshot(run);
+    run('station_complex_close()');load(run,envSaved);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
+    assert.equal(run("designField('environment').val()"),'open_cut');
+    run("designField('environment').val('auto');$('#station-complex-apply').trigger('click')");
+    assert.deepEqual(snapshot(run),cxDesign);
+    run("$('#station-complex-layouts select').eq(layoutFor(cxB)).val('triple');designField('tracks').val('3');designField('labels').val('7, 8, 9');$('#station-complex-apply').trigger('click')");
+    assert.equal(snapshot(run).stations[1].platform_groups.find(g=>g.services[0].name==='Complex B').terminalLayout,'triple');
+    assert(run("drive3d_snapshot(cxB,false).network.complexNodes.some(r=>r[3]==='triple'&&r[4]?.tracks===3)"));
+    run('station_complex_close()');load(run,cxDesign);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
+
     assert(!run("station_design_valid({...N_stations[1].platform_groups.find(g=>g.services.some(s=>s.id===cxB.id)).design,height:'invalid'})"));
     run("designField('offset').val('15');station_complex_close()");
     assert.deepEqual(snapshot(run),cxDesign,'Unapplied station geometry remains a draft');

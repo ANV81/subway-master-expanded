@@ -1508,13 +1508,41 @@ platforms, continuous stitched endpoints, real wall/support meshes and
 preservation of a saved platform configuration.
 
 ## Fleet foundation (Drive 3D)
-The opt-in fleet registry provides dimensioned fleet/formation previews and a
+The opt-in fleet registry provides dimensioned fleet/formation choices and a
 single consistent occupied train length throughout rendering, route geometry,
 AI, terminal turnbacks and collision checks. Saved services may carry
 `drive_fleet`; legacy saves retain their classic train, and connectors can
 inherit or override their parent. See [fleet foundation](docs/fleet-foundation.md)
 for initial profiles, selection behavior, source limitations and remaining
 modeling/riding-mode work.
+
+
+### Detailed fleet models and passenger inspection
+
+The same opt-in fleet formations now have reference-informed original model
+geometry in `drive3d/fleet-models.js`, with class-specific exterior profiles,
+window openings and blended glazing, articulated/gangway connections, animated
+door leaves and passenger compartments. The Interior camera can inspect
+individual saloons or bilevel decks from the moving vehicle. It tracks the
+physical car during direction changes; passenger boarding and walking are not
+implemented. Detail geometry uses a bounded local mesh cache, with live rigid
+car transforms and swept inter-car connections. Physical envelope, save schema,
+route assignment and classic fallback remain the fleet foundation's contract.
+See [fleet foundation](docs/fleet-foundation.md) for sources and limits.
+
+
+### Airport fleet extension
+
+The catalog adds four JFK ART 200 formations (1–4 cars) and one Newark
+Von Roll six-car monorail formation, with driverless saloons, passenger
+panorama cameras and both directional orientations. The JFK manufacturer
+envelope and Newark 100 ft consist are documented; individual Newark
+dimensions are nominal. The selected fleet renders the corresponding LIM
+reaction rail or straddle beam and associated running gear, including five
+shared Newark bogies. This is a visual guideway/profile adaptation, not a
+new topology or rotary monorail switch system. Existing AirTrain maps remain
+legacy unless a fleet is deliberately assigned. See the fleet foundation
+document for source links, estimates and limitations.
 
 ## Configured shared light-rail platforms, station environments and three-track stubs
 

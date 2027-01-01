@@ -23,12 +23,15 @@
             color:options.color??paint.blue,pantograph:options.pantograph??false,
             decks:options.decks??1,gangway:options.gangway??false,
             cab:role==='cab'||role==='locomotive',family:options.family??'metro',
+            driverless:options.driverless??false,panoramicEnds:options.panoramicEnds??null,
+            runningGear:options.runningGear??'rail',doorHeight:options.doorHeight??null,
             confidence:options.confidence??'nominal',legacy:options.legacy??false});
     }
     const catalog=Object.create(null),specs=Object.create(null);
     function add(id,label,category,units,options={}){
         const entry=frozen({id,label,category,units:frozen(units.slice()),vehicles:options.vehicles??units.length,
             platform:options.platform??'high',speed:options.speed,accel:options.accel,brake:options.brake,
+            guideway:options.guideway??'rail',sharedBogie:options.sharedBogie??false,
             reference:options.reference??'Fleet master reference, 2027-01-01',preview:true});
         catalog[id]=entry;return entry;
     }
@@ -73,6 +76,30 @@
         add(id+'-double',label+' · 2 × '+n+' sections','light_rail',shape.concat(shape),{platform:'low',vehicles:2,speed:35,accel:1.2,brake:1.18});
     }
     for(const n of [3,5]){light('hblr-'+n,'Hudson-Bergen Kinki Sharyo',n);light('nlr-'+n,'Newark Kinki Sharyo',n);}
+    // JFK: manufacturer ART data sheet (17.602 m over couplers, 3.2 m
+    // overall width, 3.810 m height, 1.118 m floor, 1.83 m doorway).
+    // Independent, non-articulated, double-ended, unattended vehicles.
+    const jfk=unit('jfk-airtrain','passenger',17.602,3.20,3.810,1.118,[-4.45,4.45],{
+        driverless:true,panoramicEnds:'both',runningGear:'lim',family:'airport',
+        gap:.34,pivots:[-6,6],poseHalf:6,doorWidth:1.83,doorHeight:1.91,color:paint.blue,
+        confidence:'manufacturer envelope; door offsets illustrative'});
+    for(const n of [1,2,3,4])add('jfk-airtrain-'+n,'JFK AirTrain ART 200 · '+n+' '+(n===1?'car':'cars'),
+        'airtrain',Array(n).fill(jfk),{guideway:'lim',speed:62,accel:1.34,brake:1,
+        reference:'Bombardier ART JFK technical characteristics / TRB LRT News'});
+    // EWR: PANYNJ 100 ft six-car, seven-bogie permanently coupled Von
+    // Roll Mk III. The individual pitches and floor/width/height below are
+    // representative estimates, not verified drawings. Five shared bogies
+    // are drawn between sections; the two outer bogies belong to end cars.
+    const ewrEndPitch=5.55,ewrMidPitch=(ft(100)-2*ewrEndPitch)/4;
+    const ewrOptions={driverless:true,runningGear:'monorail',family:'airport',color:paint.red,
+        gap:.16,doorWidth:1.06,doorHeight:1.78,confidence:'100 ft consist verified; section envelope nominal'};
+    const ewrEnd=unit('ewr-airtrain-cab','cab',ewrEndPitch,2.06,2.85,.50,[0],{
+        ...ewrOptions,panoramicEnds:'outer',pivots:[ewrEndPitch/2-.42]});
+    const ewrMid=unit('ewr-airtrain-mid','intermediate',ewrMidPitch,2.06,2.85,.50,[0],{
+        ...ewrOptions,pivots:[]});
+    add('ewr-airtrain-6','Newark AirTrain Von Roll Mk III · 6 cars','airtrain',
+        [ewrEnd,...Array(4).fill(ewrMid),ewrEnd],{guideway:'straddle',sharedBogie:true,speed:25,accel:.75,brake:.9,
+        reference:'PANYNJ EWR Program Briefing Book / 2026 Final EA'});
     function emu(id,label,opts={}){
         const f=family(id,ft(85),opts.width??3.20,opts.height??3.95,1.14,[-7.7,7.7],{
             family:'commuter',leaves:1,color:opts.color??paint.blue,pantograph:opts.pantograph,doorWidth:1.02});
@@ -116,16 +143,28 @@
         if(id!=='legacy'&&matches(id,category,sir))return catalog[id];
         return frozen({id:'legacy',label:'Classic train',units:frozen(Array(legacyCount).fill(legacy)),vehicles:legacyCount,preview:false});
     }
-    function layout(units){
-        let cursor=0;
-        return frozen(units.map(unit=>{
+    function layout(units,original=null){
+        let cursor=0,cabs=0;
+        const poses=units.map((unit,i)=>{
+            const prior=original?.[units.length-1-i];
+            const facing=prior?-prior.facing:unit.role==='locomotive'?1:
+                unit.cab?(cabs++%2===0&&i!==units.length-1?1:-1):1;
             const mid=cursor+unit.pitch/2-(unit.legacy ? .175 : 0);
-            const pose=frozen({unit,offset:mid,front:cursor,back:cursor+unit.pitch});
+            const pose={unit,offset:mid,front:cursor,back:cursor+unit.pitch,
+                facing,canonicalIndex:prior?.canonicalIndex??i,openFront:false,openBack:false};
             cursor+=unit.pitch;return pose;
-        }));
+        });
+        for(let i=1;i<poses.length;i++){
+            const a=poses[i-1],b=poses[i];
+            // A pair of outward-facing cabs marks a separate set, not a gangway.
+            if(a.unit.gangway&&b.unit.gangway&&!(a.unit.cab&&a.facing===-1&&b.unit.cab&&b.facing===1)){
+                a.openBack=true;b.openFront=true;
+            }
+        }
+        return frozen(poses.map(frozen));
     }
     function consist(fleet){
-        const forward=layout(fleet.units),reverse=layout(fleet.units.slice().reverse());
+        const forward=layout(fleet.units),reverse=layout(fleet.units.slice().reverse(),forward);
         return frozen({fleet,forward,reverse,length:fleet.units.reduce((sum,u)=>sum+u.pitch,0)});
     }
     function unitsFor(route,train){

@@ -15,3 +15,5 @@
 .hud{min-width:0;max-width:min(75%,530px)}.hud>div{min-width:0}.hud strong{overflow-wrap:anywhere}.op-actions #sound[aria-pressed=true]{background:#28524e;color:#d1f3e4;border-color:#588f82}
 
 @media(max-width:740px){.setup{flex-wrap:wrap}.field.start{flex:1;max-width:none;min-width:120px}}
+
+.cam-panel{flex-wrap:wrap;align-items:center}.cam-panel select{font-size:12px;max-width:170px;padding:7px;color:#e0e7e3;background:#24393f;border:1px solid #526c73;border-radius:4px}.cam-panel select[hidden]{display:none}.cam-panel button:disabled{opacity:.42;cursor:default}

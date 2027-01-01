@@ -32,6 +32,7 @@ vm.createContext(sandbox);
 vm.runInContext(read('station-structures.js'),sandbox);
 vm.runInContext(read('../js/track-standard.js'),sandbox);
 vm.runInContext(read('../js/drive-fleet.js'),sandbox);
+vm.runInContext(read('fleet-models.js'),sandbox);
 vm.runInContext(read('route.js'),sandbox);
 vm.runInContext(read('operations.js'),sandbox);
 vm.runInContext(read('sound.js'),sandbox);
@@ -652,17 +653,42 @@ require('./test-drive3d-platform-height')(run,sandbox);
 for(const [id,category,name] of [['r160-10','subway','Test Subway'],['r211t-5','subway','Test Gangway'],
     ['pa5-9','subway','Test PATH'],['hblr-5','light_rail','Test LRV'],['nlr-3','light_rail','Test Newark'],
     ['m8-8','commuter_rail','Test M8'],['alp46-multi','commuter_rail','Test Multilevel'],
-    ['dm30-c3','commuter_rail','Test C3']]){
+    ['dm30-c3','commuter_rail','Test C3'],['jfk-airtrain-1','airtrain','AirTrain JFK'],
+    ['jfk-airtrain-4','airtrain','AirTrain JFK'],['ewr-airtrain-6','airtrain','AirTrain EWR']]){
     sandbox.fleetFixture={...fixture,service:{...fixture.service,fleet:id,category,name}};
     run('configureRoute(fleetFixture);buildSignAtlas();buildScene();cameraMode("side");render()');
     assert.equal(run('route.fleet.id'),id);
     assert(run('trainMesh(state.s,0).length>0&&trainMesh(state.s,1).every(Number.isFinite)'),'Valid fleet mesh '+id);
     assert(run('(()=>{state.consistReversed=true;const v=trainMesh(state.s,0);state.consistReversed=false;return v.every(Number.isFinite)})()'),'Reverse mesh '+id);
-    assert(elem('fleet-summary').textContent.includes('Preview'));
+    assert(elem('fleet-summary').textContent.includes('Detailed model'));
+    run('cameraMode("interior");render()');
+    assert.equal(run('camera'),'interior');
+    assert(run('cameraPose(state.s).eye.every(Number.isFinite) && cameraPose(state.s).target.every(Number.isFinite)'));
+    assert(elem('interior-car').children.length>0);
+    if(id==='alp46-multi')assert(elem('interior-car').children.some(o=>o.text.includes('Upper')));
+    if(category==='airtrain'){
+        assert(elem('interior-car').children.some(o=>o.text.includes('Panorama')));
+        run('interiorKey=$("interior-car").children.find(o=>o.text.includes("Panorama")).value;render()');
+        assert(run('cameraPose(state.s).eye.every(Number.isFinite)'));
+    }
+    assert(run('(()=>{const m=trainMesh(state.s);return m.opaqueCount>0&&m.opaqueCount<m.length/STRIDE})()'),'Glass pass '+id);
+    assert(run('fleetCacheBytes<=24*1024*1024&&fleetDetailCache.size>0'),'Bounded detail cache '+id);
+    assert(run('(()=>{const before=interiorKey;state.consistReversed=true;const p=cameraPose(state.s);state.consistReversed=false;return before===interiorKey&&p.eye.every(Number.isFinite)})()'),'Interior remains on selected physical car after reversal '+id);
+}
+// Actual network rail mesh: the monorail corridor omits steel rails and
+// ties, whereas JFK adds its centre reaction rail. Other lanes remain rail.
+for(const id of ['jfk-airtrain-2','ewr-airtrain-6']){
+    sandbox.airportShared={...shared,service:{...shared.service,fleet:id}};
+    run('configureRoute(airportShared);buildSignAtlas();buildScene();cameraMode("side");render()');
+    assert(run('route.useNetwork'));
+    const geometry=run('(()=>{const calls=[];airportGuideway((...a)=>calls.push(a),route.fleet.guideway);return JSON.stringify(calls)})()');
+    assert.equal(JSON.parse(geometry).length,id==='ewr-airtrain-6'?3:1);
+    assert(run('(()=>{const lane=[...route.network.lanes.values()].find(l=>l.selected);scene=[];networkRailPiece({lane,lo:0,hi:4});return scene.length>0&&scene.every(Number.isFinite)})()'));
+    if(id==='ewr-airtrain-6')assert(run('(()=>{const lane=[...route.network.lanes.values()].find(l=>l.selected);scene=[];networkRailPiece({lane,lo:10,hi:14});return scene.length===3*30*STRIDE})()'),'Beam-only selected lane excludes conventional rails/ties');
 }
 require('./test-drive3d-fleet');
 
 require('./test-drive3d-shared-light-rail');
 events.keydown({key:'Escape',preventDefault(){}});
 assert.equal(messages.at(-1).data.type,'bns-drive3d-close');
-console.log('Drive 3D engine: handshake, 6 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');
+console.log('Drive 3D engine: handshake, 7 cameras, controller drag, moving lead train, red-signal protection and release, door and emergency interlocks, auto run from every departure, 5 terrain modes, long-loop streaming, invalid snapshot checks, A-line scenic geometry, graded junctions, terminal ends, SIR open cuts, NLR physical balloon branches, complete circuits from arbitrary departures, shared directed network rail meshes, paired independent station approaches, grounded station props, marked-terminal buffers, player and AI cab turnbacks, two-berth dispatch, local/express four-track station fan, consecutive express stops, partial terminals, swept train clearance, terminal scissors and persistent returning trains, physical collision protection and skipped-station door checks passed.');

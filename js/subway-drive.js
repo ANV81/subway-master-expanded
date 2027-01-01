@@ -489,7 +489,7 @@ function drive3d_fleet_controls(){
     });
     select.val(BNSDriveFleet.matches(line.drive_fleet,category,sir)?line.drive_fleet==='legacy'&&!parent?'':line.drive_fleet:'');
     var id=drive3d_fleet_id(line),f=BNSDriveFleet.catalog[id];
-    info.text(f?BNSDriveFleet.consist(f).length.toFixed(1)+' m · '+f.vehicles+' vehicles · Geometry preview (saved with map)':'Classic simulator train · Saved with map');
+    info.text(f?BNSDriveFleet.consist(f).length.toFixed(1)+' m · '+f.vehicles+' vehicles · Detailed model preview (saved with map)':'Classic simulator train · Saved with map');
 }
 
 // This choice is for 3D only. Keep the full 2D trace itinerary unchanged.

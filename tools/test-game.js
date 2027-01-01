@@ -289,6 +289,24 @@ function assertNoInactiveLinks(run) {
     load(run,saved);
     assert.deepEqual(score(run),baseline);
     assert.deepEqual(snapshot(run),saved);
+    // AirTrain models are assigned through the actual route planner and
+    // preserved with the map without changing any route, station or score.
+    run("trip_trace_open();$('#trip-trace-mode').val('service').trigger('change')");
+    for(const [name,id] of [['AirTrain JFK','jfk-airtrain-2'],['AirTrain EWR','ewr-airtrain-6']]){
+        const ref='find_line_by_name('+JSON.stringify(name)+')';
+        run("$('#trip-trace-service').val(String("+ref+".id)).trigger('change')");
+        assert(run("$('#trip-trace-fleet option[value=jfk-airtrain-4]').length===1 && $('#trip-trace-fleet option[value=ewr-airtrain-6]').length===1"));
+        assert.equal(run("$('#trip-trace-fleet option[value=r160-10]').length"),0);
+        assert.equal(run('drive3d_fleet_id('+ref+')'),'legacy');
+        run("$('#trip-trace-fleet').val("+JSON.stringify(id)+").trigger('change')");
+        assert.equal(run('drive3d_snapshot('+ref+',false).service.fleet'),id);
+        assert.equal(run(ref+'.to_json().drive_fleet'),id);
+    }
+    const airportSave=snapshot(run);load(run,airportSave);
+    assert.equal(run("drive3d_fleet_id(find_line_by_name('AirTrain JFK'))"),'jfk-airtrain-2');
+    assert.equal(run("drive3d_fleet_id(find_line_by_name('AirTrain EWR'))"),'ewr-airtrain-6');
+    assert.deepEqual(score(run),baseline);
+    load(run,saved);assert.deepEqual(snapshot(run),saved);
     assert.deepEqual(regional.errors,[]);
   } finally {
     regional.dom.window.close();

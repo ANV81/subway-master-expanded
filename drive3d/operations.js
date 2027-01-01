@@ -91,10 +91,10 @@
         if(!player||!lead?.active)return;
         player.berths||={};lead.berths||={};
         for(const z of ops.terminals){
-            if(z.count!==2||player.s<z.enter-26||player.s>=z.enter||player.berths[z.st.s]!==undefined)continue;
+            if(z.count<2||player.s<z.enter-26||player.s>=z.enter||player.berths[z.st.s]!==undefined)continue;
             const other=occupying(ops,lead,z);
             if(other&&parked(lead,other)&&(lead.doors||lead.turnbackPending!=null)){
-                player.berths[z.st.s]=1-berthAt(lead,other);
+                player.berths[z.st.s]=(berthAt(lead,other)+1+(z.count===3&&player.turnbacks%2?1:0))%z.count;
             }
         }
     }
@@ -190,7 +190,7 @@
             for(const z of ops.terminals){
                 if(s>z.exit||s<z.enter-ops.spacing*4)continue;
                 const other=occupying(ops,lead,z);if(!other)continue;
-                const different=z.count===2&&player?.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
+                const different=z.count>1&&player?.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
                 if(different&&s<=z.st.s&&(s>=z.parkedFrom||lead.s>=other.parkedFrom&&lead.s<=other.parkedTo)){separate=true;stop=Infinity;next={s:z.st.s,aspect:'clear',distance:z.st.s-s};}
                 else if(different&&s>z.st.s&&s<=z.parkedTo){separate=true;stop=z.parkedTo;}
                 else if(s<z.enter)stop=Math.min(stop,z.enter-1);
@@ -269,7 +269,7 @@
             if(!inside(player,z)&&!(player.berths?.[z.st.s]!==undefined&&player.s>=z.enter-26&&player.s<z.enter))continue;
             for(const other of ops.terminals){
                 if(other.st.id!==z.st.id||lead.s>other.exit)continue;
-                const alt=z.count===2&&player.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
+                const alt=z.count>1&&player.berths?.[z.st.s]!==undefined&&berthAt(player,z)!==berthAt(lead,other);
                 if(alt&&lead.s>=other.parkedFrom&&lead.s<=other.parkedTo&&player.s<z.parkedFrom){
                     stop=Math.min(stop,other.parkedTo);
                 }else if(!alt&&lead.s<other.enter&&lead.s>other.enter-ops.spacing*4)stop=Math.min(stop,other.enter-1);

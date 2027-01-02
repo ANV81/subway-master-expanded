@@ -27,10 +27,102 @@ function station_design_valid(d){
 function station_advanced_valid(d){
     var a=d.advanced,n=d.tracks;
     const end=(v,i)=>['auto','buffer','open'].includes(v)||typeof v==='string'&&/^merge:[1-9][0-9]*$/.test(v)&&Number(v.slice(6))<=n&&Number(v.slice(6))!==i+1;
-    return !!a&&n>=1&&n<=STATION_ADVANCED_MAX&&d.bearing!==null&&!d.terminalPosition&&!d.terminalContinuation&&
+    return !!a&&n>=1&&n<=STATION_ADVANCED_MAX&&!d.terminalPosition&&!d.terminalContinuation&&
         Array.isArray(a.ends)&&a.ends.length===n&&a.ends.every((pair,i)=>Array.isArray(pair)&&pair.length===2&&pair.every(v=>end(v,i)))&&
         Array.isArray(a.gaps)&&new Set(a.gaps).size===a.gaps.length&&a.gaps.every(v=>Number.isInteger(v)&&v>=0&&v<=n);
 }
+
+// --- Automatic station bearing from route geometry -----------------------
+// A blank bearing in Advanced mode means "derive it from the approaches".
+// The platform is straight, so we take the undirected axis of the immediate
+// approach segments and orient it to the first service's forward direction.
+var STATION_AUTO_BEARING_TOLERANCE = 25;
+function station_complex_point(entry) {
+    if (Number.isInteger(entry)) {
+        var s = N_stations[entry];
+        return s && Number.isFinite(s.lat) && Number.isFinite(s.lng) ? {lat: s.lat, lng: s.lng} : null;
+    }
+    if (typeof entry === 'string') {
+        if (/^\d+$/.test(entry)) {
+            var s = N_stations[Number(entry)];
+            return s && Number.isFinite(s.lat) && Number.isFinite(s.lng) ? {lat: s.lat, lng: s.lng} : null;
+        }
+        var m = /^@track:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(entry);
+        return m ? {lat: Number(m[1]), lng: Number(m[2])} : null;
+    }
+    if (entry && typeof entry === 'object' && Number.isFinite(Number(entry.lat)) && Number.isFinite(Number(entry.lng)))
+        return {lat: Number(entry.lat), lng: Number(entry.lng)};
+    return null;
+}
+function station_complex_bearing_between(a, b) {
+    var lat = ((a.lat + b.lat) / 2) * Math.PI / 180;
+    var dx = (b.lng - a.lng) * Math.cos(lat), dy = b.lat - a.lat;
+    if (Math.abs(dx) < 1e-12 && Math.abs(dy) < 1e-12) return null;
+    return (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+}
+function station_complex_angle_diff(a, b) {
+    var d = Math.abs(((a - b) % 360 + 360) % 360);
+    return d > 180 ? 360 - d : d;
+}
+function station_complex_axis_deg(a) { return ((a % 180) + 180) % 180; }
+function station_complex_axis_diff(a, b) {
+    var x = station_complex_axis_deg(a), y = station_complex_axis_deg(b), d = Math.abs(x - y);
+    return Math.min(d, 180 - d);
+}
+function station_complex_service_geometry(line, stationId) {
+    var path = line?.draw_map || [], occ = [];
+    for (var i = 0; i < path.length; i++) if (path[i] === stationId) occ.push(i);
+    if (occ.length !== 1) return {error: 'must visit this station exactly once'};
+    var idx = occ[0], cur = station_complex_point(stationId);
+    if (!cur) return {error: 'station has no coordinates'};
+    var prev = null, next = null, prevIdx = -1, nextIdx = -1;
+    for (var j = idx - 1; j >= 0; j--) {
+        var p = station_complex_point(path[j]);
+        if (p) { prev = p; prevIdx = j; break; }
+    }
+    for (var j = idx + 1; j < path.length; j++) {
+        var p = station_complex_point(path[j]);
+        if (p) { next = p; nextIdx = j; break; }
+    }
+    var into = prev ? station_complex_bearing_between(prev, cur) : null;
+    var out = next ? station_complex_bearing_between(cur, next) : null;
+    var tangents = [];
+    if (into != null) tangents.push(into);
+    if (out != null) tangents.push(out);
+    return {idx, prevIdx, nextIdx, into, out, forward: out != null ? out : into, tangents};
+}
+function station_complex_group_bearing(stationId, serviceIds) {
+    var items = [], errors = [];
+    for (var id of serviceIds) {
+        var line = N_lines[id];
+        if (!line) { errors.push('service ' + id + ' not found'); continue; }
+        var g = station_complex_service_geometry(line, stationId);
+        if (g.error) { errors.push((line.name || id) + ': ' + g.error); continue; }
+        items.push({id, name: line.name || String(id), ...g});
+    }
+    if (errors.length) return {ok: false, error: errors.join('; '), perService: items};
+    var sx = 0, sy = 0, n = 0;
+    for (var it of items) for (var t of it.tangents) {
+        var a = 2 * t * Math.PI / 180;
+        sx += Math.cos(a);
+        sy += Math.sin(a);
+        n++;
+    }
+    if (!n) return {ok: false, error: 'no approach geometry for this group', perService: items};
+    var axis = (Math.atan2(sy, sx) * 180 / Math.PI / 2 + 180) % 180;
+    var maxDiff = 0;
+    for (var it of items) for (var t of it.tangents) maxDiff = Math.max(maxDiff, station_complex_axis_diff(t, axis));
+    if (maxDiff > STATION_AUTO_BEARING_TOLERANCE) {
+        return {ok: false, conflict: true, axis, tolerance: STATION_AUTO_BEARING_TOLERANCE, perService: items,
+            message: 'Approaches diverge by ' + maxDiff.toFixed(1) + '° from the shared axis ' + axis.toFixed(1) + '°. Split these services into separate physical groups, or shape the divergent approach with an @track waypoint so its final segment into the station matches the platform bearing.'};
+    }
+    var ref = items.find(x => x.forward != null);
+    var bearing = axis;
+    if (ref && station_complex_angle_diff(bearing, ref.forward) > 90) bearing = (bearing + 180) % 360;
+    bearing = Math.round(bearing * 10) / 10;
+    return {ok: true, bearing, axis: Math.round(axis * 10) / 10, perService: items};
+}
+
 function station_design_copy(d){return {...d,labels:[...d.labels],...(d.advanced?{advanced:{ends:d.advanced.ends.map(e=>e.slice()),gaps:d.advanced.gaps.slice()}}:{})};}
 function station_service_copy(s){return {...s,...(s.tracks?{tracks:s.tracks.slice()}:{})};}
 function station_complex_copy_group(g){
@@ -45,6 +137,13 @@ function station_complex_layout_error(station,group){
         if(!d?.advanced||!station_advanced_valid(d))return 'Advanced layout needs a track count, bearing, platform gaps and valid track ends.';
         const category=new Set(group.services.map(item=>get_route_category(N_lines[item.id])));
         if(category.size!==1)return 'Advanced tracks must use one compatible transit category per physical group.';
+        let bearing=d.bearing;
+        if(bearing===null){
+            const auto=station_complex_group_bearing(station,group.services.map(s=>s.id));
+            if(!auto.ok)return auto.message||auto.error||'Could not determine a station bearing from the route approaches.';
+            bearing=auto.bearing;
+        }
+        if(!Number.isFinite(bearing))return 'Advanced layout needs a numeric station bearing.';
         for(const item of group.services){
             const line=N_lines[item.id],path=line?.draw_map||[],visits=path.filter(id=>id===station).length;
             if(!line||visits!==1||loop_is_closed(line))return item.name+': advanced assignments currently require a non-loop service visiting this station once.';
@@ -329,7 +428,7 @@ function station_complex_render() {
             control.placeholder=placeholder;control.value=value===null?'':value;return field(caption,key,control);
         }
         numericField('Platform length (m)','length',d.length||null,20,300,'Automatic');
-        const bearing=numericField('Station bearing (°)','bearing',d.bearing,0,359,'Automatic');
+        const bearing=numericField('Station bearing (°)','bearing',d.bearing,0,359,'Automatic (route)');
         numericField('Lateral offset (m)','offset',d.offset,-100,100,'0');
         const advanced=document.createElement('div');advanced.className='complex-advanced';panel.append(advanced);
         let savedEnds=d.advanced?.ends.map(e=>e.slice())||[],savedGaps=d.advanced?.gaps.slice()||null;
@@ -346,7 +445,7 @@ function station_complex_render() {
             if(!on){for(const opt of tracks.options)opt.disabled=Number(opt.value)>4;return;}
             for(const opt of tracks.options)opt.disabled=opt.value==='0';
             if(!Number(tracks.value))tracks.value='2';
-            if(bearing.value==='')bearing.value='0';
+            // Leave bearing blank as "Automatic (route)" so Apply can derive it.
             terminalPosition.value=terminalContinuation.value=platform.value='auto';
             const n=Number(tracks.value),note=document.createElement('p');
             note.textContent='Facing the station bearing: tracks are numbered left to right. End A is behind you; End B is ahead. Auto connects a used end, or adds buffers at an unused end. Open rail is unconnected. Merge joins another connected track beyond the platform.';advanced.append(note);
@@ -454,6 +553,14 @@ function station_complex_read_draft() {
         if(assignments.get(s.id)===i&&!seen.has(s.id))assign(ed.row.entries.get(s.id));
     }));
     for(var e of ed.row.entries.values())if(!seen.has(e.id))assign(e);
+    // Resolve blank bearings in Advanced groups from route geometry.
+    for(var g of groups){
+        if(g.terminalLayout!=='advanced'||!g.design?.advanced)continue;
+        if(g.design.bearing===null){
+            var auto=station_complex_group_bearing(ed.row.id,g.services.map(s=>s.id));
+            if(auto.ok)g.design.bearing=auto.bearing;
+        }
+    }
     return groups;
 }
 

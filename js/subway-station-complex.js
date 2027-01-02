@@ -391,7 +391,7 @@ function station_complex_abandon_approach(){station_complex_suspended_approach=n
 function station_complex_hide_approach_tools(){
     $('#station-complex-approach-tools').prop('hidden',true);
     $('#station-complex-approach-choice').empty();
-    $('#station-complex-shape-approach').off('click');
+    $('#station-complex-shape-approach,#station-complex-auto-approach').off('click');
 }
 function station_complex_is_open() {return !!station_complex_editor;}
 function station_complex_close() {
@@ -537,6 +537,15 @@ function station_complex_render() {
             terminalPosition.value=terminalContinuation.value=platform.value='auto';
             const n=Number(tracks.value),note=document.createElement('p');
             note.textContent='Facing the station bearing: tracks are numbered left to right. End A is behind you; End B is ahead. Auto connects a used end, or adds buffers at an unused end. Open rail is unconnected. Merge joins another connected track beyond the platform.';advanced.append(note);
+            const shapeButton=document.createElement('button');shapeButton.type='button';shapeButton.dataset.approachGroup=String(i);
+            shapeButton.textContent='Check & auto-shape approaches';
+            shapeButton.addEventListener('click',()=>{
+                const draft=station_complex_read_draft(false),group=draft?.[i];
+                if(!group?.services.length){$('#station-complex-status').text('Choose valid track settings and assign services to this group first.');return;}
+                $('#station-complex-status').text(group.name+': Choose an approach to preview or reshape.');
+                station_complex_offer_approaches(group,true);
+                document.getElementById('station-complex-approach-tools').scrollIntoView?.({block:'nearest'});
+            });advanced.append(shapeButton);
             for(let k=0;k<n;k++){
                 const row=document.createElement('div');row.className='complex-track-row';const label=document.createElement('span');label.textContent='Track '+trackLabel(k+1);row.append(label);
                 for(let side=0;side<2;side++){
@@ -656,28 +665,65 @@ function station_complex_read_draft(resolveBearing=true) {
 // test that produced the warning. Do not guess which perpendicular corridor
 // the player intends to keep, or modify geometry until they explicitly apply.
 function station_complex_report_layout_error(group,error){
-    const ed=station_complex_editor;
     $('#station-complex-status').text(group.name+': '+error);
+    station_complex_offer_approaches(group,false);
+}
+function station_complex_offer_approaches(group,showAll){
+    const ed=station_complex_editor;
     station_complex_hide_approach_tools();
-    if(group.terminalLayout!=='advanced'||group.design?.bearing!==null)return;
+    if(group.terminalLayout!=='advanced'||!group.design?.advanced||!showAll&&group.design.bearing!==null)return;
     const auto=station_complex_group_bearing(ed.row.id,group.services.map(s=>s.id));
-    if(!auto.conflict)return;
+    if(!auto.conflict&&(!showAll||!auto.ok))return;
+    // Do not let the perpendicular route pull the proposed platform axis
+    // away from the compatible approaches. Average only the tangents that
+    // already agree with the inferred corridor. In a completely ambiguous
+    // group use the first assigned service as the explicit reference.
+    const tangents=auto.perService.flatMap(s=>s.tangents);
+    const tolerance=STATION_AUTO_BEARING_TOLERANCE;
+    let compatible=tangents.filter(t=>station_complex_axis_diff(t,auto.axis)<=tolerance);
+    if(!compatible.length)compatible=tangents.filter(t=>station_complex_axis_diff(t,tangents[0])<=tolerance);
+    const sum=compatible.reduce((r,t)=>[r[0]+Math.cos(2*t*Math.PI/180),r[1]+Math.sin(2*t*Math.PI/180)],[0,0]);
+    const axis=group.design.bearing!==null?station_complex_axis_deg(group.design.bearing):station_complex_axis_deg(Math.atan2(sum[1],sum[0])*90/Math.PI);
+    const length=Math.max(0,...group.services.map(s=>drive3d_service_length(N_lines[s.id])));
+    const half=Math.max((length+8)/2,(group.design.length||0)/2,20);
+    const gaps=new Set(group.design.advanced.gaps),width=Array.from({length:group.design.tracks-1},(_,i)=>gaps.has(i+1)?8.24:BNSTrackStandard.trackSpacing).reduce((a,b)=>a+b,0);
+    // Match the advanced model's 48%-of-edge fan reach. A generous
+    // lateral transition allowance also covers outer platform berths.
+    const lateral=width/2+Math.abs(group.design.offset||0)+BNSTrackStandard.trackSpacing/2;
+    const minimumFirst=(half+Math.max(35,Math.sqrt(6*12*lateral)+12))/.48+8;
     const candidates=[];
     for(const service of auto.perService)for(const [side,angle] of [[-1,service.into],[1,service.out]]){
-        if(angle===null||station_complex_axis_diff(angle,auto.axis)<=auto.tolerance)continue;
-        const target=track_alignment_station_approach(N_lines[service.id],ed.row.id,side);
+        if(angle===null)continue;
+        const divergent=station_complex_axis_diff(angle,axis)>tolerance;
+        if(!showAll&&!divergent)continue;
+        const line=N_lines[service.id],target=track_alignment_station_approach(line,ed.row.id,side);
+        const near=station_complex_point(line.draw_map[service.idx+side]),here=station_complex_point(ed.row.id);
+        const shortLead=near&&here&&L.latLng(near.lat,near.lng).distanceTo(L.latLng(here.lat,here.lng))<minimumFirst;
+        if(!target.error){
+            const opposite=side<0?service.out:service.into;
+            const guided=opposite!==null&&station_complex_axis_diff(opposite,axis)<=tolerance;
+            const other=target.from===ed.row.id?target.to:target.from;
+            const here=station_complex_point(ed.row.id),there=station_complex_point(other);
+            const chord=here&&there?station_complex_bearing_between(here,there):null;
+            // Use the direction of the other side of this same service, if
+            // compatible, so a through train cannot be shaped into a reversal.
+            const desired=guided?(opposite+(side<0?180:0))%360:(chord??(angle+(side<0?180:0))%360);
+            const outward=station_complex_angle_diff(axis,desired)>90?axis+180:axis;
+            target.shape={station:ed.row.id,other,outward,guided,platformLength:group.design.length||0,minimumFirst};
+        }
         const label=service.name+' · '+(side<0?'Approach from previous stop':'Departure to next stop')+' ('+Math.round(station_complex_axis_deg(angle))+'° axis)';
         const route=target.error?'':alignment_anchor_name(target.from)+' → '+alignment_anchor_name(target.to);
-        candidates.push({target,label:route?label+' · '+route:label});
+        candidates.push({target,label:(route?label+' · '+route:label)+(showAll&&shortLead?' · short lead':'')+(showAll&&divergent?' · divergent':''),priority:Number(divergent)*2+Number(!!shortLead)});
     }
+    if(showAll)candidates.sort((a,b)=>b.priority-a.priority);
     const select=$('#station-complex-approach-choice');
     candidates.forEach((item,i)=>select.append($('<option>').val(i).text(item.label+(item.target.error?' · unavailable':'')).prop('disabled',!!item.target.error)));
     const first=candidates.findIndex(item=>!item.target.error);
     select.val(first<0?'':String(first));
-    const help='Choose the divergent section to change, keeping the desired platform corridor. Waypoints change track geometry only.';
+    const help='Suggested platform axis: '+axis.toFixed(1)+'°. Auto-shape previews a straight platform approach and a curved connection. Check it before saving, or shape it manually.';
     $('#station-complex-approach-help').text(first<0?'No independent approach can be edited here. '+[...new Set(candidates.map(item=>item.target.error))].join(' '):help+(candidates.some(item=>item.target.error)?' Unavailable sections must be edited in their existing track or travel path editor.':''));
     $('#station-complex-approach-tools').prop('hidden',false);
-    $('#station-complex-shape-approach').prop('disabled',first<0).on('click',()=>{
+    $('#station-complex-shape-approach,#station-complex-auto-approach').prop('disabled',first<0).on('click',function(){
         const item=candidates[Number(select.val())];
         if(!item||item.target.error)return;
         const draft=station_complex_read_draft(false);
@@ -690,7 +736,7 @@ function station_complex_report_layout_error(group,error){
         if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');
         station_complex_editor=null;
         station_complex_suspended_approach=suspended;
-        if(!open_station_approach_alignment(item.target))station_complex_return_from_approach(false);
+        if(!open_station_approach_alignment(item.target,this.id==='station-complex-auto-approach'))station_complex_return_from_approach(false);
     });
 }
 

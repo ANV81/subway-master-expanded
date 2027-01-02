@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import urllib.request
+from urllib.parse import urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,8 +26,26 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+class GameHTTPHandler(SimpleHTTPRequestHandler):
+    # Local releases can be installed in-place or moved between folders served
+    # at the same address. Never mix cached executable assets across releases.
+    def _code_asset(self):
+        path = urlsplit(self.path).path
+        return path.endswith(("/", ".html", ".js", ".css"))
+
+    def send_head(self):
+        if self._code_asset() and "If-Modified-Since" in self.headers:
+            del self.headers["If-Modified-Since"]
+        return super().send_head()
+
+    def end_headers(self):
+        if self._code_asset():
+            self.send_header("Cache-Control", "no-store, max-age=0")
+        super().end_headers()
+
+
 def make_server(port=8001):
-    handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT))
+    handler = partial(GameHTTPHandler, directory=str(ROOT))
     for candidate in (port, 0):
         try:
             return LoopbackHTTPServer(("127.0.0.1", candidate), handler)

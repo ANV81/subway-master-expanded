@@ -639,7 +639,8 @@ function drive3d_open() {
     var status = document.getElementById('drive3d-load-status');
     var frame = document.createElement('iframe');
     frame.title = 'BNS Drive 3D train simulator';
-    frame.src = 'drive3d/index.html';
+    // Keep the viewer HTML and its script graph on the same release.
+    frame.src = 'drive3d/index.html?v=0.8.9';
     frame.setAttribute('allow', 'fullscreen');
     var session = {frame: frame, snapshot: snapshot, ready: false, focus: document.activeElement, timeout: null};
     drive3d_terrain_close();
@@ -693,7 +694,9 @@ function initialize_drive3d() {
             if (session.timeout !== null) clearTimeout(session.timeout);
             session.timeout = null;
             document.getElementById('drive3d-load-status').textContent =
-                '3D could not start. Return to the map, or try a browser with WebGL enabled.';
+                typeof event.data.message === 'string' && event.data.message
+                    ? '3D could not start: ' + event.data.message
+                    : '3D could not start. Return to the map and reload the game.';
         } else if (event.data.type === 'bns-drive3d-close') {
             drive3d_close();
         }

@@ -1,5 +1,5 @@
-const RAIL_CENTRE=(BNSTrackStandard.gauge+BNSTrackStandard.railHeadWidth)/2;
 'use strict';
+let RAIL_CENTRE;
 
 
 const $=id=>document.getElementById(id),clamp=(n,a,b)=>Math.min(b,Math.max(a,n)),mix=(a,b,t)=>a+(b-a)*t,smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)},rad=Math.PI/180;
@@ -7,7 +7,8 @@ const vsub=(a,b)=>a.map((x,i)=>x-b[i]),vadd=(a,b)=>a.map((x,i)=>x+b[i]),vmul=(a,
 function view(eye,target){let z=norm(vsub(eye,target)),x=norm(cross([0,1,0],z)),y=cross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]}
 function perspective(f,aspect,n,fa){let t=1/Math.tan(f/2);return [t/aspect,0,0,0,0,t,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0]}
 function mm(a,b){let c=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)c[i*4+j]+=a[k*4+j]*b[i*4+k];return c}
-const canvas=$('world'),gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:false});
+const canvas=$('world');
+let gl;
 let program,skyProgram,dynamicBuffer,trafficBuffer,signalBuffer,skyBuffer,signTexture,loc={},skyLoc={};
 const STRIDE=12;
 const WORLD_VS=`attribute vec3 aPos;attribute vec3 aColor;attribute vec3 aNormal;attribute float aMat;attribute vec2 aUV;uniform mat4 uVP;uniform vec3 uEye;varying vec3 vColor;varying vec3 vP;varying vec3 vN;varying vec2 vUV;varying float vMat;varying float vDistance;void main(){gl_Position=uVP*vec4(aPos,1.);vColor=aColor;vP=aPos;vN=aNormal;vUV=aUV;vMat=aMat;vDistance=distance(aPos,uEye);}`;
@@ -1264,19 +1265,38 @@ function drawMini(){let mini=$('mini'),ctx=mini.getContext('2d');if(!ctx)return;
 // Only the actual same-origin BNS parent may hand us a route. No save file,
 // live game object, fetched map tile, or network call is needed in the viewer.
 let started=false;
-function sendParent(type){
-    if(window.parent!==window)window.parent.postMessage({type},window.location.origin);
+function sendParent(type,message){
+    if(window.parent!==window)window.parent.postMessage(message?{type,message}:{type},window.location.origin);
+}
+function checkDriveScripts(){
+    // A failed dependency can prevent route.js from publishing BNSDriveRoute.
+    // Diagnose that first, not the later ReferenceError or an unrelated GPU failure.
+    const scripts=[
+        ['../js/track-standard.js', typeof BNSTrackStandard!=='undefined' && BNSTrackStandard.profiles],
+        ['../js/drive-fleet.js', typeof BNSDriveFleet!=='undefined' && typeof BNSDriveFleet.resolve==='function'],
+        ['../js/terrain-transitions.js', typeof BNSDriveTerrain!=='undefined' && BNSDriveTerrain.heights && typeof BNSDriveTerrain.plan==='function'],
+        ['station-structures.js', typeof BNSStationStructures!=='undefined' && Array.isArray(BNSStationStructures)],
+        ['fleet-models.js', typeof BNSFleetModels!=='undefined' && typeof BNSFleetModels.draw==='function'],
+        ['route.js', typeof BNSDriveRoute!=='undefined' && typeof BNSDriveRoute.build==='function'],
+        ['operations.js', typeof BNSDriveOps!=='undefined' && typeof BNSDriveOps.build==='function'],
+        ['sound.js', typeof window.BNSDriveSound!=='undefined' && typeof window.BNSDriveSound.update==='function']
+    ];
+    const missing=scripts.find(([,loaded])=>!loaded);
+    if(missing)throw Error('Simulator script missing or incompatible: '+missing[0]+'. Return to the map, reload the game, and check that the latest files are installed.');
 }
 window.addEventListener('message',event=>{
     if(started||window.parent===window||event.source!==window.parent||
         event.origin!==window.location.origin||event.data?.type!=='bns-drive3d-load')return;
     started=true;
     try{
+        checkDriveScripts();
+        RAIL_CENTRE=(BNSTrackStandard.gauge+BNSTrackStandard.railHeadWidth)/2;
+        gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:false});
         if(!gl)throw Error('WebGL is unavailable. Try Chrome or Edge with hardware acceleration enabled.');
         configureRoute(event.data.snapshot);setup();buildSignAtlas();buildScene();bind();cameraMode('cab');
         $('cockpit').removeAttribute('inert');$('error').hidden=true;
         updateUI();render();last=performance.now();requestAnimationFrame(tick);sendParent('bns-drive3d-ready');
     }catch(error){
-        $('error').hidden=false;$('error').textContent='3D scene could not start: '+error.message;sendParent('bns-drive3d-error');
+        $('error').hidden=false;$('error').textContent='3D scene could not start: '+error.message;sendParent('bns-drive3d-error',error.message);
     }
 });

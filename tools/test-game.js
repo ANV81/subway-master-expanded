@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const json = file => JSON.parse(read(file));
 const html = read('index.html');
-const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["']/g)].map(m => m[1]);
+const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["']/g)].map(m => m[1].split('?')[0]);
 
 async function makeGame(fail = false) {
   const errors = [];

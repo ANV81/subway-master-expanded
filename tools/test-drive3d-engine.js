@@ -29,15 +29,11 @@ const sandbox={console,document:{getElementById:elem,documentElement:{style:{set
     window:{parent,location:{origin:'http://localhost:8001'},addEventListener(k,v){events[k]=v}},
     performance:{now:()=>0},devicePixelRatio:1,requestAnimationFrame(){},Option:class{constructor(text,value){this.text=text;this.value=value}},Math,Error,Float32Array,Uint8Array};
 vm.createContext(sandbox);
-vm.runInContext(read('station-structures.js'),sandbox);
-vm.runInContext(read('../js/track-standard.js'),sandbox);
-vm.runInContext(read('../js/drive-fleet.js'),sandbox);
-vm.runInContext(read('../js/terrain-transitions.js'),sandbox);
-vm.runInContext(read('fleet-models.js'),sandbox);
-vm.runInContext(read('route.js'),sandbox);
-vm.runInContext(read('operations.js'),sandbox);
-vm.runInContext(read('sound.js'),sandbox);
-vm.runInContext(read('engine.js'),sandbox);
+// Use the actual viewer HTML rather than a separate, potentially stale script order.
+for(const [,src] of read('index.html').matchAll(/<script src="([^"]+)"/g)){
+    const file=src.split('?')[0];
+    vm.runInContext(read(file),sandbox,{filename:file});
+}
 const run=code=>vm.runInContext(code,sandbox);
 const fixture={
     version:1,service:{id:88,name:'Custom express',bullet:'CX',color:'#733aa1',textColor:'#ffffff',diamond:true,category:'subway',closed:false,reverse:false},

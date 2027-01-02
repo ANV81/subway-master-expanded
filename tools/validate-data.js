@@ -81,7 +81,10 @@ try {
     for (const match of read(page).matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/gi)) {
       const asset = match[1];
       assert(!/^https?:/i.test(asset), 'External runtime library: ' + asset);
-      exists(path.join(path.dirname(page), asset));
+      // Query strings and fragments are URL metadata, not part of a local filename.
+      const assetPath = asset.split(/[?#]/)[0];
+      assert(assetPath, 'Empty runtime asset path: ' + asset);
+      exists(path.join(path.dirname(page), assetPath));
     }
   }
   exists('drive3d/index.html');

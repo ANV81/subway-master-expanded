@@ -47,7 +47,7 @@ function drive3d_network_geometry(topology,category) {
     N_lines.forEach(function(route) {
         if(!route || route.name==='N/A' || !Array.isArray(route.draw_map))return;
         var path=route.draw_map.map(id=>topology.node(id,route.id));
-        var sameMode=category==='light_rail'&&get_route_category(route)===category;
+        var sameMode=get_route_category(route)===category;
         if(sameMode){
             for(var i=1;i<path.length;i++){
                 var a=path[i-1],b=path[i];if(a===b)continue;
@@ -78,8 +78,8 @@ function drive3d_network_geometry(topology,category) {
     return {
         opposite: function(a,b){return directions.has(key(b,a));},
         terminalFan,
-        degree: id=>(category==='light_rail'?modeNeighbours:neighbours).get(id)?.size||0,
-        stub: function(id){return neighbours.get(id)?.size===1;}
+        degree: id=>(modeNeighbours.get(id)||neighbours.get(id))?.size||0,
+        stub: function(id){return (modeNeighbours.get(id)||neighbours.get(id))?.size===1;}
     };
 }
 
@@ -270,6 +270,35 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
             }
         }
     }
+    // Mixed terminals reserve a physical berth for ending services even
+    // when the approaching map edge is shared with a through service.
+    // Only partition incident edges; the ordered service itineraries are
+    // unchanged and will merge back into shared running tracks away from
+    // the station. Explicit terminal design is stronger than auto inference.
+    var mixedTerminals=[];
+    for(var [node,info] of topology.info){
+        var d=info.design;
+        if(info.terminalLayout!=='mixed'||!d||!(d.terminalPosition||d.terminalContinuation||d.tracks>=3)||!nodes.has(node))continue;
+        var ending=new Set(),through=new Set();
+        for(var j of journeys){
+            var visits=j.parts.map(p=>{var e=graph.get(p.key);return p.dir?e.b:e.a;});
+            var last=j.parts.at(-1),e=graph.get(last.key);visits.push(last.dir?e.a:e.b);
+            if(visits.slice(1,-1).includes(node)||j.closed&&visits.includes(node))through.add(j.service);
+            else if(visits[0]===node||visits.at(-1)===node)ending.add(j.service);
+        }
+        for(var id of through)ending.delete(id);
+        if(!ending.size||!through.size)continue;
+        mixedTerminals.push([node,[...ending],[...through]]);
+        for(var key of nodes.get(node)){
+            var e=graph.get(key);
+            for(var dir=0;dir<2;dir++){
+                var members=[...e.services[dir]],ends=members.filter(id=>ending.has(id));
+                if(ends.length&&members.some(id=>through.has(id))){
+                    e.express[dir]=new Set(ends);
+                }
+            }
+        }
+    }
     var sharingNetwork=[...selected].some(key=>sharingByEdge.has(key));
     function slot(edge,dir,service){return edge.express[dir].size>0&&edge.express[dir].size<edge.services[dir].size&&edge.express[dir].has(service)?1:0;}
     // Directly shared routes can also run identically end-to-end. There
@@ -316,7 +345,8 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     });
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
-    return {edges,visits,links,...(sharingNetwork||[...topology.info].some(([id,v])=>nodes.has(id)&&v.terminalLayout==='triple')?{explicitSharing:true}:{}),stationServices:[...stationServices],
+    return {edges,visits,links,...(sharingNetwork||mixedTerminals.length||[...topology.info].some(([id,v])=>nodes.has(id)&&v.terminalLayout==='triple')?{explicitSharing:true}:{}),stationServices:[...stationServices],mixedTerminals,
+        stationLengths:[...stationServices].filter(([id])=>topology.info.has(id)).map(([id,services])=>[id,Math.max(0,...services.map(s=>drive3d_service_length(N_lines[s])))]),
         terminalFans:[...nodes.keys()].filter(id=>(['subway','light_rail'].includes(category)||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
         complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level,...(v.design?[v.terminalLayout||'auto',v.design]:v.terminalLayout?[v.terminalLayout]:[])])};
 }
@@ -447,6 +477,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
             category: get_route_category(line),
             ...(typeof BNSDriveFleet!=='undefined'&&drive3d_fleet_id(line)!=='legacy'?{fleet:drive3d_fleet_id(line)}:{}),
             closed: loop_is_closed(line),
+            returns: !loop_is_closed(line)&&loop_allows(line,false)&&loop_allows(line,true),
             reverse: !!reverse
         },
         path: path,
@@ -473,6 +504,13 @@ function drive3d_fleet_id(line,visited){
     var parent=typeof route_category_parent==='function'?route_category_parent(line):null;
     var inherited=parent?drive3d_fleet_id(parent,visited):'legacy';
     return BNSDriveFleet.matches(inherited,category,sir)?inherited:'legacy';
+}
+
+function drive3d_service_length(line){
+    if(!line||typeof BNSDriveFleet==='undefined')return 0;
+    var category=get_route_category(line),sir=BNSDriveFleet.isSir(line.name,bullet_text(line.html));
+    var count=sir?4:category==='airtrain'||category==='light_rail'?2:5;
+    return BNSDriveFleet.consist(BNSDriveFleet.resolve(drive3d_fleet_id(line),category,sir,count)).length;
 }
 
 function drive3d_fleet_controls(){

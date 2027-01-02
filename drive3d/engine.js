@@ -135,7 +135,7 @@ function railPieces(s,e){
  }
  // Leave a third-rail gap around illustrative turnouts instead of letting
  // a power rail cross a running rail at the frog.
- if(!r.junction&&!(route.terminalReturn&&s<route.terminalReturn.hi+4&&e>route.terminalReturn.lo-4)){draw(1.18,1.34,.24,.38,[.23,.25,.26],1);draw(1.12,1.4,.38,.46,[.44,.39,.29],3);}
+ if(!r.junction&&!(route.terminalReturn?.kind==='crossover'&&s<route.terminalReturn.hi+4&&e>route.terminalReturn.lo-4)){draw(1.18,1.34,.24,.38,[.23,.25,.26],1);draw(1.12,1.4,.38,.46,[.44,.39,.29],3);}
  for(let k=.5;k<e-s;k+=1.05){let t=k/(e-s),x=mix(a.x,b.x,t),y=mix(a.y,b.y,t);box(s+k,x,y,2.4,.115,.23,tie,false,3);}
  if(a.y>.4||b.y>.4)draw(-1.25,1.25,-.26,-.13,[.30,.31,.29],12);
 }
@@ -170,7 +170,7 @@ function networkRailPiece({lane,lo:s,hi:e}){
     // themselves continue to their common, direction-specific endpoints.
     const c=route.terminalReturn,v=route.network.edgeVisits.get(lane.edge);
     const distance=at=>v.lo+(v.hi-v.lo)*(lane.dir===v.lane.dir?at/lane.length:1-at/lane.length);
-    const crossing=c&&v&&Math.min(distance(s),distance(e))<c.hi+4&&Math.max(distance(s),distance(e))>c.lo-4;
+    const crossing=c?.kind==='crossover'&&v&&Math.min(distance(s),distance(e))<c.hi+4&&Math.max(distance(s),distance(e))>c.lo-4;
     if(!crossing&&!(j.has(lane.from)&&s<Math.max(25,lane.leads[0]?.reach||0)||j.has(lane.to)&&e>lane.length-Math.max(25,lane.leads[1]?.reach||0)||lane.terminalApproaches[0]&&s<lane.terminalApproaches[0].reach||lane.terminalApproaches[1]&&e>lane.length-lane.terminalApproaches[1].reach)){
         networkPrism(lane,s,e,1.18,1.34,.24,.38,[.23,.25,.26],1);
         networkPrism(lane,s,e,1.12,1.4,.38,.46,[.44,.39,.29],3);
@@ -417,7 +417,7 @@ function buildCompanionChunk(key){
 function buildSceneChunk(index){
     scene=[]; const base=SCENE_START+index*CHUNK_METRES,start=route.wrapLoop?Math.max(0,base):base,end=Math.min(base+CHUNK_METRES,route.wrapLoop?total:total+160);
 // Draw both real connecting paths of the inferred scissors crossover.
-const crossover=route.terminalReturn;
+const crossover=route.terminalReturn?.kind==='crossover'?route.terminalReturn:null;
 if(crossover)for(let s=Math.max(start,crossover.lo);s<Math.min(end,crossover.hi);s+=2){
     const e=Math.min(s+2,end,crossover.hi);
     for(const alt of [false,true]){
@@ -459,8 +459,8 @@ for(let s=start;s<end;){
  if(re-rs>.001){
     if(!route.useNetwork)for(const r of railPieces(rs,re))driveRail(rs,re,r,tie);
     else for(const [a,b] of [[rs,Math.min(re,0)],[Math.max(rs,total),re]])if(b>a+.001&&
-        !(b<=0&&(route.partialStart||route.fanStart||route.network.before?.length))&&
-        !(a>=total&&(route.partialEnd||route.fanEnd||route.network.after?.length)))
+        !(b<=0&&(route.partialStart||route.mixedStart||route.fanStart||route.network.before?.length))&&
+        !(a>=total&&(route.partialEnd||route.mixedEnd||route.fanEnd||route.network.after?.length)))
         for(const r of railPieces(a,b))driveRail(a,b,r,tie);
  }
  if(under){let [left,right]=corridorBounds(profile),roofA=tunnelRoof(pa),roofB=tunnelRoof(pb);
@@ -618,7 +618,7 @@ for(let s=start;s<end;s+=8){let y=elevation(s),p=sceneProfile(s),under=p.kind===
     let column=x=>{let height=roofHeight-.05;if(!sweptStructureClear(s-.32,s+.32,[x-.25,x+.25,-.08,height],[x-.25,x+.25,-.08,height]))return;box(s,x,-.08,.18,height,.26,steel);box(s,x-.13,-.08,.045,height,.43,steelDark);box(s,x+.13,-.08,.045,height,.43,steelDark);box(s,x,-.05,.49,.21,.64,steelDark);};
     // A station may be inside the junction envelope. Separator columns
     // still need individual clearance, not blanket suppression.
-    if(!(route.terminalReturn&&s>=route.terminalReturn.lo-4&&s<=route.terminalReturn.hi+4)&&(!BNSDriveRoute.nearNetworkJunction(route,s,68)||p.layout==='four'&&p.platforms.length||station)){
+    if(!(route.terminalReturn?.kind==='crossover'&&s>=route.terminalReturn.lo-4&&s<=route.terminalReturn.hi+4)&&(!BNSDriveRoute.nearNetworkJunction(route,s,68)||p.layout==='four'&&p.platforms.length||station)){
         for(const x of BNSDriveRoute.separatorColumns(route,s))if(!route.useNetwork||BNSDriveRoute.platformClear(route,s,x,1.85))column(x);
         if(!station){column(left+.2);column(right-.2);}
     }
@@ -1173,12 +1173,14 @@ function updateUI(){if(!state)return;let a=state,dist=a.target<stopD.length?stop
  else if(!a.ended&&route.trackLabels?.has(route.stops[a.target].s))name+=' · Track '+route.trackLabels.get(route.stops[a.target].s); $('next-top').textContent=name;$('next-monitor').textContent=name;
  $('direction-label').textContent=(route.closed?'One circuit':route.reverse?'Reverse service':'Forward service')+' · next stop';
  let y=elevation(a.s),p=sceneProfile(a.s),terminalZone=ops.terminals.find(z=>z.count>1&&a.s>=z.enter&&a.s<=z.exit);
- $('env').textContent=(p.kind==='cut'?'Open cut'+(p.layout==='single'?' · single-track':''):p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='four'?'Underground · 4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
+ $('env').textContent=(p.kind==='cut'?'Open cut'+(p.layout==='single'?' · single-track':''):p.layout==='single'?'Single-track · '+(p.kind==='tunnel'?'underground':'open air'):p.kind==='water'?'Jamaica Bay crossing':p.kind==='open'?'Open railway corridor':p.kind==='coastal'?'Rockaway coastal corridor':p.kind==='queens'?'Queens elevated · 3 tracks':p.kind==='airport'?'Airport guideway':p.station&&!p.station.served?'Passing '+p.station.name:p.layout==='three'?'3-track corridor':p.layout==='four'?'4-track corridor':p.layout==='stacked'?'Underground · stacked corridor':p.layout==='lower-express'?'Underground · lower express level':p.layout==='outside-express'?'Underground · outside express tracks':p.kind==='tunnel'?'Underground':y<-.6?'Open cut':y<1.1?'At grade':y<4.1?'Embankment / transition':'Elevated viaduct')+' · approx.';
  if(terminalZone)$('env').textContent=(terminalZone.count===3?'Three-track terminal':'Two-track terminal')+' · Track '+(route.network?.designs.get(terminalZone.st.node)?.requested.labels[a.berths?.[terminalZone.st.s]||0]??(1+(a.berths?.[terminalZone.st.s]||0)))+' · approx.';
  const savedLayout=p.station&&route.terminalLayouts?.get(p.station.node);
  const layoutNames={auto:'Automatic geometry',through:'Through station',single:'Single-track stub',double:'Two-track stub',triple:'Three-track stub',mixed:'Mixed terminal',open:'Unbuffered service terminal'};
  if(p.environment)$('env').textContent=({overground:'Overground',underground:'Underground',elevated:'Elevated',street:'Street running',open_cut:'Open cut'})[p.environment]+' · approx.';
  if(savedLayout)$('env').textContent+=' · '+layoutNames[savedLayout.actual]+(savedLayout.requested!==savedLayout.actual?' (layout fallback)':'');
+ const mixed=p.station&&route.network?.mixedStations.get(p.station.node);
+ if(mixed)$('env').textContent+=' · '+mixed.tracks.length+' tracks / '+(mixed.continuation==='merge'?'unbuffered continuation':'buffered berth');
  const design=p.station&&route.network?.designs.get(p.station.node);
  if(design){
    const d=design.requested,t=design.actualTracks,actual=design.actualPlatform;

@@ -512,6 +512,7 @@ function drive3d_snapshot(line, reverse, loopStart) {
         landmarks: landmarks,
         singleSpans: singleSpans,
         pairedSpans: pairedSpans,
+        ...(line.terrain_transitions?.length?{terrainTransitions:line.terrain_transitions.map(t=>({...t}))}:{}),
         network: drive3d_shared_network(line,partSpans,physicalTurnbacks,topology,network),
         terminalEnds: {
             start: !loop_is_closed(line) && physicalTerminal(stops[0]),
@@ -582,6 +583,7 @@ function drive3d_departures(reset) {
 
 function drive3d_update_button() {
     drive3d_fleet_controls();
+    drive3d_terrain_controls();
     var serviceMode = trip_trace_service_mode();
     $('#trip-trace-drive').prop('hidden', !serviceMode)
         .prop('disabled', !serviceMode || !trip_trace_selected_service());
@@ -640,6 +642,7 @@ function drive3d_open() {
     frame.src = 'drive3d/index.html';
     frame.setAttribute('allow', 'fullscreen');
     var session = {frame: frame, snapshot: snapshot, ready: false, focus: document.activeElement, timeout: null};
+    drive3d_terrain_close();
     drive3d_session = session;
     status.textContent = 'Preparing 3D scenery…';
     frame.addEventListener('load', function () {
@@ -665,6 +668,7 @@ function initialize_drive3d() {
     L.DomEvent.disableScrollPropagation(dialog);
     $('#drive3d-toggle').on('click', drive3d_show_planner);
     $('#trip-trace-drive').on('click', drive3d_open);
+    initialize_drive3d_terrain();
     $('#trip-trace-fleet').on('change',function(){
         var line=trip_trace_selected_service(),id=this.value;
         if(!line)return;

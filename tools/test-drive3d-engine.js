@@ -32,6 +32,7 @@ vm.createContext(sandbox);
 vm.runInContext(read('station-structures.js'),sandbox);
 vm.runInContext(read('../js/track-standard.js'),sandbox);
 vm.runInContext(read('../js/drive-fleet.js'),sandbox);
+vm.runInContext(read('../js/terrain-transitions.js'),sandbox);
 vm.runInContext(read('fleet-models.js'),sandbox);
 vm.runInContext(read('route.js'),sandbox);
 vm.runInContext(read('operations.js'),sandbox);
@@ -649,6 +650,7 @@ require('./test-drive3d-station-junctions')(run,sandbox);
 require('./test-station-design');
 require('./test-drive3d-platform-height')(run,sandbox);
 require('./test-drive3d-continuous-terrain')(run,sandbox);
+require('./test-drive3d-terrain-transitions')(run,sandbox);
 require('./test-drive3d-mixed-terminals')(run,sandbox);
 require('./test-drive3d-advanced-tracks')(run,sandbox);
 // Exercise the actual mesh renderer for representative new families,

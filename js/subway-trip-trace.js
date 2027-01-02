@@ -353,6 +353,7 @@ function trip_trace_open() {
 }
 
 function trip_trace_close() {
+    drive3d_terrain_close();
     drive3d_close(false);
     trip_trace_clear();
     trip_trace.open = false;

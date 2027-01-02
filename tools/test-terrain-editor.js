@@ -1,0 +1,48 @@
+'use strict';
+const assert=require('node:assert/strict'),model=require('../drive3d/route');
+module.exports=(run,snapshot,load)=>{
+    load(run,{lines:[],stations:[],transfers:[]});
+    run(`var terrainLine=add_custom_line('Terrain Test','subway-line-long','#336699','#ffffff','light_rail');
+        [[40.71,-74],[40.71,-73.993],[40.71,-73.987],[40.71,-73.98]].forEach((p,i)=>{
+            const st=new Station(p[0],p[1],'Terrain '+i,'None<br />None');N_stations.push(st);
+            terrainLine.insert_station_at_pos(i,terrainLine.stations.length);
+            st.platform_groups=[{name:'Rail',level:0,services:[{id:terrainLine.id,name:terrainLine.name}],design:{platform:'auto',tracks:0,labels:[],bearing:null,offset:0,length:0,environment:['underground','underground','open_cut','street'][i]}}];
+        });
+        sync_line_color_groups();redraw_all_lines();recalculate_all_ridership(RIDERSHIP_ADD);enter_game();
+        trip_trace_open();$('#trip-trace-mode').val('service').trigger('change');$('#trip-trace-service').val(String(terrainLine.id)).trigger('change');`);
+    const before=snapshot(run),id=run('terrainLine.id');
+    const readSnap=reverse=>JSON.parse(run('JSON.stringify(drive3d_snapshot(terrainLine,'+reverse+'))'));
+    run("$('#drive3d-terrain-toggle').trigger('click')");
+    assert.equal(run("$('#drive3d-terrain-section option').length"),2);
+    assert(run('!!drive3d_terrain_marker'));
+    const original=readSnap(false);
+    run("$('#drive3d-terrain-position').val(67).trigger('input');$('#drive3d-terrain-ramp').val(10).trigger('input')");
+    assert(run("$('#drive3d-terrain-apply').prop('disabled')"),'Invalid short authored ramp is not accepted');
+    run("$('#drive3d-terrain-ramp').val(150).trigger('input');$('#drive3d-terrain-style').val('hillside').trigger('change')");
+    assert.deepEqual(snapshot(run),before,'Preview and slider edits do not alter the save before Apply');
+    run("$('#drive3d-terrain-apply').trigger('click')");
+    const saved=snapshot(run),record=saved.lines[id].terrain_transitions[0];
+    assert.deepEqual(record,{from:1,to:2,position:67,ramp:150,style:'hillside'});
+    assert.deepEqual(saved.stations,before.stations);
+    assert.deepEqual(saved.lines[id].stations,before.lines[id].stations);
+    assert.deepEqual(readSnap(false).path,original.path);assert.deepEqual(readSnap(false).stops,original.stops);
+    const f=model.build(readSnap(false)),r=model.build(readSnap(true)),a=f.environmentTransitions[0],b=r.environmentTransitions[1];
+    assert.equal(a.custom,true);assert.equal(a.style,'hillside');
+    assert(Math.abs(a.at-(f.total-b.at))<.01,'Both directions retain the same configured point');
+    run('trip_trace_close()');assert.equal(run('drive3d_terrain_marker'),null);
+    load(run,saved);
+    run("terrainLine=find_line_by_name('Terrain Test');trip_trace_open();$('#trip-trace-mode').val('service').trigger('change');$('#trip-trace-service').val(String(terrainLine.id)).trigger('change');$('#drive3d-terrain-toggle').trigger('click')");
+    assert.equal(run("$('#drive3d-terrain-position').val()"),'67');assert.equal(run("$('#drive3d-terrain-ramp').val()"),'150');
+    assert.equal(run("$('#drive3d-terrain-style').val()"),'hillside');
+    const malformed=structuredClone(saved);malformed.lines[id].terrain_transitions[0].position=101;
+    assert.throws(()=>load(run,malformed),/Invalid line/);
+    assert.deepEqual(snapshot(run),saved);
+    // Switching service/closing abandons a draft without applying it.
+    run("$('#drive3d-terrain-position').val(20).trigger('input');trip_trace_close()");
+    assert.deepEqual(snapshot(run),saved);
+    run("trip_trace_open();$('#trip-trace-mode').val('service').trigger('change');$('#trip-trace-service').val(String(terrainLine.id)).trigger('change');$('#drive3d-terrain-toggle').trigger('click');$('#drive3d-terrain-reset').trigger('click')");
+    assert(!snapshot(run).lines[id].terrain_transitions);
+    assert.deepEqual(snapshot(run),before,'Reset restores the old save shape');
+    run('trip_trace_close()');
+    console.log('Transition editor: physical marker, transactional apply, route and station preservation, direction parity, save/reload, invalid input, cancelled draft and reset passed.');
+};

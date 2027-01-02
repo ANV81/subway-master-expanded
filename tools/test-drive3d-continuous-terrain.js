@@ -58,7 +58,11 @@ for(const [env,grade,kind] of [['overground',0,'surface'],['underground',-8,'tun
 for(const middle of [undefined,'auto','overground','open_cut']){
  const r=model.build(fixture([undefined,'underground',middle,'underground',undefined],false,true,true));
  assert.equal(r.environmentSpans.length,0,'An independent passed station must break inference');
- assert.equal(model.sceneAt(r,(r.visualStations[1].s+r.visualStations[2].s)/2).environment,undefined);
+ const between=(r.visualStations[1].s+r.visualStations[2].s)/2;
+ if(middle&&middle!=='auto'){
+  assert.equal(r.environmentTransitions.length,2,'Different authored environments form a continuous transition');
+  assert.equal(model.sceneAt(r,between).environment,'open_cut','An exposed below-street approach stays in a trench');
+ }else assert.equal(model.sceneAt(r,between).environment,undefined,'Automatic still breaks inference');
  assert.equal(model.sceneAt(r,r.visualStations[2].s).environment,middle==='auto'?undefined:middle);
 }
 // Closed itinerary: the last repeated visit is the physical seam; rotating

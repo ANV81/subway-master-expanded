@@ -1044,8 +1044,12 @@
         if(route.terrain!=='auto')return undefined;
         const v=route.network.edgeVisits.get(lane.edge);
         if(v)return environmentAt(route,v.lo+(v.hi-v.lo)*(lane.dir===v.lane.dir?s/lane.length:1-s/lane.length));
-        const node=s<lane.length-s?lane.from:lane.to;
-        return Math.min(s,lane.length-s)<Math.min(160,lane.length*.45)?stationEnvironment(route.network.complexNodes.get(node)?.design?.environment):undefined;
+        const a=stationEnvironment(route.network.complexNodes.get(lane.from)?.design?.environment),
+            b=stationEnvironment(route.network.complexNodes.get(lane.to)?.design?.environment);
+        // Matching authored platform groups on an unvisited branch also
+        // describe the whole edge, not just its two station approaches.
+        if(a&&a===b)return a;
+        return Math.min(s,lane.length-s)<Math.min(160,lane.length*.45)?(s<lane.length-s?a:b):undefined;
     }
     function networkGrade(route,lane,s){
         const net=route.network,v=net.edgeVisits.get(lane.edge);
@@ -1226,6 +1230,18 @@
             .map(st=>({id:st.id,node:st.node??st.id,level:Number.isInteger(st.level)&&Math.abs(st.level)<=3?st.level:0,name:st.name,lat:st.lat,lng:st.lng,s:atIndex[st.pointIndex],
                 pointIndex:st.pointIndex,served:false,environment:stationEnvironment(st.environment),platformHeight:['low','high'].includes(st.platformHeight)?st.platformHeight:undefined,terminalLayout: ['through','single','double','triple','mixed','open'].includes(st.terminalLayout)?st.terminalLayout:undefined}));
         route.visualStations = [...stops.map(st=>({...st,served:true})),...route.landmarks].sort((a,b)=>a.s-b.s);
+        // Consecutive physical stations (including passed platforms) with
+        // the same explicit environment establish a continuous corridor.
+        // Never bridge an Automatic or differently configured station.
+        // Coalesce runs so long corridors are inexpensive to sample.
+        route.environmentSpans=[];
+        for(let i=1;i<route.visualStations.length;i++){
+            const a=route.visualStations[i-1],b=route.visualStations[i];
+            if(!a.environment||a.environment!==b.environment)continue;
+            const last=route.environmentSpans.at(-1);
+            if(last?.hi===a.s&&last.environment===a.environment)last.hi=b.s;
+            else route.environmentSpans.push({lo:a.s,hi:b.s,environment:a.environment});
+        }
         // Grade offsets follow the chosen platform group, not the passenger
         // complex. Keep the station flat, taper to the existing alignment
         // before the next visual station, and preserve terminal extensions.
@@ -1444,13 +1460,25 @@
         return y0;
     }
 
+    function corridorEnvironment(route,at){
+        if(route.terrain!=='auto')return undefined;
+        const spans=route.environmentSpans||[];
+        let lo=0,hi=spans.length;
+        while(lo<hi){const m=(lo+hi)>>1;if(spans[m].hi<at)lo=m+1;else hi=m;}
+        const span=spans[lo];
+        return span&&span.lo<=at?span.environment:undefined;
+    }
+
     function elevation(route,s){
-        let grade=baseElevation(route,s);
-        const at=clamp(s,0,route.total);
+        const at=clamp(s,0,route.total),corridor=corridorEnvironment(route,at);
+        const base=corridor?STATION_ENV[corridor]:baseElevation(route,s);
+        let grade=base;
         for(const z of route.complexZones||[]){
             const d=Math.abs(at-z.s);
             if(d<z.reach){const w=1-smooth((d-z.flat)/(z.reach-z.flat));
-                grade+=(z.level*7+(route.terrain==='auto'&&z.environment?STATION_ENV[z.environment]-baseElevation(route,s):0))*w;}
+                // A continuous corridor already supplies the environment
+                // elevation. Relative platform levels remain independent.
+                grade+=(z.level*7+(!corridor&&route.terrain==='auto'&&z.environment?STATION_ENV[z.environment]-base:0))*w;}
         }
         return grade;
     }
@@ -1460,7 +1488,8 @@
     function environmentAt(route,s){
         if(route.terrain!=='auto')return undefined;
         const at=clamp(s,0,route.total);
-        return route.complexZones?.find(z=>z.environment&&Math.abs(at-z.s)<=z.flat+(z.reach-z.flat)*.5)?.environment;
+        return corridorEnvironment(route,at)||
+            route.complexZones?.find(z=>z.environment&&Math.abs(at-z.s)<=z.flat+(z.reach-z.flat)*.5)?.environment;
     }
     function isUnderground(route,s){
         if(route.terrain!=='auto')return route.terrain==='tunnel';

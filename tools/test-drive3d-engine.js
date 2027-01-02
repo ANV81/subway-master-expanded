@@ -650,6 +650,7 @@ require('./test-station-design');
 require('./test-drive3d-platform-height')(run,sandbox);
 require('./test-drive3d-continuous-terrain')(run,sandbox);
 require('./test-drive3d-mixed-terminals')(run,sandbox);
+require('./test-drive3d-advanced-tracks')(run,sandbox);
 // Exercise the actual mesh renderer for representative new families,
  // not just data definitions. The mock WebGL buffer rejects nonfinite vertices.
 for(const [id,category,name] of [['r160-10','subway','Test Subway'],['r211t-5','subway','Test Gangway'],

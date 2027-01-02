@@ -1226,3 +1226,17 @@ textarea.station-name-edit {
 #station-complex-designs label {display:grid;gap:3px;min-width:0}
 #station-complex-designs input,#station-complex-designs select {min-width:0;width:100%;box-sizing:border-box}
 @media(max-width:480px){#station-complex-designs .complex-design {grid-template-columns:1fr}}
+
+/* Track-level station design is opt-in within the existing station dialog. */
+#station-complex-designs .complex-advanced {grid-column:1/-1;display:grid;gap:7px;min-width:0}
+#station-complex-designs .complex-advanced[hidden] {display:none}
+#station-complex-designs .complex-track-row,#station-complex-advanced-service-rows .complex-track-row {display:grid;grid-template-columns:minmax(68px,1fr) minmax(95px,1fr) minmax(95px,1fr);gap:6px;align-items:center}
+#station-complex-designs .complex-gaps {display:flex;flex-wrap:wrap;gap:5px 12px}
+#station-complex-designs .complex-gaps label {display:flex;align-items:center;gap:5px}
+#station-complex-designs .complex-gaps input {width:auto}
+#station-complex-advanced-service-rows {display:grid;gap:8px}
+#station-complex-advanced-service-rows select {min-width:0;width:100%}
+@media(max-width:480px){#station-complex-advanced-service-rows .complex-track-row,#station-complex-designs .complex-track-row {grid-template-columns:1fr 1fr}#station-complex-advanced-service-rows .complex-track-row>span,#station-complex-designs .complex-track-row>span {grid-column:1/-1}}
+
+#station-complex-advanced-service-rows label {display:grid;gap:3px;min-width:0}
+#station-complex-advanced-service-rows small {display:block;line-height:1.25;overflow-wrap:anywhere}

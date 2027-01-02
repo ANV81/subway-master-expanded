@@ -143,11 +143,17 @@
     const STATION_ENV={overground:0,underground:-8,elevated:9,street:0,open_cut:-4.5};
     const stationEnvironment=v=>Object.hasOwn(STATION_ENV,v)?v:undefined;
     function validStationDesign(d){
-        return d&&['auto','side','island'].includes(d.platform)&&(d.terminalPosition===undefined||['auto','center','outer'].includes(d.terminalPosition))&&(d.terminalContinuation===undefined||['auto','buffered','merge'].includes(d.terminalContinuation))&&(d.height===undefined||['auto','low','high'].includes(d.height))&&(d.environment===undefined||d.environment==='auto'||stationEnvironment(d.environment))&&[0,1,2,3,4].includes(d.tracks)&&
+        return d&&['auto','side','island'].includes(d.platform)&&(d.terminalPosition===undefined||['auto','center','outer'].includes(d.terminalPosition))&&(d.terminalContinuation===undefined||['auto','buffered','merge'].includes(d.terminalContinuation))&&(d.height===undefined||['auto','low','high'].includes(d.height))&&(d.environment===undefined||d.environment==='auto'||stationEnvironment(d.environment))&&Number.isInteger(d.tracks)&&d.tracks>=0&&d.tracks<=(d.advanced?12:4)&&
             (d.bearing===null||Number.isFinite(d.bearing)&&d.bearing>=0&&d.bearing<360)&&
             Number.isFinite(d.offset)&&Math.abs(d.offset)<=100&&(d.bearing!==null||!d.offset)&&
             (d.length===0||Number.isInteger(d.length)&&d.length>=20&&d.length<=300)&&
-            Array.isArray(d.labels)&&d.labels.length<=4&&(!d.labels.length||d.labels.length===d.tracks)&&d.labels.every(x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,7}$/.test(x));
+            Array.isArray(d.labels)&&d.labels.length<=12&&(!d.labels.length||d.labels.length===d.tracks)&&d.labels.every(x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,7}$/.test(x))&&new Set(d.labels.map(x=>x.toUpperCase())).size===d.labels.length&&
+            (d.advanced===undefined||validAdvancedDesign(d));
+    }
+    function validAdvancedDesign(d){
+        const a=d.advanced,n=d.tracks;
+        const end=(v,i)=>['auto','buffer','open'].includes(v)||typeof v==='string'&&/^merge:[1-9][0-9]*$/.test(v)&&Number(v.slice(6))<=n&&Number(v.slice(6))!==i+1;
+        return !!a&&n>=1&&n<=12&&d.bearing!==null&&!d.terminalPosition&&!d.terminalContinuation&&Array.isArray(a.ends)&&a.ends.length===n&&a.ends.every((pair,i)=>Array.isArray(pair)&&pair.length===2&&pair.every(v=>end(v,i)))&&Array.isArray(a.gaps)&&new Set(a.gaps).size===a.gaps.length&&a.gaps.every(v=>Number.isInteger(v)&&v>=0&&v<=n);
     }
     function laneCenter(lane,s,ignoreDesign=false){
         const p=baseLaneCenter(lane,s);
@@ -193,6 +199,11 @@
         return p;
     }
     function lanePose(lane,s){
+        if(lane.advancedWorld){
+            const ext=lane.advancedWorld,at=clamp(s,0,ext.length),sample=t=>t<=ext.flat||!ext.curve?{x:ext.anchor.x+ext.dx*t,z:ext.anchor.z+ext.dz*t}:curvePoint(ext.curve,clamp((t-ext.flat)/(ext.length-ext.flat),0,1)),
+                p=sample(at),a=sample(Math.max(0,at-.25)),b=sample(Math.min(ext.length,at+.25)),[fx,fz]=unit(b.x-a.x,b.z-a.z);
+            return {x:p.x+fx*(s-at),z:p.z+fz*(s-at),fx,fz,rx:-fz,rz:fx};
+        }
         // A mixed terminal's unused continuation is physical rail beyond
         // its service endpoint. A matching through track is joined by a
         // tangent curve, not by changing the service's itinerary.
@@ -222,6 +233,7 @@
     function buildSharedNetwork(data,project,atIndex,category,bufferStops,terminalTracks,trainLength,openEnds){
         if(!data||!Array.isArray(data.edges)||data.edges.length>2400||!Array.isArray(data.visits)||!Array.isArray(data.links))return null;
         const lanes=new Map(),edges=[],ends=[],parents=[],groups=[],nodes=new Map(),nodePositions=new Map();
+        const advancedNodes=new Map((data.advancedNodes||[]).filter(r=>Array.isArray(r)&&Array.isArray(r[1])).map(([node,assignments,error])=>[node,{assignments,error}]));
         function nodeEdge(node,i){if(!nodes.has(node))nodes.set(node,new Set());nodes.get(node).add(i);}
         for(const [i,e] of data.edges.entries()){
             if(!e||e.a===e.b||!Array.isArray(e.path)||e.path.length<2||e.path.length>4097||!e.path.every(coord)||
@@ -233,12 +245,16 @@
                 const ex=Array.isArray(e.express?.[d])?ids.filter(id=>e.express[d].includes(id)):[];
                 return ex.length&&ex.length<ids.length?[ids.filter(id=>!ex.includes(id)),ex]:[ids];
             });
-            edge.four=serviceGroups.some(g=>g.length===2);
-            for(let dir=0;dir<2;dir++)for(let slot=0;slot<serviceGroups[dir].length;slot++){
-                if(!serviceGroups[dir][slot].length)continue;
+            const authored=e.advancedSlots;
+            if(authored&&(!Array.isArray(authored)||authored.length!==2||!authored.every((g,d)=>Array.isArray(g)&&g.length<=48&&g.every(p=>p&&Array.isArray(p.services)&&p.services.length&&p.services.every(id=>e.services[d].includes(id))&&Number.isInteger(p.base)&&p.base>=0&&p.base<serviceGroups[d].length&&p.services.every(id=>serviceGroups[d][p.base].includes(id))&&Array.isArray(p.tracks)&&p.tracks.length===2&&p.tracks.every(t=>Number.isInteger(t)&&t>=0&&t<=12))&&g.flatMap(p=>p.services).length===e.services[d].length&&new Set(g.flatMap(p=>p.services)).size===e.services[d].length)))return null;
+            edge.advanced=!!authored;
+            edge.four=!authored&&serviceGroups.some(g=>g.length===2);
+            const partitions=authored||serviceGroups.map(g=>g.map((services,base)=>({services,base,tracks:[0,0]})));
+            for(let dir=0;dir<2;dir++)for(let slot=0;slot<partitions[dir].length;slot++){
+                const partition=partitions[dir][slot];if(!partition?.services.length)continue;
                 const base=dir?metricPolyline(e.path.slice().reverse().map(project)):poly;
-                const lane={id:laneKey(i,dir,slot),edge:i,dir,slot,base,length:edge.length,offset:serviceGroups[dir].length===2?(slot?2:9):e.services[1-dir].length?HALF_SPACING:0,
-                    services:serviceGroups[dir][slot],from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],stationApproaches:[null,null],terminalApproaches:[null,null]};
+                const lane={id:laneKey(i,dir,slot),edge:i,dir,slot,baseSlot:partition.base,base,length:edge.length,offset:serviceGroups[dir].length===2?(partition.base?2:9):e.services[1-dir].length?HALF_SPACING:0,
+                    ...(authored?{advancedTracks:partition.tracks}:{}),services:partition.services,from:dir?e.b:e.a,to:dir?e.a:e.b,delta:[[0,0],[0,0]],tangent:[],ends:[],leads:[null,null],pairedApproaches:[null,null],stationApproaches:[null,null],terminalApproaches:[null,null]};
                 for(const side of [0,1]){
                     const s=side?lane.length:0,p=polyAt(base,s),a=polyAt(base,s-1.5),b=polyAt(base,s+1.5),[fx,fz]=unit(b.x-a.x,b.z-a.z);
                     const id=ends.length,entry={lane,side,x:p.x-fz*lane.offset,z:p.z+fx*lane.offset,fx,fz,node:side?lane.to:lane.from};
@@ -263,6 +279,7 @@
         const sets=new Map(),stationNodes=new Set((data.stationServices||[]).map(p=>p[0]));
         ends.forEach((e,i)=>{const r=root(i);if(!sets.has(r))sets.set(r,[]);sets.get(r).push(e);});
         for(const members of sets.values()){
+            if(advancedNodes.has(members[0].node))continue;
             const trunk=category==='subway'&&nodes.get(members[0].node)?.size>2?members.filter(e=>edges[e.lane.edge].four&&members.filter(m=>m.side===e.side).length===1):[];
             const anchors=members.filter(e=>e.lane.offset>0),chosen=trunk.length?trunk:anchors.length?anchors:members;
             let x=chosen.reduce((s,e)=>s+e.x,0)/chosen.length,z=chosen.reduce((s,e)=>s+e.z,0)/chosen.length;
@@ -309,7 +326,7 @@
         // then align the components by their geographical outward vectors.
         const sharedStationFans=new Set(),terminalFans=new Map(),fanBuffers=[];
         const configured=new Set((data.complexNodes||[]).map(row=>row[0]));
-        const layouts=new Map((data.complexNodes||[]).map(([node,station,level,mode])=>[node,['through','single','double','triple','mixed','open'].includes(mode)?mode:'auto']));
+        const layouts=new Map((data.complexNodes||[]).map(([node,station,level,mode])=>[node,['through','single','double','triple','mixed','open','advanced'].includes(mode)?mode:'auto']));
         const requested=node=>layouts.get(node)||'auto';
         const stationLengths=new Map((data.stationLengths||[]).filter(r=>Array.isArray(r)&&Number.isFinite(r[1])&&r[1]>0&&r[1]<=400));
         const requiredLength=node=>stationLengths.get(node)||trainLength;
@@ -393,6 +410,7 @@
             return true;
         }
         for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             const autoLightTerminal=category==='light_rail'&&data.terminalFans?.includes(node);
             if(category!=='subway'&&category!=='light_rail'&&requested(node)!=='double'&&!autoLightTerminal)continue;
             if(explicitMixed.has(node)||!configured.has(node)&&!autoLightTerminal||!stationNodes.has(node)||incident.size<2)continue;
@@ -439,6 +457,7 @@
         // which arms lie on each side; no extra movement is invented.
         // This handles Y, multi-branch and four-arm junctions.
         for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(category!=='light_rail'||!stationNodes.has(node)||incident.size<3||
                 sharedStationFans.has(node)||terminalFans.has(node))continue;
             const ids=sortedIncident(node,incident);if(!pairOnly(ids))continue;
@@ -466,6 +485,7 @@
         // synthesize a link between unrelated or one-way tracks.
         const straightStations=new Set();
         for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(explicitMixed.has(node)||!stationNodes.has(node)||sharedStationFans.has(node)||terminalFans.has(node)||incident.size<2)continue;
             const ids=sortedIncident(node,incident);
             if(!pairOnly(ids)||ids.some(i=>edges[i].lanes.some(l=>l.leads[l.from===node?0:1])))continue;
@@ -488,6 +508,7 @@
         // A simple one-way loop or single-track corridor also gets a
         // straight platform, but never gains a fictional opposite rail.
         for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(!stationNodes.has(node)||incident.size!==2)continue;
             const [a,b]=[...incident].map(i=>edges[i]);
             if(a.lanes.length!==1||b.lanes.length!==1)continue;
@@ -520,6 +541,7 @@
         // Fit an outward centreline for EACH arm, then offset both directions
         // on its normals. Keep the common straight lead and mesh ownership.
         if(category==='subway')for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             const es=[...incident].map(i=>edges[i]);
             if(!es.some(e=>e.four)||!es.some(e=>e.lanes.length===2))continue;
             const fans=new Map();
@@ -588,6 +610,7 @@
         // both directions; never infer this at geometry-only wye ports.
         const pairedStationJunctions=new Set();
         if(category==='light_rail')for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(typeof node!=='number'||incident.size!==3)continue;
             const es=[...incident].map(i=>edges[i]),trunk=es.find(e=>e.lanes.length===2),legs=es.filter(e=>e.lanes.length===1).map(e=>e.lanes[0]);
             if(!trunk||legs.length!==2)continue;
@@ -615,6 +638,7 @@
         // not a pair of terminal sidings.
         const partialTerminals=new Map(),partialBuffers=[];
         if(category==='subway')for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(explicitMixed.has(node)||!stationNodes.has(node)||incident.size!==2)continue;
             const ids=[...incident],four=ids.find(i=>edges[i].lanes.length===4),two=ids.find(i=>edges[i].lanes.length===2);
             if(four===undefined||two===undefined)continue;
@@ -655,7 +679,7 @@
         const tripleEnds=(openEnds||[]).filter(node=>requested(node)==='triple');
         for(const node of new Set([...bufferStops,...openSingle,...tripleEnds])){
             const incident=nodes.get(node);
-            if(incident?.size!==1||['through','mixed','open'].includes(requested(node)))continue;
+            if(advancedNodes.has(node)||incident?.size!==1||['through','mixed','open'].includes(requested(node)))continue;
             const edge=edges[[...incident][0]];
             if(edge.lanes.length!==2)continue;
             const isOpen=openSingle.has(node),triple=requested(node)==='triple',
@@ -732,7 +756,7 @@
             const ids=[...nodes.get(node)],count=Math.max(...ids.map(i=>edges[i].lanes.length));
             const result={requested:d,actualTracks:terminals.get(node)?.count||count,placed:false,platform:d.platform};
             designs.set(node,result);
-            if(explicitMixed.has(node)||!pairOnly(ids)||ids.length>2||terminalFans.has(node)||terminals.has(node)||partialTerminals.has(node))continue;
+            if(advancedNodes.has(node)||explicitMixed.has(node)||!pairOnly(ids)||ids.length>2||terminalFans.has(node)||terminals.has(node)||partialTerminals.has(node))continue;
             if(d.tracks&&d.tracks!==2)continue;
             if(d.bearing===null&&d.platform!=='island'&&mode!=='open')continue;
             const axis=d.bearing===null?outward(node,ids[0]):[Math.sin(d.bearing*RAD),-Math.cos(d.bearing*RAD)];
@@ -792,6 +816,7 @@
         // tracks, service links, a second level, or a new terminal here.
         const stationThroats=new Map();
         if(category==='subway')for(const [node,incident] of nodes){
+            if(advancedNodes.has(node))continue;
             if(!stationNodes.has(node)||!junctions.has(node)||configured.has(node)||
                 partialTerminals.has(node)||terminalFans.has(node)||terminals.has(node)||
                 pairedStationJunctions.has(node)||sharedStationFans.has(node))continue;
@@ -1006,10 +1031,89 @@
             mixedStations.set(node,term);junctions.add(node);
             const design=designs.get(node);design.actualTracks=count;design.placed=true;design.axis=[dx,dz];design.actualLength=2*half;
         }
+        // Explicit station rails are built transactionally. Directional
+        // service slots select a real track; the original path and stops
+        // stay untouched. A track end can join only a proved approach.
+        const advancedStations=new Map(),advancedErrors=new Map(),advancedVariants=[];
+        for(const [node,config] of advancedNodes){
+            const incident=nodes.get(node),result=designs.get(node),d=result?.requested;
+            if(!incident)continue;
+            const fail=message=>advancedErrors.set(node,message);
+            if(config.error){fail(config.error);continue;}
+            if(!d?.advanced||!validAdvancedDesign(d)){fail('Invalid advanced track design.');continue;}
+            const count=d.tracks,[dx,dz]=[Math.sin(d.bearing*RAD),-Math.cos(d.bearing*RAD)],p=nodePositions.get(node),
+                origin={x:p.x-dz*d.offset,z:p.z+dx*d.offset},gaps=new Set(d.advanced.gaps),xs=[0];
+            for(let j=1;j<count;j++)xs.push(xs.at(-1)+(gaps.has(j)?8.24:Standard.trackSpacing));
+            const mid=(xs[0]+xs.at(-1))/2;xs.forEach((x,i)=>xs[i]=x-mid);
+            const point=(track,t=0)=>({x:origin.x-dz*xs[track-1]+dx*t,z:origin.z+dx*xs[track-1]+dz*t});
+            const entries=[...incident].flatMap(i=>edges[i].lanes.map(l=>{
+                const side=l.to===node?1:0,at=dist=>side?l.length-dist:dist,
+                    a=polyAt(l.base,at(0)),b=polyAt(l.base,at(Math.min(100,l.length*.30))),[vx,vz]=unit(b.x-a.x,b.z-a.z),dot=vx*dx+vz*dz;
+                return {lane:l,side,at,track:l.advancedTracks?.[side],sign:dot<0?-1:1,dot};
+            }));
+            if(!entries.length||entries.some(e=>!e.track||e.track>count||Math.abs(e.dot)<.15)){fail('An approach has no assigned track or enters across the station bearing. Adjust the bearing or shape the approach.');continue;}
+            const byEnd=new Map(entries.map(e=>[e.lane.id+':'+e.side,e]));
+            if(stitched.some(([a,b])=>{const u=byEnd.get(a+':1'),v=byEnd.get(b+':0');return u&&v&&(u.track!==v.track||u.sign===v.sign);})){fail('A through service must use the same assigned track across opposite station ends.');continue;}
+            const occupied=(track,sign)=>entries.filter(e=>e.track===track&&e.sign===sign);
+            if(entries.some(e=>d.advanced.ends[e.track-1][e.sign===-1?0:1]!=='auto')){fail('A buffer, open end or merge conflicts with a service approach. Set the connected track end to Auto.');continue;}
+            // Full train length is mandatory. No distorted deck or shortened
+            // route is silently substituted when the mapped lead is too short.
+            const half=Math.max((requiredLength(node)+8)/2,(d.length||0)/2,20),plans=[];
+            for(const e of entries){
+                const l=e.lane,reach=l.length*.48,anchor=point(e.track),start=point(e.track,e.sign*half),end=baseLaneCenter(l,e.at(reach)),
+                    a=baseLaneCenter(l,e.at(reach-1.5)),b=baseLaneCenter(l,e.at(reach+1.5)),[ex,ez]=unit(b.x-a.x,b.z-a.z),
+                    curve=transitionCurve(start,end,dx*e.sign,dz*e.sign,ex,ez,reach-half);
+                if(reach-half>=12&&curveFits(curve,12))plans.push({...e,anchor,dx:dx*e.sign,dz:dz*e.sign,length:half,reach,curve,node,advanced:true});
+            }
+            if(plans.length!==entries.length){fail('Not enough straight approach to fit the full train and track fan. Adjust the bearing, add space, or shape the approaches.');continue;}
+            const owners=new Map();
+            for(const a of plans){const key=a.track+':'+a.sign;if(!owners.has(key))owners.set(key,a);}
+            const extensions=new Map(),key=(t,sg)=>t+':'+sg;
+            for(let track=1;track<=count;track++)for(const sign of [-1,1]){
+                const anchor=point(track),fx=dx*sign,fz=dz*sign,owner=owners.get(key(track,sign));
+                if(owner){extensions.set(key(track,sign),{anchor,dx:fx,dz:fz,flat:half,length:owner.reach,curve:owner.curve,target:owner,connected:true});continue;}
+                const choice=d.advanced.ends[track-1][sign===-1?0:1],flat=half+6;
+                if(choice.startsWith('merge:')){
+                    const target=owners.get(key(Number(choice.slice(6)),sign));
+                    if(!target)continue; // A merge must reach a real service track.
+                    const reach=Math.min(target.reach-2,flat+Math.max(68,Math.abs(xs[track-1]-xs[target.track-1])*8));
+                    if(reach<flat+22)continue;
+                    const q=t=>t<=half?point(target.track,sign*t):curvePoint(target.curve,clamp((t-half)/(target.reach-half),0,1));
+                    const end=q(reach),a=q(reach-1),b=q(reach+1),[ex,ez]=unit(b.x-a.x,b.z-a.z),curve=transitionCurve(point(track,sign*flat),end,fx,fz,ex,ez,reach-flat);
+                    if(curveFits(curve,10))extensions.set(key(track,sign),{anchor,dx:fx,dz:fz,flat,length:reach,curve,target,mergeInto:target.lane.id});
+                }else extensions.set(key(track,sign),{anchor,dx:fx,dz:fz,flat,length:choice==='open'?flat+30:flat+4,buffer:choice!=='open'});
+            }
+            if(extensions.size!==count*2){fail('A merge must match a connected track on that same end, with enough room beyond the platform.');continue;}
+            // All geometry was checked before modifying a single live lane.
+            // Sharing a rail is allowed; its straight platform portion is
+            // meshed once, while separate approaches diverge outside it.
+            for(const a of plans){
+                const l=a.lane,side=a.side,e=ends[l.ends[side]];
+                l.delta[side]=[a.anchor.x-e.x,a.anchor.z-e.z];l.tangent[side]=[a.dx*(side?-1:1),a.dz*(side?-1:1)];
+                l.leads[side]=null;l.pairedApproaches[side]=null;l.stationApproaches[side]=null;l.terminalApproaches[side]=null;
+                (l.designApproaches||(l.designApproaches=[null,null]))[side]=a;
+                (l.mixedEnds||(l.mixedEnds=[null,null]))[side]=extensions.get(key(a.track,-a.sign));
+                if(owners.get(key(a.track,a.sign))!==a)(l.mixedSkip||(l.mixedSkip=[0,0]))[side]=half;
+            }
+            // Unused, buffered and merging ends are real renderable rail
+            // pieces, never new passenger links. A train can only follow its
+            // actual service path or reverse along its assigned berth.
+            const reference=plans[0];
+            for(let track=1;track<=count;track++)for(const sign of [-1,1]){
+                const ext=extensions.get(key(track,sign));if(ext.connected)continue;
+                const lane={...reference.lane,id:'advanced:'+node+':'+track+':'+sign,advancedWorld:ext,advancedSource:reference,
+                    from:node,to:node,length:ext.length,services:[],leads:[null,null],pairedApproaches:[null,null],stationApproaches:[null,null],terminalApproaches:[null,null],designApproaches:[null,null],mixedEnds:[null,null],mixedSegment:[0,ext.length]};
+                advancedVariants.push(lane);
+                if(ext.buffer)mixedBuffers.push({node,lane,at:ext.length-1,out:1,advanced:true});
+            }
+            const term={node,origin,dx,dz,half,tracks:xs,gaps,ends:extensions,owners,plans};
+            advancedStations.set(node,term);junctions.add(node);
+            result.actualTracks=count;result.placed=true;result.axis=[dx,dz];result.actualLength=2*half;
+        }
         // Each lane appears once in the spatial renderer, including a
         // repeatedly traveled trunk and opposite-direction shared loops.
         const cells=new Map(),SIZE=120;
-        for(const lane of [...lanes.values(),...terminalVariants,...mixedVariants]){
+        for(const lane of [...lanes.values(),...terminalVariants,...mixedVariants,...advancedVariants]){
             lane.selected=used.has(lane.edge);
             // The shared through lead is rendered once by its owner.
             // Stop a secondary mesh exactly at the point where it diverges.
@@ -1017,14 +1121,27 @@
                         const variant=lane.terminalVariant,term=variant===undefined?null:lane.terminalApproaches[variant];
             const start=lane.mixedSegment?.[0]??(term?(variant?lane.length-term.reach:term.length):skip(0)-(lane.partialEnds?.[0]||0)-(lane.fanEnds?.[0]||0)),
                 end=lane.mixedSegment?.[1]??(term?(variant?lane.length+12:term.reach):lane.length-skip(1)+(lane.terminalApproaches[1]?.owner===lane?12:0)+(lane.partialEnds?.[1]||0)+(lane.fanEnds?.[1]||0));
+            // Multiple assigned berths can fan out from a single mapped
+            // running track. Mesh that common base rail once where the
+            // actual geometry coincides, not once for every service slot.
+            const peers=!lane.advancedWorld&&edges[lane.edge].advanced&&lanes.get(lane.id)===lane?
+                edges[lane.edge].lanes.filter(l=>l.dir===lane.dir&&l.baseSlot===lane.baseSlot&&l.slot<lane.slot):[];
             for(let s=start;s<end;){
                 let e=Math.min(s+Standard.meshMaxStep,end);
                 const a=lanePose(lane,s);let b=lanePose(lane,e);
                 while(e-s>Standard.meshMinStep&&a.fx*b.fx+a.fz*b.fz<Math.cos(Math.PI/45)){
                     e=(s+e)/2;b=lanePose(lane,e);
                 }
-                const p=lanePose(lane,(s+e)/2),
-                    ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
+                const p=lanePose(lane,(s+e)/2);
+                const common=peers.some(peer=>{
+                    // Never hide a divergent turnout, assigned station
+                    // berth, or an interval omitted by the owner.
+                    if(s<Math.max(peer.designApproaches?.[0]?.reach||0,lane.designApproaches?.[0]?.reach||0,peer.mixedSkip?.[0]||0)||
+                        e>lane.length-Math.max(peer.designApproaches?.[1]?.reach||0,lane.designApproaches?.[1]?.reach||0,peer.mixedSkip?.[1]||0))return false;
+                    return [[s,a],[(s+e)/2,p],[e,b]].every(([at,q])=>{const r=lanePose(peer,at);return Math.hypot(q.x-r.x,q.z-r.z)<.005;});
+                });
+                if(common){s=e;continue;}
+                const ix=Math.floor(p.x/SIZE),iz=Math.floor(p.z/SIZE),key=ix+','+iz;
                 if(!cells.has(key))cells.set(key,{key,ix,iz,pieces:[]});
                 cells.get(key).pieces.push({lane,lo:s,hi:e,x:p.x,z:p.z,ax:a.x,az:a.z,bx:b.x,bz:b.z});s=e;
             }
@@ -1039,7 +1156,7 @@
             if(!edgeVisits.has(v.lane.edge))edgeVisits.set(v.lane.edge,v);
             for(const [node,s] of [[v.lane.from,v.lo],[v.lane.to,v.hi]])if(!nodeVisits.has(node))nodeVisits.set(node,s);
         }
-        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,sharedStationFans,straightStations,terminalFans,fanBuffers,terminalBuffers,openSingleEnds,designs,designedEnds,partialTerminals,partialBuffers,terminals,stationThroats,mixedStations,mixedBuffers,stationLengths,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level,terminalLayout,design])=>[id,{station,level,terminalLayout,design:validStationDesign(design)?design:undefined}]))};
+        return {lanes,edges,visits,stitched,cells,cellSize:SIZE,nodes,junctions,layoutJunctions,nodePositions,nodeVisits,edgeVisits,pairedStationJunctions,sharedStationFans,straightStations,terminalFans,fanBuffers,terminalBuffers,openSingleEnds,designs,designedEnds,partialTerminals,partialBuffers,terminals,stationThroats,mixedStations,mixedBuffers,advancedStations,advancedErrors,stationLengths,stationServices:new Map(data.stationServices||[]),complexNodes:new Map((data.complexNodes||[]).map(([id,station,level,terminalLayout,design])=>[id,{station,level,terminalLayout,design:validStationDesign(design)?design:undefined}]))};
     }
     function networkVisit(route,s){
         const net=route.network,vs=net?.visits;
@@ -1107,8 +1224,8 @@
     // without extending or changing the player's selected service.
     function oppositePoseAt(route,s){
         if(route.useNetwork){
-            const v=networkVisit(route,s),lane=v.lane,
-                opposite=route.network.edges[lane.edge].lanes.find(l=>l.dir!==lane.dir&&l.services.some(id=>lane.services.includes(id)));
+            const v=networkVisit(route,s),lane=v.lane,peers=route.network.edges[lane.edge].lanes.filter(l=>l.dir!==lane.dir),
+                opposite=peers.find(l=>l.services.includes(route.serviceId))||peers.find(l=>l.services.some(id=>lane.services.includes(id)));
             if(!opposite)return null;
             const f=(s-v.lo)/(v.hi-v.lo),q=lanePose(opposite,(1-f)*opposite.length);
             return {x:q.x,z:q.z,fx:-q.fx,fz:-q.fz,rx:-q.rx,rz:-q.rz};
@@ -1125,7 +1242,7 @@
     }
     function terminalReturnPlan(route){
         const partial=route.partialEnd?.stubs.every(l=>l.slot===1)?route.partialEnd:null;
-        if(route.closed||route.serviceReturns===false||!route.terminalEnds.end&&!partial&&!route.mixedEnd&&route.serviceReturns!==true&&route.stops.at(-1).terminalLayout!=='open')return null;
+        if(route.closed||route.serviceReturns===false||!route.terminalEnds.end&&!partial&&!route.mixedEnd&&!route.advancedEnd&&route.serviceReturns!==true&&route.stops.at(-1).terminalLayout!=='open')return null;
         const T=route.total,L=route.trainLength-.30,previous=route.stopD.at(-2),end=route.runEnd??T,
             endpoint=route.network?.terminals.get(route.stops.at(-1).node);
         // A real shared terminal lead (including triple stubs and mixed
@@ -1147,7 +1264,7 @@
         }
         // A stub has its own turnout fan; never stamp a redundant X
         // over three stub tracks (including a geometry-constrained stub).
-        const noScissors=endpoint?.layout==='triple'||route.stops.at(-1).terminalLayout==='triple'||route.mixedEnd;
+        const noScissors=endpoint?.layout==='triple'||route.stops.at(-1).terminalLayout==='triple'||route.mixedEnd||route.advancedEnd;
         let hi=T-Math.max(L+18,112);
         if(route.fanEnd){
             const v=route.network.visits.at(-1);
@@ -1231,6 +1348,7 @@
     }
     function networkEnvironment(route,lane,s){
         if(route.terrain!=='auto')return undefined;
+        if(lane.advancedWorld)return stationEnvironment(route.network.complexNodes.get(lane.advancedSource.node)?.design?.environment);
         const v=route.network.edgeVisits.get(lane.edge);
         if(v)return environmentAt(route,v.lo+(v.hi-v.lo)*(lane.dir===v.lane.dir?s/lane.length:1-s/lane.length));
         const a=stationEnvironment(route.network.complexNodes.get(lane.from)?.design?.environment),
@@ -1241,6 +1359,10 @@
         return Math.min(s,lane.length-s)<Math.min(160,lane.length*.45)?(s<lane.length-s?a:b):undefined;
     }
     function networkGrade(route,lane,s){
+        if(lane.advancedWorld){const a=lane.advancedSource,e=lane.advancedWorld,y=networkGrade(route,a.lane,a.side?a.lane.length:0),target=e.target;
+            if(!target||s<=e.flat)return y;
+            const z=networkGrade(route,target.lane,target.side?target.lane.length-e.length:e.length);
+            return y+(z-y)*smooth((s-e.flat)/(e.length-e.flat));}
         const net=route.network,v=net.edgeVisits.get(lane.edge);
         if(v){
             const fraction=clamp(s/lane.length,0,1),t=lane.dir===v.lane.dir?fraction:1-fraction;
@@ -1257,6 +1379,11 @@
         };
         const a=gradeAt(lane.from),b=gradeAt(lane.to);
         let grade=a+(b-a)*smooth(s/lane.length);
+        for(const side of [0,1]){
+            const approach=lane.designApproaches?.[side];if(!approach?.advanced)continue;
+            const distance=side?lane.length-s:s,w=1-smooth((distance-approach.length)/Math.max(1,approach.reach-approach.length));
+            grade+=(side?b-grade:a-grade)*w;
+        }
         const separate=net.edges[lane.edge].separateLevels;
         if(separate)for(const side of [0,1]){
             if(!separate.has(side?lane.to:lane.from))continue;
@@ -1320,7 +1447,7 @@
                 throw new Error('The selected service has incomplete terminal geometry.');
             previous = stop.pointIndex;
             previousDistance = atIndex[stop.pointIndex];
-            return {id: stop.id, node:stop.node??stop.id, level:Number.isInteger(stop.level)&&Math.abs(stop.level)<=3?stop.level:0, name: stop.name, lat: stop.lat, lng: stop.lng,terminalLayout: ['through','single','double','triple','mixed','open'].includes(stop.terminalLayout)?stop.terminalLayout:undefined,
+            return {id: stop.id, node:stop.node??stop.id, level:Number.isInteger(stop.level)&&Math.abs(stop.level)<=3?stop.level:0, name: stop.name, lat: stop.lat, lng: stop.lng,terminalLayout: ['through','single','double','triple','mixed','open','advanced'].includes(stop.terminalLayout)?stop.terminalLayout:undefined,
                 platformHeight:['low','high'].includes(stop.platformHeight)?stop.platformHeight:undefined,environment:stationEnvironment(stop.environment),
                 s: previousDistance, pointIndex: stop.pointIndex,terminal:stop.terminal===true,turnback:stop.turnback===true,bufferStop:stop.bufferStop===true&&stop.turnback===true};
         });
@@ -1331,7 +1458,7 @@
         const route = {
             name, line: String(service.bullet || name), color: color(service.color, '#476b87'),
             textColor: color(service.textColor, '#ffffff'), diamond: !!service.diamond,
-            category, sir, closed: !!service.closed, reverse: !!service.reverse,serviceReturns:service.returns,
+            category, sir, serviceId:service.id, closed: !!service.closed, reverse: !!service.reverse,serviceReturns:service.returns,
             stops, samples, origin: first.slice(), originCos, stopD: stops.map(st => st.s), total: length,
             terrain: 'auto'
         };
@@ -1423,7 +1550,7 @@
                 Math.abs(snapshot.path[st.pointIndex][1]-st.lng)<1e-6)
             .filter(st=>{if(seen.has(st.pointIndex))return false;seen.add(st.pointIndex);return true;})
             .map(st=>({id:st.id,node:st.node??st.id,level:Number.isInteger(st.level)&&Math.abs(st.level)<=3?st.level:0,name:st.name,lat:st.lat,lng:st.lng,s:atIndex[st.pointIndex],
-                pointIndex:st.pointIndex,served:false,environment:stationEnvironment(st.environment),platformHeight:['low','high'].includes(st.platformHeight)?st.platformHeight:undefined,terminalLayout: ['through','single','double','triple','mixed','open'].includes(st.terminalLayout)?st.terminalLayout:undefined}));
+                pointIndex:st.pointIndex,served:false,environment:stationEnvironment(st.environment),platformHeight:['low','high'].includes(st.platformHeight)?st.platformHeight:undefined,terminalLayout: ['through','single','double','triple','mixed','open','advanced'].includes(st.terminalLayout)?st.terminalLayout:undefined}));
         route.visualStations = [...stops.map(st=>({...st,served:true})),...route.landmarks].sort((a,b)=>a.s-b.s);
         // Consecutive physical stations (including passed platforms) with
         // the same explicit environment establish a continuous corridor.
@@ -1497,6 +1624,11 @@
         // rather than overwriting them with inferred two-track geometry,
         // unless the user explicitly requests physical running-track sharing.
         route.useNetwork=!!route.network;
+        for(const st of route.visualStations)if(st.terminalLayout==='advanced'||snapshot.network?.advancedNodes?.some(r=>r[0]===st.node)){
+            if(!route.network?.advancedStations.has(st.node))throw new Error(st.name+': '+(route.network?.advancedErrors.get(st.node)||'Advanced track assignment could not be fitted to the route.')+' Open Edit to correct the track design.');
+            const term=route.network.advancedStations.get(st.node),zone=route.complexZones.find(z=>z.s===st.s);
+            if(zone){zone.reach=Math.max(zone.reach,Math.min(...term.plans.map(a=>a.reach)));zone.flat=Math.max(zone.flat,term.half);}
+        }
         if(route.useNetwork&&route.separateLoop)route.separateLoop=false;
         route.turnbackStops=stops.filter(st=>st.turnback);
         if(route.useNetwork){
@@ -1522,10 +1654,20 @@
             route.mixedEnd=mixed(stops.at(-1),route.network.visits.at(-1).lane);
             if(route.mixedStart)route.trackStart=-route.mixedStart.extensions.get(route.mixedStart.primary).length;
             if(route.mixedEnd)route.trackEnd=length+route.mixedEnd.extensions.get(route.mixedEnd.primary).length;
+            const advanced=(st,v,side)=>{
+                const term=route.network.advancedStations.get(st.node),a=v.lane.designApproaches?.[side];
+                if(!term||!a?.advanced)return null;
+                return {term,track:a.track,extension:term.ends.get(a.track+':'+(-a.sign))};
+            };
+            route.advancedStart=advanced(stops[0],route.network.visits[0],0);
+            route.advancedEnd=advanced(stops.at(-1),route.network.visits.at(-1),1);
+            if(route.advancedStart){route.trackStart=-route.advancedStart.extension.length;route.network.before=[];}
+            if(route.advancedEnd){route.trackEnd=length+route.advancedEnd.extension.length;route.network.after=[];}
+
 
         }
         if(route.useNetwork&&PLATFORM_HALF[route.category]){route.platformExtent=Math.max(route.platformHalf,...Array.from(route.network.designs.values(),d=>(d.requested.length||0)/2),
-            ...Array.from(route.network.terminals.values(),t=>t.length),...Array.from(route.network.mixedStations.values(),t=>t.half),
+            ...Array.from(route.network.terminals.values(),t=>t.length),...Array.from(route.network.mixedStations.values(),t=>t.half),...Array.from(route.network.advancedStations.values(),t=>t.half),
             ...Array.from(route.network.stationLengths.values(),l=>(l+8)/2));route.platformPlans=planNetworkPlatforms(route);}
         if(!route.useNetwork)route.stationCurves=planFallbackStationCurves(route);
         route.terminalLayouts=new Map();
@@ -1534,7 +1676,7 @@
             if(requested==='auto')continue;
             const term=route.network?.terminals.get(node),partial=route.network?.partialTerminals.get(node);
             const endpoint=st.s===0&&route.terminalEnds.start||st.s===route.total&&route.terminalEnds.end;
-            const actual=!route.useNetwork?'auto':route.network.mixedStations.has(node)||partial?'mixed':term?term.count===3?'triple':term.count===2?'double':'single':route.network.terminalFans.has(node)?'double':
+            const actual=!route.useNetwork?'auto':route.network.advancedStations.has(node)?'advanced':route.network.mixedStations.has(node)||partial?'mixed':term?term.count===3?'triple':term.count===2?'double':'single':route.network.terminalFans.has(node)?'double':
                 endpoint?(trackGeometryAt(route,st.s).layout==='single'?'single':'double'):requested==='open'?'open':'through';
             route.terminalLayouts.set(node,{requested,actual});
         }
@@ -1802,6 +1944,13 @@
         if(route.useNetwork){
             const d=route.wrapLoop?((s%route.total)+route.total)%route.total:s,v=networkVisit(route,d),lane=v.lane;
             const at=(d-v.lo)/(v.hi-v.lo)*lane.length;
+            for(const side of [0,1]){
+                const term=route.network.advancedStations.get(side?lane.to:lane.from),distance=side?lane.length-at:at;
+                if(!term||Math.abs(distance)>term.half+.001)continue;
+                const p=networkPoseAt(route,d),along=(p.x-term.origin.x)*term.dx+(p.z-term.origin.z)*term.dz;
+                const rails=term.tracks.map((x,i)=>{const q={x:term.origin.x-term.dz*x+term.dx*along,z:term.origin.z+term.dx*x+term.dz*along};return {id:'advanced:'+term.node+':'+(i+1),track:i+1,x:(q.x-p.x)*p.rx+(q.z-p.z)*p.rz,y:0};}).sort((a,b)=>a.x-b.x);
+                return {layout:'advanced',rails,transition:false,advanced:true};
+            }
             const partial=partialTerminalGeometry(route,d,v);if(partial)return partial;
             for(const side of [0,1]){
                 const term=route.network.mixedStations.get(side?lane.to:lane.from);
@@ -1840,7 +1989,7 @@
                 return {layout:'three',rails,transition:false,terminal:true};
             }
             const edge=route.network.edges[lane.edge];
-            if(edge.four||edge.lanes.length===2&&edge.lanes.some(l=>l.designApproaches?.some(Boolean))){
+            if(edge.advanced||edge.four||edge.lanes.length===2&&edge.lanes.some(l=>l.designApproaches?.some(Boolean))){
                 // Project physical lane positions into the travelling train's
                 // local cross-section. Nominal offsets are wrong where a
                 // turnout, curve or approach changes the lane geometry.
@@ -1849,6 +1998,10 @@
                     const q=lanePose(l,l.length*(l.dir===lane.dir?fraction:1-fraction));
                     return {id:l.id,x:(q.x-p.x)*p.rx+(q.z-p.z)*p.rz,y:0};
                 }).sort((a,b)=>a.x-b.x);
+                if(edge.advanced){
+                    const unique=rails.filter((r,i)=>!i||Math.abs(r.x-rails[i-1].x)>.12);
+                    return {layout:unique.length===1?'single':unique.length===2?'double':unique.length===3?'three':unique.length===4?'four':'advanced',rails:unique,transition:true};
+                }
                 return {layout:rails.length===4?'four':'double',rails,transition:false};
             }
             const layout=!terminal&&(paired||route.network.edges[(lead?.owner||lane).edge].lanes.length===2)?'double':'single';
@@ -1947,7 +2100,7 @@
     function platformOffsetAt(route,s,plan){
         if(!plan.railSide)return plan.x;
         const geo=trackGeometryAt(route,s),rails=geo.rails;
-        if(!(['double','four'].includes(geo.layout)||geo.terminal||geo.mixed)||rails.length<=plan.railIndex)return NaN;
+        if(!(['double','four'].includes(geo.layout)||geo.terminal||geo.mixed||geo.advanced)||rails.length<=plan.railIndex)return NaN;
         const i=plan.railIndex;
         if(plan.railSide==='island'){
             if(!rails[i+1]||rails[i+1].x-rails[i].x<6.3)return NaN;
@@ -1974,6 +2127,29 @@
                     const index=ordered.findIndex(p=>p.l===lane);
                     if(index>=0)route.trackLabels.set(st.s,d.labels[index]);
                 }
+            }
+            const advanced=route.network.advancedStations.get(st.node??st.id);
+            if(advanced){
+                const selected=geo.rails.find(r=>Math.abs(r.x)<.12),forward=networkPoseAt(route,st.s),same=forward.fx*advanced.dx+forward.fz*advanced.dz>=0,
+                    rails=geo.rails,candidates=[],ranges=[];
+                if(selected)route.trackLabels.set(st.s,d.labels[selected.track-1]||String(selected.track));
+                for(const physical of advanced.gaps){
+                    const gap=same?physical:rails.length-physical;
+                    if(gap===0)candidates.push({x:rails[0].x-4.12,railSide:'left',railIndex:0});
+                    else if(gap===rails.length)candidates.push({x:rails.at(-1).x+4.12,railSide:'right',railIndex:rails.length-1});
+                    else candidates.push({x:(rails[gap-1].x+rails[gap].x)/2,railSide:'island',railIndex:gap-1});
+                }
+                for(const candidate of candidates){
+                    const ok=at=>at>=route.trackStart+.2&&at<=route.trackEnd-.2&&trackGeometryAt(route,at).advanced&&platformClear(route,at,platformOffsetAt(route,at,candidate));
+                    if(!ok(st.s))continue;
+                    let lo=st.s,hi=st.s;while(lo-2>=st.s-advanced.half&&ok(lo-2))lo-=2;while(hi+2<=st.s+advanced.half&&ok(hi+2))hi+=2;
+                    if(hi-lo>=16)ranges.push({...candidate,lo,hi});
+                }
+                plans.set(st.s,ranges);
+                const adjacent=ranges.filter(p=>Math.abs(p.x)>=2.4&&Math.abs(p.x)<=5.1),longest=Math.max(0,...adjacent.map(p=>p.hi-p.lo));
+                design.actualPlatform=ranges.some(p=>p.railSide==='island')?'island':ranges.length?'side':'none';design.actualLength=Math.max(0,...ranges.map(p=>p.hi-p.lo));
+                if(st.served&&longest<Math.max(route.trainLength,route.network.stationLengths.get(st.node)||0)-4)route.platformConstraints.set(st.s,{length:longest,shift:0,requested:2*advanced.half});
+                continue;
             }
             const throat=route.network.stationThroats.get(st.node??st.id);
             const stationEdge=throat?.reference??route.network.partialTerminals.get(st.node??st.id)?.four??lane.edge;
@@ -2188,7 +2364,8 @@
             // Moving them beyond the reversal would put the cab on the
             // departing leg and break the physical turnback/berth lock.
             if(st.turnback||route.network?.terminals.get(st.node??st.id)?.count===3)return {s:centre,side:1};
-            const rail=dir===1?0:p.rails.filter(r=>r.y<.45&&r.x<-.5).sort((a,b)=>b.x-a.x)[0]?.x;
+            const opposite=dir===-1&&route.network?.advancedStations.has(st.node)?oppositePoseAt(route,centre):null,here=opposite?networkPoseAt(route,centre):null;
+            const rail=dir===1?0:opposite?(opposite.x-here.x)*here.rx+(opposite.z-here.z)*here.rz:p.rails.filter(r=>r.y<.45&&r.x<-.5).sort((a,b)=>b.x-a.x)[0]?.x;
             if(!Number.isFinite(rail))return {s:centre,side:1};
             const v=visualIndex.get(centre);
             const neighbour=visual[v+dir],next=route.stops[i+dir];

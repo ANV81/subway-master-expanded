@@ -3162,6 +3162,37 @@ function assertNoInactiveLinks(run) {
     run('station_complex_close()');load(run,cxDesign);
     run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
 
+    // A deliberately mixed physical station reserves its own terminating
+    // tracks without changing the passenger topology or the service stops.
+    run(`var cg=layoutFor(cxC);
+      $('#station-complex-services select').val(String(cg));
+      $('#station-complex-layouts select').eq(cg).val('mixed');
+      var mixedField=key=>$('#station-complex-designs .complex-design').eq(cg).find('[data-design-key="'+key+'"]');
+      mixedField('tracks').val('4');mixedField('terminalPosition').val('outer');mixedField('terminalContinuation').val('merge');
+      $('#station-complex-apply').trigger('click')`);
+    assert.match(run("$('#station-complex-status').text()"),/Groups applied/);
+    const cmixed=snapshot(run),mixedGroup=cmixed.stations[1].platform_groups[0];
+    assert.equal(cmixed.stations[1].platform_groups.length,1);
+    assert.equal(mixedGroup.terminalLayout,'mixed');
+    assert.equal(mixedGroup.design.terminalPosition,'outer');
+    assert.equal(mixedGroup.design.terminalContinuation,'merge');
+    assert.equal(mixedGroup.design.tracks,4);
+    assert.deepEqual(cmixed.lines,cxDesign.lines,'Physical design does not edit passenger routes');
+    const mixedExport=cxSnapshot('drive3d_snapshot(cxA,false)');
+    assert.equal(mixedExport.terminalEnds.end,false,'Mixed terminal must not place buffers across the through tracks');
+    assert(mixedExport.service.returns);
+    const role=mixedExport.network.mixedTerminals[0];
+    assert.deepEqual(role[1].slice().sort((a,b)=>a-b),[run('cxA.id'),run('cxB.id')].sort((a,b)=>a-b));
+    assert.deepEqual(role[2],[run('cxC.id')]);
+    run('station_complex_close()');load(run,cmixed);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
+    assert.equal(run("$('#station-complex-designs [data-design-key=terminalPosition]').val()"),'outer');
+    assert.equal(run("$('#station-complex-designs [data-design-key=terminalContinuation]').val()"),'merge');
+    run("$('#station-complex-designs [data-design-key=tracks]').val('2');$('#station-complex-apply').trigger('click')");
+    assert.match(run("$('#station-complex-status').text()"),/needs three or four physical tracks/);
+    assert.deepEqual(snapshot(run),cmixed);
+    run('station_complex_close()');load(run,cxDesign);
+    run("cxA=find_line_by_name('Complex A');cxB=find_line_by_name('Complex B');cxC=find_line_by_name('Complex C');station_complex_open(1,true)");
     assert(!run("station_design_valid({...N_stations[1].platform_groups.find(g=>g.services.some(s=>s.id===cxB.id)).design,height:'invalid'})"));
     run("designField('offset').val('15');station_complex_close()");
     assert.deepEqual(snapshot(run),cxDesign,'Unapplied station geometry remains a draft');

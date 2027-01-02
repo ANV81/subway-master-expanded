@@ -154,6 +154,7 @@
         if(!lead||!lead.active)return 'clear';
         if(lead.returning){
             const c=ops.route.terminalReturn;
+            if(c?.kind==='same-track')return boundary<=Route.trafficTrackS(ops.route,lead,lead.s-c.length)&&boundary+ops.spacing>=Route.trafficTrackS(ops.route,lead)?'stop':'clear';
             return c&&Route.trafficTrackS(ops.route,lead,lead.s-c.length)>c.lo&&boundary<=c.hi&&boundary+ops.spacing>=c.lo?'stop':'clear';
         }
         const rear=lead.s-ops.route.trainLength,front=lead.s;
@@ -174,7 +175,10 @@
             const c=ops.route.terminalReturn;
             // The complete returning consist must clear BOTH switch
             // diagonals before an arriving train may enter the throat.
-            if(c&&Route.trafficTrackS(ops.route,lead,lead.s-c.length)>c.lo-5){
+            if(c?.kind==='same-track'){
+                stop=Route.trafficTrackS(ops.route,lead)-25;
+                next={s:stop,aspect:'stop',distance:stop-s};
+            }else if(c&&Route.trafficTrackS(ops.route,lead,lead.s-c.length)>c.lo-5){
                 stop=c.lo-10;next={s:stop,aspect:'stop',distance:stop-s};
             }
         }else if(lead&&lead.active){
@@ -182,7 +186,7 @@
             // block or when it is in the same block as the player.
             stop=lead.s-ops.route.trainLength-25;
             const c=ops.route.terminalReturn;
-            if(c&&lead.s>=c.lo)stop=Math.min(stop,c.lo-10);
+            if(c&&c.kind!=='same-track'&&lead.s>=c.lo)stop=Math.min(stop,c.lo-10);
             let separate=false;
             // Terminal occupancy is physical, including different visits
             // at the start/end seam. Reserve the throat until the train's
@@ -283,7 +287,7 @@
     function updateReturningLead(ops,lead,dt,player){
         const route=ops.route,c=route.terminalReturn,T=route.total;
         if(lead.returnParked)return;
-        const station=route.reverseStopTargets[lead.returnIndex],physical=Route.trafficTrackS(route,lead);
+        const station=(c.kind==='same-track'?route.stopD:route.reverseStopTargets)[lead.returnIndex],physical=Route.trafficTrackS(route,lead);
         const goal=2*T-Math.max(c.limit,station??c.limit);
         if(goal-lead.s<=1.3&&lead.speed<.28){
             const old=lead.s;lead.s=goal;
@@ -294,9 +298,10 @@
             return;
         }
         const old=lead.s,throat=physical>c.lo-c.length-8;
-        const desired=Math.min(limitAt(ops,physical)-.25,throat?12*MPH:Infinity,stopSpeed(goal-lead.s));
+        const hold=c.kind==='same-track'&&player?Math.max(old,2*T-player.s-25):Infinity;
+        const desired=Math.min(limitAt(ops,physical)-.25,throat?12*MPH:Infinity,stopSpeed(goal-lead.s),stopSpeed(hold-lead.s));
         stepMotion(ops,lead,autoNotch(lead.speed,Math.max(0,desired)),dt);
-        if(lead.s>=goal){lead.s=goal;lead.speed=0;lead.accel=0;}
+        if(lead.s>=Math.min(goal,hold)){lead.s=Math.min(goal,hold);lead.speed=0;lead.accel=0;}
         if(player&&physicalOverlap(route,player,lead)){lead.s=old;lead.speed=0;lead.accel=0;}
     }
     function updateLead(ops,lead,dt,player=null){

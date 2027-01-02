@@ -53,3 +53,5 @@ jobs:
         run: npm test
       - name: Smoke-test launcher
         run: python tools/test-launcher.py
+      - name: Verify public Census cache data
+        run: python tools/test-census-population.py

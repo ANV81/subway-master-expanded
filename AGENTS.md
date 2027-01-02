@@ -8,7 +8,8 @@ from the repository root on the actual candidate revision:
 2. `npm run validate` for assets, maps, demand data and source syntax.
 3. `npm test` for the track-geometry, game/DOM and Drive 3D regression suites.
    Ensure `BNS_CUSTOM_DRIVE_MAP` is unset first.
-4. `python3 tools/test-launcher.py` (or `python tools/test-launcher.py` on Windows).
+4. `python3 tools/test-launcher.py` and `python3 tools/test-census-population.py`
+   (use `python` on Windows).
 
 GitHub Actions runs these checks on Linux and Windows using Node.js 24 and
 Python 3.12. Review both quality-gate checks before merging. Do not report

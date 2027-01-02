@@ -19,6 +19,7 @@ FIPS = ("09", "34", "36", "42")
 STATES = ("ct", "nj", "ny", "pa")
 INPUTS = (
     "tools/build_metro_data.py",
+    "tools/census_population.py",
     "json/demand_nyc_original.json",
     "geojson/neighborhoods_nyc.geojson",
     "geojson/landmarks.geojson",
@@ -103,7 +104,7 @@ def verify(cached=False):
                 shutil.copy2(cache / name, temp_cache / name)
             # Fail loudly on any unexpected network access (even if a cache file is invalid).
             command = [sys.executable, "-u", "-c",
-                       "import requests,runpy; "
+                       "import requests,runpy,sys; sys.path.insert(0, 'tools'); "
                        "requests.sessions.Session.request = lambda *a, **k: "
                        "(_ for _ in ()).throw(RuntimeError('Network disabled in cached verification')); "
                        "runpy.run_path('tools/build_metro_data.py',run_name='__main__')"]

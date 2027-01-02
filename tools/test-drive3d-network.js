@@ -209,7 +209,11 @@ module.exports = function testDriveNetwork(run, window, label) {
     assert(run("!!drive3d_session && $('#drive3d-dialog').prop('open')"));
     assert.equal(run('drive3d_session.snapshot.service.id'),n);
     const frame=window.document.querySelector('#drive3d-frame-host iframe');
-    assert(frame&&frame.getAttribute('src')==='drive3d/index.html');
+    const viewerHtml = require('node:fs').readFileSync(require('node:path').join(__dirname, '../drive3d/index.html'), 'utf8');
+    const viewerVersion = viewerHtml.match(/NETWORK DRIVE · ([\d.]+)/)?.[1];
+    assert(viewerVersion, 'Viewer release must be declared');
+    assert(frame, 'Drive 3D viewer iframe must exist');
+    assert.equal(frame.getAttribute('src'), 'drive3d/index.html?v=' + viewerVersion, 'Viewer iframe must use its matching release URL');
     const issue=(type,origin,source)=>window.dispatchEvent(new window.MessageEvent('message',{origin,source,data:{type}}));
     issue('bns-drive3d-close','https://invalid.example',frame.contentWindow);
     assert(run('!!drive3d_session'));

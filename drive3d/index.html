@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BNS Drive 3D • Network Simulator</title>
-<link rel="stylesheet" href="style.css"></head><body class="cab-mode">
-<header class="top"><div class="brand">BNS<i></i><span> DRIVE / 3D</span></div><div class="setup"><div class="field route"><label>Service</label><span id="selected-service" class="service-value">Waiting for route</span></div><div class="field"><label for="terrain">Scenery preview</label><select id="terrain" title="Automatic station structures and illustrative track grade; choose an override if desired"><option value="auto">Auto (MTA + fallback)</option><option value="tunnel">Underground</option><option value="elevated">Elevated</option><option value="surface">Surface</option><option value="open_cut">Open cut</option></select></div><div class="field"><label for="terminal-tracks">Terminal tracks<span id="terminal-track-status" role="status" aria-live="polite"></span></label><select id="terminal-tracks" title="Inferred terminal layout; changes preserve the run and wait for occupied approaches to clear"><option value="2">Auto / 2 where possible</option><option value="1">Single track</option></select></div><div class="field start"><label for="start">Departure</label><select id="start"></select></div></div><div class="lab"><span class="lamp"></span>NETWORK DRIVE · 0.8.8</div></header>
+<link rel="stylesheet" href="style.css?v=0.8.9"></head><body class="cab-mode">
+<header class="top"><div class="brand">BNS<i></i><span> DRIVE / 3D</span></div><div class="setup"><div class="field route"><label>Service</label><span id="selected-service" class="service-value">Waiting for route</span></div><div class="field"><label for="terrain">Scenery preview</label><select id="terrain" title="Automatic station structures and illustrative track grade; choose an override if desired"><option value="auto">Auto (MTA + fallback)</option><option value="tunnel">Underground</option><option value="elevated">Elevated</option><option value="surface">Surface</option><option value="open_cut">Open cut</option></select></div><div class="field"><label for="terminal-tracks">Terminal tracks<span id="terminal-track-status" role="status" aria-live="polite"></span></label><select id="terminal-tracks" title="Inferred terminal layout; changes preserve the run and wait for occupied approaches to clear"><option value="2">Auto / 2 where possible</option><option value="1">Single track</option></select></div><div class="field start"><label for="start">Departure</label><select id="start"></select></div></div><div class="lab"><span class="lamp"></span>NETWORK DRIVE · 0.8.9</div></header>
 <main class="sim"><section class="viewport"><canvas id="world" aria-label="Interactive three dimensional railway"></canvas><div class="cab-frame show" id="cab"><div class="cab-roof"></div><div class="pillar left"></div><div class="pillar right"></div><div class="cab-window"></div><div class="wiper"></div><div class="cab-sill"></div></div>
 <div class="view-top"><div class="hud"><span class="bullet" id="top-bullet">•</span><div><div class="eyebrow" id="direction-label">Next station</div><strong id="next-top">Waiting for service</strong><small id="service-name">Prepared by BNS</small><small id="fleet-summary"></small><small id="structure-note">Loading terrain reference</small></div></div><div class="scene-info"><span class="lamp"></span><span id="env">Waiting</span></div></div>
 <div class="mini-map"><div class="eyebrow">Route position</div><canvas id="mini" width="360" height="168" aria-label="Schematic current route position"></canvas><p id="progress-label">Ready to depart</p></div>
@@ -11,13 +11,13 @@
 <div class="instrument operation"><div class="label">Train operation</div><div class="op-actions"><button id="auto" class="primary">Auto drive</button><button id="doors">Open doors</button><button id="pause">Pause</button><button id="emergency" class="danger">Emergency</button><button id="reset">Restart</button><button id="traffic" aria-pressed="true">Traffic on</button><button id="sound" aria-pressed="false">Sound off</button></div><div class="label" style="margin-top:2px">Controller shortcuts</div><div class="notch" id="notches"><button data-notch="-3" class="brake">B3</button><button data-notch="-2" class="brake">B2</button><button data-notch="-1" class="brake">B1</button><button data-notch="0" class="selected">N</button><button data-notch="1">P1</button><button data-notch="2">P2</button><button data-notch="3">P3</button></div><div class="keyline"><span id="traffic-state">Track clear</span> · ↑ Power · ↓ Brake · D doors · C cameras</div></div>
 <div class="controller"><div><div class="label">Master controller</div><div class="lever-text" id="controller-name">Coast</div><small>Drag handle<br>up to power,<br>down to brake.</small><div class="bottom-status"><span class="chip">NOTCH <b id="desk-notch">N</b></span></div></div><div class="lever-shell" id="lever" role="slider" tabindex="0" aria-label="Master power and brake controller" aria-valuemin="-3" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Coast"><div class="lever-slot"></div><div id="lever-grip" class="lever-grip" style="top:50%"></div></div></div></section>
 <div class="hidden"><span id="desk-speed"></span></div></main>
-<script src="station-structures.js"></script>
-<script src="../js/track-standard.js"></script>
-<script src="../js/drive-fleet.js"></script>
-<script src="../js/terrain-transitions.js"></script>
-<script src="fleet-models.js"></script>
-<script src="route.js"></script>
-<script src="operations.js"></script>
-<script src="sound.js"></script>
-<script src="engine.js"></script>
+<script src="station-structures.js?v=0.8.9"></script>
+<script src="../js/track-standard.js?v=0.8.9"></script>
+<script src="../js/drive-fleet.js?v=0.8.9"></script>
+<script src="../js/terrain-transitions.js?v=0.8.9"></script>
+<script src="fleet-models.js?v=0.8.9"></script>
+<script src="route.js?v=0.8.9"></script>
+<script src="operations.js?v=0.8.9"></script>
+<script src="sound.js?v=0.8.9"></script>
+<script src="engine.js?v=0.8.9"></script>
 </body></html>

@@ -185,6 +185,12 @@
             <section id="station-complex-advanced-assignments" hidden><h3>Advanced track assignments</h3><p>Choose the actual rail used in each travel direction. A reversing terminal service uses the same berth in both directions.</p><div id="station-complex-advanced-service-rows"></div></section>
         </div>
         <p id="station-complex-status" role="status"></p>
+        <div id="station-complex-approach-tools" hidden>
+            <label for="station-complex-approach-choice">Approach to reshape</label>
+            <select id="station-complex-approach-choice"></select>
+            <button id="station-complex-shape-approach" type="button">Shape approach on map</button>
+            <small id="station-complex-approach-help"></small>
+        </div>
         <footer><button id="station-complex-reset" type="button">Restore automatic</button><button id="station-complex-apply" type="button">Apply groups</button></footer>
     </dialog>
     <dialog id="drive3d-dialog" aria-label="BNS Drive 3D">
@@ -429,7 +435,7 @@
                 </div>
                 <div id="alignment-message" role="status"></div>
                 <div class="alignment-actions"><button type="button" id="alignment-apply">Apply alignment</button><button type="button" id="alignment-close">Close</button></div>
-                <div class="alignment-saved-heading">Saved sections</div><div id="alignment-list"></div>
+                <div id="alignment-saved-heading" class="alignment-saved-heading">Saved sections</div><div id="alignment-list"></div>
             </div>
         </div>
         <div id="custom-line-options">

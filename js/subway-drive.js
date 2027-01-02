@@ -144,7 +144,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
             edge.services[dir].add(r.id);parts.push({key,dir});
         }
         if(reverse)parts.reverse();
-        if(parts.length)journeys.push({parts,closed:loop_is_closed(r),service:r.id,stops:new Set((r.stations||[]).map(id=>topology.node(id,r.id)))});
+        if(parts.length)journeys.push({parts,reverse:!!reverse,closed:loop_is_closed(r),service:r.id,stops:new Set((r.stations||[]).map(id=>topology.node(id,r.id)))});
     }
     [line,...related].forEach(r=>{addJourney(r,false);addJourney(r,true);});
     // Infer express/local groups only between common served stations on
@@ -300,7 +300,33 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
         }
     }
     var sharingNetwork=[...selected].some(key=>sharingByEdge.has(key));
-    function slot(edge,dir,service){return edge.express[dir].size>0&&edge.express[dir].size<edge.services[dir].size&&edge.express[dir].has(service)?1:0;}
+    const advancedNodes=new Map([...topology.info].filter(([node,info])=>nodes.has(node)&&info.terminalLayout==='advanced'&&info.design?.advanced));
+    const journeyDirections=new Map();
+    if(advancedNodes.size){
+        for(const j of journeys)for(const p of j.parts){
+            const key=p.key+':'+p.dir+':'+j.service,dir=Number(j.reverse);
+            if(journeyDirections.has(key)&&journeyDirections.get(key)!==dir)journeyDirections.set(key,-1);
+            else journeyDirections.set(key,dir);
+        }
+    }
+    const baseSlot=(edge,dir,service)=>edge.express[dir].size>0&&edge.express[dir].size<edge.services[dir].size&&edge.express[dir].has(service)?1:0;
+    // Distinguish trains only where their assigned berth requires it. Away
+    // from the station they retain the existing shared local/express rail.
+    // The exporter never adds stops or changes the passenger itinerary.
+    for(const e of graph.values()){
+        if(!advancedNodes.has(e.a)&&!advancedNodes.has(e.b))continue;
+        e.advancedSlots=[0,1].map(dir=>{
+            const from=dir?e.b:e.a,to=dir?e.a:e.b,parts=new Map();
+            for(const id of [...e.services[dir]].sort((a,b)=>a-b)){
+                const direction=journeyDirections.get(e.key+':'+dir+':'+id);
+                const track=node=>{const row=advancedNodes.get(node)?.assignments?.find(a=>a[0]===id);return direction===0||direction===1?row?.[direction+1]||0:0;};
+                const base=baseSlot(e,dir,id),tracks=[track(from),track(to)],key=base+':'+tracks.join(':');
+                if(!parts.has(key))parts.set(key,{base,tracks,services:[]});parts.get(key).services.push(id);
+            }
+            return [...parts.values()].sort((a,b)=>a.base-b.base||a.tracks[0]-b.tracks[0]||a.tracks[1]-b.tracks[1]);
+        });
+    }
+    function slot(edge,dir,service){return edge.advancedSlots?edge.advancedSlots[dir].findIndex(g=>g.services.includes(service)):baseSlot(edge,dir,service);}
     // Directly shared routes can also run identically end-to-end. There
     // is no new branch mesh to draw in that case.
     var expressNetwork=[...selected].some(key=>graph.get(key)?.express.some((g,i)=>g.size>0&&g.size<graph.get(key).services[i].size));
@@ -325,7 +351,7 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
         var e=graph.get(key);if(!e)return null;
         var sampler=drive3d_part_sampler(e.part),n=Math.max(2,Math.min(4096,Math.ceil(Math.max(1,sampler.length)/DRIVE3D_SAMPLE_METRES))),path=[];
         for(var j=0;j<=n;j++){var p=sampler.position(j/n);path.push([p.lat,p.lng]);}
-        index.set(key,edges.length);edges.push({a:e.a,b:e.b,path,services:e.services.map(s=>Array.from(s).sort((a,b)=>a-b)),express:e.express.map(s=>Array.from(s).sort((a,b)=>a-b))});
+        index.set(key,edges.length);edges.push({a:e.a,b:e.b,path,services:e.services.map(s=>Array.from(s).sort((a,b)=>a-b)),express:e.express.map(s=>Array.from(s).sort((a,b)=>a-b)),...(e.advancedSlots?{advancedSlots:e.advancedSlots}:{})});
     }
     var visits=partSpans.map(p=>{
         var key=track_edge_key(p.from,p.to),edge=graph.get(key);
@@ -345,7 +371,8 @@ function drive3d_shared_network(line, partSpans, physicalTurnbacks, topology, ge
     });
     var stationServices=new Map();
     for(var r of [line,...related])for(var raw of r.stations||[]){var id=topology.node(raw,r.id);if(!stationServices.has(id))stationServices.set(id,[]);stationServices.get(id).push(r.id);}
-    return {edges,visits,links,...(sharingNetwork||mixedTerminals.length||[...topology.info].some(([id,v])=>nodes.has(id)&&v.terminalLayout==='triple')?{explicitSharing:true}:{}),stationServices:[...stationServices],mixedTerminals,
+    return {edges,visits,links,...(sharingNetwork||mixedTerminals.length||advancedNodes.size||[...topology.info].some(([id,v])=>nodes.has(id)&&v.terminalLayout==='triple')?{explicitSharing:true}:{}),stationServices:[...stationServices],mixedTerminals,
+        ...(advancedNodes.size?{advancedNodes:[...advancedNodes].map(([id,v])=>[id,v.assignments,v.advancedError||''])}:{}),
         stationLengths:[...stationServices].filter(([id])=>topology.info.has(id)).map(([id,services])=>[id,Math.max(0,...services.map(s=>drive3d_service_length(N_lines[s])))]),
         terminalFans:[...nodes.keys()].filter(id=>(['subway','light_rail'].includes(category)||topology.info.get(id)?.terminalLayout==='double')&&geometry?.terminalFan(id)&&geometry.degree(id)===nodes.get(id).size&&[...nodes.get(id)].every(key=>index.has(key))),
         complexNodes:[...topology.info].filter(([id])=>nodes.has(id)).map(([id,v])=>[id,v.station,v.level,...(v.design?[v.terminalLayout||'auto',v.design]:v.terminalLayout?[v.terminalLayout]:[])])};

@@ -2,9 +2,10 @@
 // physical 3D corridor nodes, including services that pass without stopping.
 var STATION_TERMINAL_LAYOUTS={
     auto:'Automatic',through:'Through station',single:'Single-track stub',
-    double:'Two-track stub',triple:'Three-track stub (buffers)',open:'Service terminal (no buffers)',mixed:'Mixed through / terminal'
+    double:'Two-track stub',triple:'Three-track stub (buffers)',open:'Service terminal (no buffers)',mixed:'Mixed through / terminal',advanced:'Advanced track assignment'
 };
 function station_complex_terminal_layout(value){return Object.hasOwn(STATION_TERMINAL_LAYOUTS,value)?value:'auto';}
+var STATION_ADVANCED_MAX=12;
 var STATION_PLATFORMS={auto:'Automatic',side:'Side platforms',island:'Island platform(s)'};
 var STATION_TERMINAL_POSITIONS={auto:'Automatic',center:'Center tracks',outer:'Outer tracks'};
 var STATION_TERMINAL_CONTINUATIONS={auto:'Automatic',buffered:'End at buffers',merge:'Continue and merge (no buffers)'};
@@ -13,24 +14,52 @@ var STATION_ENVIRONMENTS={auto:"Automatic",overground:"Overground",underground:"
 function station_design_valid(d){
     if(d===undefined)return true;
     return !!d&&typeof d==='object'&&!Array.isArray(d)&&
-        Object.hasOwn(STATION_PLATFORMS,d.platform)&&(d.terminalPosition===undefined||Object.hasOwn(STATION_TERMINAL_POSITIONS,d.terminalPosition))&&(d.terminalContinuation===undefined||Object.hasOwn(STATION_TERMINAL_CONTINUATIONS,d.terminalContinuation))&&(d.height===undefined||Object.hasOwn(STATION_PLATFORM_HEIGHTS,d.height))&&(d.environment===undefined||Object.hasOwn(STATION_ENVIRONMENTS,d.environment))&&[0,1,2,3,4].includes(d.tracks)&&
-        Array.isArray(d.labels)&&d.labels.length<=4&&
+        Object.hasOwn(STATION_PLATFORMS,d.platform)&&(d.terminalPosition===undefined||Object.hasOwn(STATION_TERMINAL_POSITIONS,d.terminalPosition))&&(d.terminalContinuation===undefined||Object.hasOwn(STATION_TERMINAL_CONTINUATIONS,d.terminalContinuation))&&(d.height===undefined||Object.hasOwn(STATION_PLATFORM_HEIGHTS,d.height))&&(d.environment===undefined||Object.hasOwn(STATION_ENVIRONMENTS,d.environment))&&Number.isInteger(d.tracks)&&d.tracks>=0&&d.tracks<=(d.advanced?STATION_ADVANCED_MAX:4)&&
+        Array.isArray(d.labels)&&d.labels.length<=STATION_ADVANCED_MAX&&
         (!d.labels.length||d.tracks===d.labels.length)&&
         d.labels.every(x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,7}$/.test(x))&&
         new Set(d.labels.map(x=>x.toUpperCase())).size===d.labels.length&&
         (d.bearing===null||Number.isFinite(d.bearing)&&d.bearing>=0&&d.bearing<360)&&
         Number.isFinite(d.offset)&&Math.abs(d.offset)<=100&&(d.bearing!==null||d.offset===0)&&
-        (d.length===0||Number.isInteger(d.length)&&d.length>=20&&d.length<=300);
+        (d.length===0||Number.isInteger(d.length)&&d.length>=20&&d.length<=300)&&
+        (d.advanced===undefined||station_advanced_valid(d));
 }
-function station_design_copy(d){return {...d,labels:[...d.labels]};}
+function station_advanced_valid(d){
+    var a=d.advanced,n=d.tracks;
+    const end=(v,i)=>['auto','buffer','open'].includes(v)||typeof v==='string'&&/^merge:[1-9][0-9]*$/.test(v)&&Number(v.slice(6))<=n&&Number(v.slice(6))!==i+1;
+    return !!a&&n>=1&&n<=STATION_ADVANCED_MAX&&d.bearing!==null&&!d.terminalPosition&&!d.terminalContinuation&&
+        Array.isArray(a.ends)&&a.ends.length===n&&a.ends.every((pair,i)=>Array.isArray(pair)&&pair.length===2&&pair.every(v=>end(v,i)))&&
+        Array.isArray(a.gaps)&&new Set(a.gaps).size===a.gaps.length&&a.gaps.every(v=>Number.isInteger(v)&&v>=0&&v<=n);
+}
+function station_design_copy(d){return {...d,labels:[...d.labels],...(d.advanced?{advanced:{ends:d.advanced.ends.map(e=>e.slice()),gaps:d.advanced.gaps.slice()}}:{})};}
+function station_service_copy(s){return {...s,...(s.tracks?{tracks:s.tracks.slice()}:{})};}
 function station_complex_copy_group(g){
-    return {name:g.name,level:g.level,...(g.terminalLayout&&g.terminalLayout!=='auto'?{terminalLayout:g.terminalLayout}:{}),...(g.design?{design:station_design_copy(g.design)}:{}),services:g.services.map(s=>({...s}))};
+    return {name:g.name,level:g.level,...(g.terminalLayout&&g.terminalLayout!=='auto'?{terminalLayout:g.terminalLayout}:{}),...(g.design?{design:station_design_copy(g.design)}:{}),services:g.services.map(station_service_copy)};
 }
 // Interpret a group's actual route visits, not the station's name or
 // service bullet. An end of one service need not be a physical dead end.
 function station_complex_layout_error(station,group){
     var mode=station_complex_terminal_layout(group.terminalLayout);
     var d=group.design;
+    if(mode==='advanced'){
+        if(!d?.advanced||!station_advanced_valid(d))return 'Advanced layout needs a track count, bearing, platform gaps and valid track ends.';
+        const category=new Set(group.services.map(item=>get_route_category(N_lines[item.id])));
+        if(category.size!==1)return 'Advanced tracks must use one compatible transit category per physical group.';
+        for(const item of group.services){
+            const line=N_lines[item.id],path=line?.draw_map||[],visits=path.filter(id=>id===station).length;
+            if(!line||visits!==1||loop_is_closed(line))return item.name+': advanced assignments currently require a non-loop service visiting this station once.';
+            if(!Array.isArray(item.tracks)||item.tracks.length!==2)return item.name+': choose forward and reverse tracks.';
+            const terminal=path[0]===station||path.at(-1)===station;
+            for(const [i,track] of item.tracks.entries()){
+                if(!loop_allows(line,!!i)){if(track!==0)return item.name+': this travel direction is unavailable.';continue;}
+                if(!Number.isInteger(track)||track<1||track>d.tracks)return item.name+': choose an available track for each travel direction.';
+                if(line.stations.includes(station)&&!d.advanced.gaps.includes(track-1)&&!d.advanced.gaps.includes(track))return item.name+': Track '+track+' needs an adjacent platform.';
+            }
+            if(terminal&&item.tracks.every(Boolean)&&item.tracks[0]!==item.tracks[1])return item.name+': a reversing terminal service must arrive and depart on the same berth.';
+        }
+        return '';
+    }
+    if(d?.advanced)return 'Select Advanced track assignment to use the track-by-track design.';
     if(d?.platform==='island'&&(d.tracks===1||mode==='single'))return 'An island needs at least two tracks.';
     if(d?.tracks&&((mode==='single'&&d.tracks!==1)||(mode==='double'&&d.tracks!==2)||(mode==='triple'&&d.tracks!==3)))return 'Track count must match the stub type.';
     const mixed=d?.terminalPosition&&d.terminalPosition!=='auto'||d?.terminalContinuation&&d.terminalContinuation!=='auto';
@@ -65,7 +94,7 @@ function station_complex_placement_error(groups){
         if(a.level!==b.level||!x||!y||x.bearing===null||y.bearing===null)continue;
         var angle=(x.bearing-y.bearing+360)%360;
         if(angle!==0&&angle!==180)continue;
-        var half=d=>d.tracks===1?0:d.tracks>=3?9:d.platform==='island'?4.12:2,
+        var half=d=>d.advanced?((d.tracks-1)*4+d.advanced.gaps.filter(i=>i>0&&i<d.tracks).length*4.24)/2+Math.max(d.advanced.gaps.includes(0)?4:0,d.advanced.gaps.includes(d.tracks)?4:0):d.tracks===1?0:d.tracks>=3?9:d.platform==='island'?4.12:2,
             minimum=half(x)+half(y)+4;
         if(Math.abs(x.offset-(angle===180?-y.offset:y.offset))<minimum)
             return a.name+' and '+b.name+': parallel platform groups need at least '+minimum.toFixed(2)+' m between their centres.';
@@ -76,10 +105,10 @@ function station_complex_valid(groups) {
     if (!Array.isArray(groups) || groups.length > 32) return false;
     var seen = new Set();
     return groups.every(g => g && typeof g.name === 'string' && g.name.trim().length > 0 &&
-        g.name.length <= 80 && station_design_valid(g.design) && (g.terminalLayout===undefined||Object.hasOwn(STATION_TERMINAL_LAYOUTS,g.terminalLayout)) && Number.isInteger(g.level) && Math.abs(g.level) <= 3 &&
+        g.name.length <= 80 && station_design_valid(g.design) && (g.terminalLayout==='advanced')===!!g.design?.advanced && (g.terminalLayout===undefined||Object.hasOwn(STATION_TERMINAL_LAYOUTS,g.terminalLayout)) && Number.isInteger(g.level) && Math.abs(g.level) <= 3 &&
         Array.isArray(g.services) && g.services.length > 0 && g.services.every(s => {
             if (!s || !Number.isInteger(s.id) || s.id < 0 || typeof s.name !== 'string' ||
-                !s.name || seen.has(s.id)) return false;
+                !s.name || seen.has(s.id) || (g.design?.advanced ? !Array.isArray(s.tracks)||s.tracks.length!==2||!s.tracks.every(t=>Number.isInteger(t)&&t>=0&&t<=g.design.tracks) : s.tracks!==undefined)) return false;
             seen.add(s.id); return true;
         }));
 }
@@ -170,7 +199,9 @@ function station_complex_topology() {
         var nodes = new Map(); aliases.set(id,nodes);
         for (var g of groups) {
             var node = next++;
-            info.set(node,{station:id,level:g.level,...(g.design?{design:station_design_copy(g.design)}:{}),...(!station_complex_layout_error(id,g)&&g.terminalLayout?{terminalLayout:g.terminalLayout}:{})});
+            const problem=station_complex_layout_error(id,g),advanced=g.terminalLayout==='advanced';
+            info.set(node,{station:id,level:g.level,...(g.design?{design:station_design_copy(g.design)}:{}),...((!problem||advanced)&&g.terminalLayout?{terminalLayout:g.terminalLayout}:{}),
+                ...(advanced?{assignments:g.services.map(s=>[s.id,...(s.tracks||[0,0])]),advancedError:problem||undefined}:{})});
             for (var s of g.services) nodes.set(s.id,node);
         }
     }
@@ -247,6 +278,9 @@ function station_complex_render() {
     var list=document.getElementById('station-complex-groups'), services=document.getElementById('station-complex-services');
     var layouts=document.getElementById('station-complex-layouts'),designs=document.getElementById('station-complex-designs');
     list.replaceChildren(); services.replaceChildren();layouts.replaceChildren();designs.replaceChildren();
+    const assignmentArea=document.getElementById('station-complex-advanced-assignments'),assignmentRows=document.getElementById('station-complex-advanced-service-rows');
+    assignmentArea.hidden=true;assignmentRows.replaceChildren();
+    const groupControls=[],assignmentMemory=new Map();
     var status=document.getElementById('station-complex-status');
     status.textContent=ed.row?(ed.row.configured?'Saved groups loaded.':'Automatic layout. Suggested groups only; review before applying.'):'No multi-service station complexes yet.';
     document.getElementById('station-complex-apply').disabled=!ed.row;
@@ -258,7 +292,7 @@ function station_complex_render() {
         var number=document.createElement('span');number.textContent='Group '+(i+1);
         var name=document.createElement('input');name.type='text';name.maxLength=80;name.value=g.name;
         name.setAttribute('aria-label','Group '+(i+1)+' name');
-        $(name).on('input change',()=>services.querySelectorAll('select').forEach(s=>{if(s.options[i])s.options[i].textContent=name.value||'Group '+(i+1);}));
+        $(name).on('input change',()=>services.querySelectorAll('select[data-service-id]').forEach(s=>{if(s.options[i])s.options[i].textContent=name.value||'Group '+(i+1);}));
         var level=document.createElement('select');level.setAttribute('aria-label','Group '+(i+1)+' relative level');
         for(var v=-3;v<=3;v++)level.add(new Option(v===0?'Level 0':('Level '+(v>0?'+':'')+v),v));
         level.value=String(g.level);
@@ -283,21 +317,60 @@ function station_complex_render() {
             var control=document.createElement('select');for(var [k,v] of items)control.add(new Option(v,k));
             control.value=String(value);return field(caption,key,control);
         }
-        choose('Platform type','platform',Object.entries(STATION_PLATFORMS),d.platform);
+        const platform=choose('Platform type','platform',Object.entries(STATION_PLATFORMS),d.platform);
         choose('Platform height','height',Object.entries(STATION_PLATFORM_HEIGHTS),d.height||'auto');
         choose('Station environment','environment',Object.entries(STATION_ENVIRONMENTS),d.environment||'auto');
-        choose('Terminating track position','terminalPosition',Object.entries(STATION_TERMINAL_POSITIONS),d.terminalPosition||'auto');
-        choose('Terminating tracks beyond station','terminalContinuation',Object.entries(STATION_TERMINAL_CONTINUATIONS),d.terminalContinuation||'auto');
-        choose('Physical tracks','tracks',[[0,'Automatic'],[1,'1 track'],[2,'2 tracks'],[3,'3 tracks'],[4,'4 tracks']],d.tracks);
-        var labels=document.createElement('input');labels.placeholder='e.g. 7, 8';labels.maxLength=35;labels.value=d.labels.join(', ');field('Track numbers / labels','labels',labels);
+        const terminalPosition=choose('Terminating track position','terminalPosition',Object.entries(STATION_TERMINAL_POSITIONS),d.terminalPosition||'auto');
+        const terminalContinuation=choose('Terminating tracks beyond station','terminalContinuation',Object.entries(STATION_TERMINAL_CONTINUATIONS),d.terminalContinuation||'auto');
+        const tracks=choose('Physical tracks','tracks',[[0,'Automatic'],...Array.from({length:STATION_ADVANCED_MAX},(_,i)=>[i+1,(i+1)+' track'+(i?'s':'')])],d.tracks);
+        var labels=document.createElement('input');labels.placeholder='e.g. 7, 8';labels.maxLength=107;labels.value=d.labels.join(', ');field('Track numbers / labels','labels',labels);
         function numericField(caption,key,value,min,max,placeholder){
             var control=document.createElement('input');control.type='number';control.min=min;control.max=max;control.step=1;
             control.placeholder=placeholder;control.value=value===null?'':value;return field(caption,key,control);
         }
         numericField('Platform length (m)','length',d.length||null,20,300,'Automatic');
-        numericField('Station bearing (°)','bearing',d.bearing,0,359,'Automatic');
+        const bearing=numericField('Station bearing (°)','bearing',d.bearing,0,359,'Automatic');
         numericField('Lateral offset (m)','offset',d.offset,-100,100,'0');
-        designs.append(panel);
+        const advanced=document.createElement('div');advanced.className='complex-advanced';panel.append(advanced);
+        let savedEnds=d.advanced?.ends.map(e=>e.slice())||[],savedGaps=d.advanced?.gaps.slice()||null;
+        function captureTrackRows(){
+            if(!advanced.querySelector('[data-track-end]'))return;
+            savedEnds=[...advanced.querySelectorAll('.complex-track-row')].map(row=>[...row.querySelectorAll('select')].map(c=>c.value));
+            savedGaps=[...advanced.querySelectorAll('[data-track-gap]:checked')].map(c=>Number(c.dataset.trackGap));
+        }
+        function trackLabel(i){const names=labels.value.split(',').map(v=>v.trim());return names[i-1]||String(i);}
+        function refreshTrackRows(){
+            captureTrackRows();advanced.replaceChildren();
+            const on=layout.value==='advanced';advanced.hidden=!on;
+            terminalPosition.disabled=terminalContinuation.disabled=platform.disabled=on;
+            if(!on){for(const opt of tracks.options)opt.disabled=Number(opt.value)>4;return;}
+            for(const opt of tracks.options)opt.disabled=opt.value==='0';
+            if(!Number(tracks.value))tracks.value='2';
+            if(bearing.value==='')bearing.value='0';
+            terminalPosition.value=terminalContinuation.value=platform.value='auto';
+            const n=Number(tracks.value),note=document.createElement('p');
+            note.textContent='Facing the station bearing: tracks are numbered left to right. End A is behind you; End B is ahead. Auto connects a used end, or adds buffers at an unused end. Open rail is unconnected. Merge joins another connected track beyond the platform.';advanced.append(note);
+            for(let k=0;k<n;k++){
+                const row=document.createElement('div');row.className='complex-track-row';const label=document.createElement('span');label.textContent='Track '+trackLabel(k+1);row.append(label);
+                for(let side=0;side<2;side++){
+                    const select=document.createElement('select');select.dataset.trackEnd=String(k)+':'+side;
+                    select.setAttribute('aria-label','Track '+trackLabel(k+1)+' end '+(side?'B':'A'));
+                    for(const [v,t] of [['auto','Auto'],['buffer','Buffer'],['open','Open rail'],...Array.from({length:n},(_,j)=>j===k?null:['merge:'+(j+1),'Merge into '+trackLabel(j+1)]).filter(Boolean)])select.add(new Option((side?'B: ':'A: ')+t,v));
+                    if(savedEnds[k]&&[...select.options].some(o=>o.value===savedEnds[k][side]))select.value=savedEnds[k][side];row.append(select);
+                }
+                advanced.append(row);
+            }
+            const deckText=document.createElement('span');deckText.textContent='Platform locations (choose the gaps or outside edges)';advanced.append(deckText);
+            const gaps=document.createElement('div');gaps.className='complex-gaps';
+            for(let j=0;j<=n;j++){
+                const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.dataset.trackGap=String(j);
+                check.checked=savedGaps&&j<=savedEnds.length?savedGaps.includes(j):n===1?j===1:j%2===1;label.append(check,document.createTextNode(j===0?'Left of '+trackLabel(1):j===n?'Right of '+trackLabel(n):trackLabel(j)+' / '+trackLabel(j+1)));gaps.append(label);
+            }
+            advanced.append(gaps);
+        }
+        groupControls.push({layout,tracks,trackLabel,advanced});
+        for(const control of [layout,tracks,labels])$(control).on('change',()=>{refreshTrackRows();refreshAssignments();});
+        refreshTrackRows();designs.append(panel);
     });
     for(var e of ed.row.entries.values()){
         var row=document.createElement('label');row.className='complex-service';
@@ -307,7 +380,37 @@ function station_complex_render() {
         ed.groups.forEach((g,i)=>select.add(new Option(g.name,i)));
         select.value=String(ed.groups.findIndex(g=>g.services.some(s=>s.id===e.id)));
         row.append(label,select);services.append(row);
+        const group=ed.groups[Number(select.value)],saved=group?.services.find(s=>s.id===e.id)?.tracks;
+        if(saved)assignmentMemory.set(e.id,{group:Number(select.value),values:saved.slice()});
+        $(select).on('change',refreshAssignments);
     }
+    function refreshAssignments(){
+        for(const row of assignmentRows.querySelectorAll('[data-advanced-service]')){
+            const id=Number(row.dataset.advancedService);assignmentMemory.set(id,{group:Number(row.dataset.group),values:[...row.querySelectorAll('select')].map(c=>Number(c.value))});
+        }
+        assignmentRows.replaceChildren();
+        for(const sel of services.querySelectorAll('select[data-service-id]')){
+            const id=Number(sel.dataset.serviceId),g=Number(sel.value),control=groupControls[g],entry=ed.row.entries.get(id),line=N_lines[id];
+            if(control?.layout.value!=='advanced')continue;
+            const row=document.createElement('div');row.className='complex-track-row';row.dataset.advancedService=String(id);row.dataset.group=String(g);
+            const title=document.createElement('span');title.textContent=entry.name;row.append(title);
+            const previous=assignmentMemory.get(id),n=Number(control.tracks.value);
+            for(let dir=0;dir<2;dir++){
+                const select=document.createElement('select');select.dataset.trackDirection=String(dir);
+                const word=dir?'Reverse':'Forward',path=line.draw_map||[];
+                const first=N_stations[path[dir?path.length-1:0]]?.name,last=N_stations[path[dir?0:path.length-1]]?.name;
+                select.setAttribute('aria-label',entry.name+' '+word+' track');select.title=word+(first&&last?': '+first+' to '+last:'');
+                select.add(new Option(word+': '+(loop_allows(line,!!dir)?'Choose track':'Unavailable'),0));
+                if(loop_allows(line,!!dir))for(let k=1;k<=n;k++)select.add(new Option(word+': '+control.trackLabel(k),k));else select.disabled=true;
+                if(previous?.group===g&&previous.values[dir]<=n&&loop_allows(line,!!dir))select.value=String(previous.values[dir]);
+                const field=document.createElement('label'),destination=document.createElement('small');
+                destination.textContent=word+(last?' to '+last:'');field.append(destination,select);row.append(field);
+            }
+            assignmentRows.append(row);
+        }
+        assignmentArea.hidden=!assignmentRows.children.length;
+    }
+    refreshAssignments();
 }
 // Capture the actual visible form before saving or rerendering it. A
 // programmatic selection, autofill or missed DOM event must never silently
@@ -316,7 +419,7 @@ function station_complex_read_draft() {
     var ed=station_complex_editor;
     if(!ed?.row)return null;
     var rows=[...document.querySelectorAll('#station-complex-groups .complex-group')];
-    var selections=[...document.querySelectorAll('#station-complex-services select')],layouts=[...document.querySelectorAll('#station-complex-layouts select')];
+    var selections=[...document.querySelectorAll('#station-complex-services select[data-service-id]')],layouts=[...document.querySelectorAll('#station-complex-layouts select')];
     if(rows.length!==ed.groups.length||layouts.length!==rows.length||selections.length!==ed.row.entries.size)return null;
     var designRows=[...document.querySelectorAll('#station-complex-designs .complex-design')];
     if(designRows.length!==rows.length)return null;
@@ -328,8 +431,12 @@ function station_complex_read_draft() {
         var values=Object.fromEntries([...designRows[groups.length].querySelectorAll('[data-design-key]')].map(c=>[c.dataset.designKey,c.value]));
         var d={platform:values.platform,...(values.height==='auto'?{}:{height:values.height}),...(values.environment==='auto'?{}:{environment:values.environment}),...(values.terminalPosition==='auto'?{}:{terminalPosition:values.terminalPosition}),...(values.terminalContinuation==='auto'?{}:{terminalContinuation:values.terminalContinuation}),tracks:Number(values.tracks),labels:values.labels.split(',').map(v=>v.trim()).filter(Boolean),
             bearing:values.bearing===''?null:Number(values.bearing),offset:Number(values.offset),length:values.length===''?0:Number(values.length)};
+        if(mode==='advanced'){
+            const panel=designRows[groups.length];
+            d.advanced={ends:[...panel.querySelectorAll('.complex-track-row')].map(row=>[...row.querySelectorAll('select')].map(c=>c.value)),gaps:[...panel.querySelectorAll('[data-track-gap]:checked')].map(c=>Number(c.dataset.trackGap))};
+        }
         if(!Object.hasOwn(STATION_PLATFORM_HEIGHTS,values.height)||!Object.hasOwn(STATION_ENVIRONMENTS,values.environment)||!Object.hasOwn(STATION_TERMINAL_POSITIONS,values.terminalPosition)||!Object.hasOwn(STATION_TERMINAL_CONTINUATIONS,values.terminalContinuation)||!station_design_valid(d)||values.tracks===''||values.offset==='')return null;
-        var custom=d.platform!=='auto'||d.height||d.environment||d.terminalPosition||d.terminalContinuation||d.tracks||d.labels.length||d.bearing!==null||d.offset||d.length;
+        var custom=d.advanced||d.platform!=='auto'||d.height||d.environment||d.terminalPosition||d.terminalContinuation||d.tracks||d.labels.length||d.bearing!==null||d.offset||d.length;
         groups.push({name:name.value,level:Number(level.value),...(mode!=='auto'?{terminalLayout:mode}:{}),...(custom?{design:d}:{}),services:[]});
     }
     for(var select of selections){
@@ -339,7 +446,8 @@ function station_complex_read_draft() {
         assignments.set(id,group);
     }
     function assign(e){
-        groups[assignments.get(e.id)].services.push({id:e.id,name:e.name});
+        const group=groups[assignments.get(e.id)],row=document.querySelector('[data-advanced-service="'+e.id+'"]');
+        group.services.push({id:e.id,name:e.name,...(group.design?.advanced?{tracks:row?[...row.querySelectorAll('select')].map(c=>Number(c.value)):[0,0]}:{})});
         seen.add(e.id);
     }
     ed.groups.forEach((g,i)=>g.services.forEach(s=>{

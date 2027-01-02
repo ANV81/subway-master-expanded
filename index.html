@@ -55,7 +55,9 @@
     <script src="js/subway-connectors.js"></script>
     <script src="js/subway-trip-trace.js"></script>
     <script src="js/drive-fleet.js"></script>
+    <script src="js/terrain-transitions.js"></script>
     <script src="js/subway-drive.js"></script>
+    <script src="js/subway-terrain-editor.js"></script>
     <script src="js/subway-station-complex.js"></script>
     <script src="js/subway-track-alignment.js"></script>
     <script src="js/subway-loop.js"></script>
@@ -104,6 +106,26 @@
                     <label for="trip-trace-fleet">Drive 3D fleet</label>
                     <select id="trip-trace-fleet" disabled></select>
                     <small id="trip-trace-fleet-info" aria-live="polite"></small>
+                </div>
+                <div id="trip-trace-terrain-fields" hidden>
+                    <button type="button" id="drive3d-terrain-toggle" aria-expanded="false" aria-controls="drive3d-terrain-editor">Configure terrain transitions</button>
+                    <div id="drive3d-terrain-editor" hidden>
+                        <label for="drive3d-terrain-section">Between stations</label>
+                        <select id="drive3d-terrain-section"></select>
+                        <div id="drive3d-terrain-settings" hidden>
+                            <label for="drive3d-terrain-style">Transition style</label>
+                            <select id="drive3d-terrain-style"><option value="smooth">Smooth ramp</option><option value="hillside">Hillside / compact portal</option></select>
+                            <label for="drive3d-terrain-position">Portal / environment change point</label>
+                            <input type="range" id="drive3d-terrain-position" min="0" max="100" step="1" value="50">
+                            <output id="drive3d-terrain-position-info" for="drive3d-terrain-position"></output>
+                            <button type="button" id="drive3d-terrain-locate">Locate point on map</button>
+                            <label for="drive3d-terrain-ramp">Ramp length (m; 0 = automatic)</label>
+                            <input type="number" id="drive3d-terrain-ramp" min="0" max="5000" step="1" value="0">
+                            <div class="trip-trace-actions"><button type="button" id="drive3d-terrain-apply">Apply transition</button><button type="button" id="drive3d-terrain-reset">Reset section</button></div>
+                        </div>
+                        <small id="drive3d-terrain-status" role="status" aria-live="polite"></small>
+                        <button type="button" id="drive3d-terrain-reset-all" hidden>Clear all saved transitions</button>
+                    </div>
                 </div>
                 <div id="trip-trace-loop-fields" hidden>
                     <label for="trip-trace-loop-start">Trace starting station</label>

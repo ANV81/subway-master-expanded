@@ -253,7 +253,7 @@ function networkClear(s,x,radius){
 }
 function corridorBounds(p){return [Math.min(p.left,...p.platforms.map(x=>x-2.55)),Math.max(p.right,...p.platforms.map(x=>x+2.55))]}
 function tunnelRoof(p){return p.transition?Math.max(5.56,...p.rails.map(r=>r.y+4)):5.56}
-function sceneDay(s){return [-20,-10,0,10,20].reduce((value,d)=>value+(BNSDriveRoute.isUnderground(route,s+d)?0:.2),0)}
+function sceneDay(s){return BNSDriveRoute.daylightAt(route,s)??[-20,-10,0,10,20].reduce((value,d)=>value+(BNSDriveRoute.isUnderground(route,s+d)?0:.2),0)}
 function bumper(s,x,out,project=point,cuboid=box){
  let steel=[.25,.30,.31],base=[.45,.43,.38];
  cuboid(s,x,-.06,2.40,.22,1.65,base,false,12);
@@ -448,8 +448,11 @@ const steel=[.37,.44,.45],steelDark=[.18,.23,.26],concrete=[.53,.53,.49],roof=[.
 // Split mesh intervals at actual deck boundaries. Never extend a
 // platform slab over the first metres of a junction after the plan ends.
 const platformBoundaries=route.platformPlans?[...route.platformPlans.values()].flatMap(ps=>ps.flatMap(p=>[p.lo,p.hi])).filter(s=>s>start&&s<end):[];
+// Stop the tunnel ceiling and open-cut mesh at the exact physical portal,
+// not at a chunk-relative four-metre sampling boundary.
+const terrainBoundaries=route.terrain==='auto'?(route.environmentTransitions||[]).flatMap(t=>[t.at,t.rampLo,t.rampHi,t.surfaceAt]).filter(s=>s>start&&s<end):[];
 for(let s=start;s<end;){
- let e=Math.min(s+4,end,...route.turnbackStops.filter(st=>st.s>s+.00001).map(st=>st.s),...platformBoundaries.filter(at=>at>s+.00001));
+ let e=Math.min(s+4,end,...route.turnbackStops.filter(st=>st.s>s+.00001).map(st=>st.s),...platformBoundaries.filter(at=>at>s+.00001),...terrainBoundaries.filter(at=>at>s+.00001));
  let middle=(s+e)/2;sceneAnchor=middle;
  let y=elevation(middle),profile=sceneProfile(middle),under=profile.kind==='tunnel',station=profile.station;
  let {tracks,platforms}=profile,pa=sceneProfile(s),pb=sceneProfile(e);
@@ -501,7 +504,8 @@ for(let s=start;s<end;){
  }else if(profile.kind==='cut'){
  // Ground exists only OUTSIDE the trench. Rail bed follows grade;
  // retaining-wall tops stay at the surrounding street level.
- const topA=Math.max(.65,-1.05-elevation(s)),topB=Math.max(.65,-1.05-elevation(e));
+ const topA=Math.max(0,-1.05-elevation(s)),topB=Math.max(0,-1.05-elevation(e));
+ const fenceA=clamp((-elevation(s)-.65)/2,0,1),fenceB=clamp((-elevation(e)-.65)/2,0,1);
  // At a network split, daylight must extend to neighbouring tracks,
  // too. Subdivide only an intersecting ground strip, leaving a narrow
  // opening over the actual rail envelopes instead of burying a branch.
@@ -523,11 +527,11 @@ for(let s=start;s<end;){
  sweptFlat(s,e,[leftA,rightA],[leftB,rightB],-.34,[.27,.28,.25],false,2);
  for(const side of [-1,1]){
     let aa=side<0?leftA:rightA,bb=side<0?leftB:rightB;
-    if(!sweptStructureClear(s,e,[aa-.36,aa+.36,-.4,topA+.93],[bb-.36,bb+.36,-.4,topB+.93]))continue;
+    if(!sweptStructureClear(s,e,[aa-.36,aa+.36,-.4,topA+.93*fenceA],[bb-.36,bb+.36,-.4,topB+.93*fenceB]))continue;
     sweptPrism(s,e,[aa-.28,aa+.28,-.4,topA],[bb-.28,bb+.28,-.4,topB],concrete,false,12);
-    sweptPrism(s,e,[aa-.36,aa+.36,topA,topA+.13],[bb-.36,bb+.36,topB,topB+.13],steelDark);
-    sweptPrism(s,e,[aa-.035,aa+.035,topA+.86,topA+.93],[bb-.035,bb+.035,topB+.86,topB+.93],steel);
-    box(s+2,(aa+bb)/2,(topA+topB)/2,.085,.91,.085,steelDark);
+    sweptPrism(s,e,[aa-.36,aa+.36,topA,topA+.13*fenceA],[bb-.36,bb+.36,topB,topB+.13*fenceB],steelDark);
+    sweptPrism(s,e,[aa-.035,aa+.035,topA+.86*fenceA,topA+.93*fenceA],[bb-.035,bb+.035,topB+.86*fenceB,topB+.93*fenceB],steel);
+    if(fenceA+fenceB>.02)box((s+e)/2,(aa+bb)/2,(topA+topB)/2,.085,.455*(fenceA+fenceB),.085,steelDark);
  }
  }else if(profile.kind==='street'){
  // Street-running rail is embedded in pavement; railheads remain exposed.

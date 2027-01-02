@@ -70,6 +70,7 @@ function validate_save_shape(data) {
             (l.alignment_infill !== undefined && (!Array.isArray(l.alignment_infill) ||
                 new Set(l.alignment_infill).size!==l.alignment_infill.length ||
                 !l.alignment_infill.every(function(sid){return Number.isInteger(sid)&&l.stations.includes(sid)&&data.stations[sid].active;}))) ||
+            (l.terrain_transitions !== undefined && !BNSDriveTerrain.validList(l.terrain_transitions,data.stations)) ||
             (l.track_alignments !== undefined && (!Array.isArray(l.track_alignments) || !l.track_alignments.every(valid_track_alignment)))) {
             throw new Error("Invalid line " + id);
         }
@@ -142,6 +143,7 @@ function load_game_json(data) {
         // Unknown future fleet IDs safely restore the classic train.
         if (BNSDriveFleet.valid(d.drive_fleet)) line.drive_fleet=d.drive_fleet;
         else delete line.drive_fleet;
+        line.terrain_transitions = (d.terrain_transitions||[]).map(t=>({...t}));
         line.stations = d.stations.filter(function(sid, index, ids) {
             return data.stations[sid].active && ids.indexOf(sid) === index;
         });

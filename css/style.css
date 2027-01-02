@@ -1240,3 +1240,12 @@ textarea.station-name-edit {
 
 #station-complex-advanced-service-rows label {display:grid;gap:3px;min-width:0}
 #station-complex-advanced-service-rows small {display:block;line-height:1.25;overflow-wrap:anywhere}
+/* Per-service interstation portal editor, integrated into the existing planner. */
+#trip-trace-terrain-fields {margin-top:8px}
+#drive3d-terrain-toggle {width:100%;text-align:left}
+#drive3d-terrain-editor {margin-top:6px;padding:8px;border:1px solid #bdc9cf;border-radius:5px}
+#drive3d-terrain-editor[hidden],#drive3d-terrain-settings[hidden] {display:none}
+#drive3d-terrain-position {width:100%;accent-color:#17658d}
+#drive3d-terrain-position-info,#drive3d-terrain-status {display:block;margin:4px 0;color:#4b5357;font-size:12px;line-height:1.4}
+#drive3d-terrain-ramp {width:100%;box-sizing:border-box}
+#drive3d-terrain-reset-all {margin-top:6px}

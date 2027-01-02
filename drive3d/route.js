@@ -2,10 +2,11 @@
 (function (root, factory) {
     var api = factory(typeof module === 'object' && module.exports ? require('./station-structures') : root.BNSStationStructures || [],
         typeof module === 'object' && module.exports ? require('../js/track-standard') : root.BNSTrackStandard,
-        typeof module === 'object' && module.exports ? require('../js/drive-fleet') : root.BNSDriveFleet);
+        typeof module === 'object' && module.exports ? require('../js/drive-fleet') : root.BNSDriveFleet,
+        typeof module === 'object' && module.exports ? require('../js/terrain-transitions') : root.BNSDriveTerrain);
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.BNSDriveRoute = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures,Standard,Fleet) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (stationStructures,Standard,Fleet,Terrain) {
     'use strict';
     const RAD = Math.PI / 180, clamp = (n, a, b) => Math.min(b, Math.max(a, n));
     const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -140,7 +141,7 @@
     // On a real light-rail station junction, several routes can use the
     // same arrival/departure lane through the platform. Follow the paired
     // through alignment first, then peel off outside the station throat.
-    const STATION_ENV={overground:0,underground:-8,elevated:9,street:0,open_cut:-4.5};
+    const STATION_ENV=Terrain.heights;
     const stationEnvironment=v=>Object.hasOwn(STATION_ENV,v)?v:undefined;
     function validStationDesign(d){
         return d&&['auto','side','island'].includes(d.platform)&&(d.terminalPosition===undefined||['auto','center','outer'].includes(d.terminalPosition))&&(d.terminalContinuation===undefined||['auto','buffered','merge'].includes(d.terminalContinuation))&&(d.height===undefined||['auto','low','high'].includes(d.height))&&(d.environment===undefined||d.environment==='auto'||stationEnvironment(d.environment))&&Number.isInteger(d.tracks)&&d.tracks>=0&&d.tracks<=(d.advanced?12:4)&&
@@ -1356,6 +1357,11 @@
         // Matching authored platform groups on an unvisited branch also
         // describe the whole edge, not just its two station approaches.
         if(a&&a===b)return a;
+        if(a&&b){
+            const before=s<lane.length/2,env=before?a:b;
+            const node=before?lane.from:lane.to,level=route.network.complexNodes.get(node)?.level||0;
+            return env!=='underground'&&env!=='open_cut'&&STATION_ENV[env]+level*7>=-.65&&networkGrade(route,lane,s)<-.65?'open_cut':env;
+        }
         return Math.min(s,lane.length-s)<Math.min(160,lane.length*.45)?(s<lane.length-s?a:b):undefined;
     }
     function networkGrade(route,lane,s){
@@ -1379,6 +1385,15 @@
         };
         const a=gradeAt(lane.from),b=gradeAt(lane.to);
         let grade=a+(b-a)*smooth(s/lane.length);
+        const from=stationEnvironment(net.complexNodes.get(lane.from)?.design?.environment),
+            to=stationEnvironment(net.complexNodes.get(lane.to)?.design?.environment);
+        if(route.terrain==='auto'&&from&&to&&from!==to){
+            const clear=node=>Terrain.guard(route.platformHalf,net.stationLengths.get(node),net.complexNodes.get(node)?.design?.length);
+            const transitions=net.terrainTransitions||(net.terrainTransitions=new Map());
+            let plan=transitions.get(lane.id);
+            if(!plan){plan=Terrain.plan(0,lane.length,from,to,a,b,clear(lane.from),clear(lane.to));transitions.set(lane.id,plan);}
+            if(plan)return Terrain.grade(plan,s);
+        }
         for(const side of [0,1]){
             const approach=lane.designApproaches?.[side];if(!approach?.advanced)continue;
             const distance=side?lane.length-s:s,w=1-smooth((distance-approach.length)/Math.max(1,approach.reach-approach.length));
@@ -1666,6 +1681,9 @@
 
 
         }
+        // Plan differently configured interstations after physical group
+        // geometry is known, but before checking platform clearance.
+        buildEnvironmentTransitions(route,snapshot.terrainTransitions,snapshot.path,atIndex);
         if(route.useNetwork&&PLATFORM_HALF[route.category]){route.platformExtent=Math.max(route.platformHalf,...Array.from(route.network.designs.values(),d=>(d.requested.length||0)/2),
             ...Array.from(route.network.terminals.values(),t=>t.length),...Array.from(route.network.mixedStations.values(),t=>t.half),...Array.from(route.network.advancedStations.values(),t=>t.half),
             ...Array.from(route.network.stationLengths.values(),l=>(l+8)/2));route.platformPlans=planNetworkPlatforms(route);}
@@ -1808,6 +1826,37 @@
         return y0;
     }
 
+    function buildEnvironmentTransitions(route,authored,path,atIndex){
+        const items=Terrain.validList(authored)?authored:[],byKey=new Map(items.map(t=>[Terrain.key(t.from,t.to),t])),visits=route.visualStations,counts=new Map();
+        for(let i=1;i<visits.length;i++){
+            const k=Terrain.key(visits[i-1].id,visits[i].id);counts.set(k,(counts.get(k)||0)+1);
+        }
+        const clearance=st=>{
+            const node=st.node??st.id,net=route.network,group=net?.complexNodes.get(node);
+            return Terrain.guard(route.platformHalf,Math.max(route.trainLength,net?.stationLengths.get(node)||0),group?.design?.length);
+        };
+        route.environmentTransitions=[];
+        const symmetric=Terrain.distances(path,true);
+        for(let i=1;i<visits.length;i++){
+            const a=visits[i-1],b=visits[i];if(!a.environment||!b.environment||a.environment===b.environment||a.s>=b.s)continue;
+            const k=Terrain.key(a.id,b.id),saved=counts.get(k)===1?byKey.get(k):null;
+            const config=Terrain.oriented(saved,a.id,b.id);
+            const requested=Terrain.metricPosition(a.pointIndex,b.pointIndex,config.position,symmetric,atIndex);
+            config.position=(requested-a.s)/(b.s-a.s)*100;
+            const plan=Terrain.plan(a.s,b.s,a.environment,b.environment,STATION_ENV[a.environment]+a.level*7,STATION_ENV[b.environment]+b.level*7,clearance(a),clearance(b),config);
+            if(plan)route.environmentTransitions.push({...plan,fromId:a.id,toId:b.id,custom:!!saved});
+        }
+    }
+    function environmentTransitionAt(route,at){
+        if(route.terrain!=='auto')return undefined;
+        const list=route.environmentTransitions||[];let lo=0,hi=list.length;
+        while(lo<hi){const m=(lo+hi)>>1;if(list[m].hi<at)lo=m+1;else hi=m;}
+        const t=list[lo];return t&&t.lo<=at?t:undefined;
+    }
+    function daylightAt(route,s){
+        const t=environmentTransitionAt(route,clamp(s,0,route.total));
+        return t?Terrain.daylight(t,s):undefined;
+    }
     function corridorEnvironment(route,at){
         if(route.terrain!=='auto')return undefined;
         const spans=route.environmentSpans||[];
@@ -1818,7 +1867,11 @@
     }
 
     function elevation(route,s){
-        const at=clamp(s,0,route.total),corridor=corridorEnvironment(route,at);
+        const at=clamp(s,0,route.total),transition=environmentTransitionAt(route,at),corridor=corridorEnvironment(route,at);
+        // Both endpoints are already authored terrain. A single continuous
+        // ramp replaces the two fading station islands and includes their
+        // level offsets; never fall back to the inferred baseline between.
+        if(transition)return Terrain.grade(transition,at);
         const base=corridor?STATION_ENV[corridor]:baseElevation(route,s);
         let grade=base;
         for(const z of route.complexZones||[]){
@@ -1836,6 +1889,8 @@
     function environmentAt(route,s){
         if(route.terrain!=='auto')return undefined;
         const at=clamp(s,0,route.total);
+        const transition=environmentTransitionAt(route,at);
+        if(transition)return Terrain.kind(transition,at);
         return corridorEnvironment(route,at)||
             route.complexZones?.find(z=>z.environment&&Math.abs(at-z.s)<=z.flat+(z.reach-z.flat)*.5)?.environment;
     }
@@ -2413,5 +2468,5 @@
         }
         return out;
     }
-    return {trackStandard:Standard,fleet:Fleet,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkEnvironment,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, upperTarget, nearStop, elevation, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
+    return {trackStandard:Standard,fleet:Fleet,build, rotateSnapshot,lanePose,networkVisit,networkGrade,networkEnvironment,networkPoseAt,vehiclePoseAt,trafficPoseAt,trafficTrackS,terminalCrossoverPose,terminalReturnPlan,turnbackDeparture,nearNetworkJunction,networkClearWorld,structureClear,platformClear,platformHeight,platformOffsetAt,samplesAt, upperStop, upperTarget, nearStop, elevation, daylightAt, surfaceMode,isUnderground,sceneAt,sceneStationAt,trackGeometryAt,separatorColumns};
 });

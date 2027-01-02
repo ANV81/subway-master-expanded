@@ -3242,6 +3242,7 @@ function assertNoInactiveLinks(run) {
     assert.equal(run('drive3d_snapshot(cxA,false).terminalEnds.end'),false);
     console.log('Station complex audit, consecutive applies, editor cancellation, separate physical nodes, shared tracks, terminal ends, grade, passenger transfers, slot deletion and save/reload passed.');
 
+    require('./test-terrain-editor')(run,snapshot,load);
     require('./test-shared-running-tracks')(run,snapshot,load);
     console.log('Loop itineraries, shared tracks, express stops, one-way routing, playback, edits, curve geometry and save/reload passed.');
     assertNoInactiveLinks(run);

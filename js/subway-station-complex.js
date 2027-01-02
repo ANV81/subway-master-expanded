@@ -386,6 +386,13 @@ function station_complex_topology() {
 
 // The editor is transactional: its draft never changes a save until Apply.
 var station_complex_editor = null;
+var station_complex_suspended_approach = null;
+function station_complex_abandon_approach(){station_complex_suspended_approach=null;}
+function station_complex_hide_approach_tools(){
+    $('#station-complex-approach-tools').prop('hidden',true);
+    $('#station-complex-approach-choice').empty();
+    $('#station-complex-shape-approach').off('click');
+}
 function station_complex_is_open() {return !!station_complex_editor;}
 function station_complex_close() {
     var dialog = document.getElementById('station-complex-dialog');
@@ -394,9 +401,12 @@ function station_complex_close() {
         else dialog.removeAttribute('open');
     }
     station_complex_editor = null;
+    station_complex_abandon_approach();
+    station_complex_hide_approach_tools();
 }
 function station_complex_open(id, stationOnly=false) {
     if (!can_start_game() || !N_game_started) return;
+    if(track_alignment_is_open())close_track_alignment_panel();
     var rows = station_complex_audit();
     if (Number.isInteger(id) && !rows.some(r=>r.id===id)){
         var entries=station_complex_index().get(id);
@@ -451,6 +461,7 @@ function station_complex_select() {
 }
 function station_complex_render() {
     var ed=station_complex_editor;if(!ed)return;
+    station_complex_hide_approach_tools();
     var list=document.getElementById('station-complex-groups'), services=document.getElementById('station-complex-services');
     var layouts=document.getElementById('station-complex-layouts'),designs=document.getElementById('station-complex-designs');
     list.replaceChildren(); services.replaceChildren();layouts.replaceChildren();designs.replaceChildren();
@@ -591,7 +602,7 @@ function station_complex_render() {
 // Capture the actual visible form before saving or rerendering it. A
 // programmatic selection, autofill or missed DOM event must never silently
 // restore the earlier draft. Preserve existing service order on no-op Apply.
-function station_complex_read_draft() {
+function station_complex_read_draft(resolveBearing=true) {
     var ed=station_complex_editor;
     if(!ed?.row)return null;
     var rows=[...document.querySelectorAll('#station-complex-groups .complex-group')];
@@ -631,7 +642,7 @@ function station_complex_read_draft() {
     }));
     for(var e of ed.row.entries.values())if(!seen.has(e.id))assign(e);
     // Resolve blank bearings in Advanced groups from route geometry.
-    for(var g of groups){
+    for(var g of resolveBearing?groups:[]){
         if(g.terminalLayout!=='advanced'||!g.design?.advanced)continue;
         if(g.design.bearing===null){
             var auto=station_complex_group_bearing(ed.row.id,g.services.map(s=>s.id));
@@ -639,6 +650,72 @@ function station_complex_read_draft() {
         }
     }
     return groups;
+}
+
+// Offer individual arrival/departure sections, identified by the same tangent
+// test that produced the warning. Do not guess which perpendicular corridor
+// the player intends to keep, or modify geometry until they explicitly apply.
+function station_complex_report_layout_error(group,error){
+    const ed=station_complex_editor;
+    $('#station-complex-status').text(group.name+': '+error);
+    station_complex_hide_approach_tools();
+    if(group.terminalLayout!=='advanced'||group.design?.bearing!==null)return;
+    const auto=station_complex_group_bearing(ed.row.id,group.services.map(s=>s.id));
+    if(!auto.conflict)return;
+    const candidates=[];
+    for(const service of auto.perService)for(const [side,angle] of [[-1,service.into],[1,service.out]]){
+        if(angle===null||station_complex_axis_diff(angle,auto.axis)<=auto.tolerance)continue;
+        const target=track_alignment_station_approach(N_lines[service.id],ed.row.id,side);
+        const label=service.name+' · '+(side<0?'Approach from previous stop':'Departure to next stop')+' ('+Math.round(station_complex_axis_deg(angle))+'° axis)';
+        const route=target.error?'':alignment_anchor_name(target.from)+' → '+alignment_anchor_name(target.to);
+        candidates.push({target,label:route?label+' · '+route:label});
+    }
+    const select=$('#station-complex-approach-choice');
+    candidates.forEach((item,i)=>select.append($('<option>').val(i).text(item.label+(item.target.error?' · unavailable':'')).prop('disabled',!!item.target.error)));
+    const first=candidates.findIndex(item=>!item.target.error);
+    select.val(first<0?'':String(first));
+    const help='Choose the divergent section to change, keeping the desired platform corridor. Waypoints change track geometry only.';
+    $('#station-complex-approach-help').text(first<0?'No independent approach can be edited here. '+[...new Set(candidates.map(item=>item.target.error))].join(' '):help+(candidates.some(item=>item.target.error)?' Unavailable sections must be edited in their existing track or travel path editor.':''));
+    $('#station-complex-approach-tools').prop('hidden',false);
+    $('#station-complex-shape-approach').prop('disabled',first<0).on('click',()=>{
+        const item=candidates[Number(select.val())];
+        if(!item||item.target.error)return;
+        const draft=station_complex_read_draft(false);
+        if(!draft){$('#station-complex-status').text('Correct the invalid station settings before shaping an approach.');return;}
+        const scroll=document.querySelector('#station-complex-dialog .complex-scroll');
+        const suspended={editor:ed,draft,generation:game_generation,station:N_stations[ed.row.id],scroll:scroll.scrollTop};
+        // Close the modal without the normal cancellation path. While the
+        // track panel is active, map clicks must reach the waypoint editor.
+        const dialog=document.getElementById('station-complex-dialog');
+        if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');
+        station_complex_editor=null;
+        station_complex_suspended_approach=suspended;
+        if(!open_station_approach_alignment(item.target))station_complex_return_from_approach(false);
+    });
+}
+
+function station_complex_return_from_approach(saved){
+    const suspended=station_complex_suspended_approach;
+    close_track_alignment_panel();
+    station_complex_suspended_approach=null;
+    if(!suspended||suspended.generation!==game_generation||!can_start_game()||N_stations[suspended.editor.row.id]!==suspended.station||!suspended.station.active)return;
+    const ed=suspended.editor,entries=station_complex_index().get(ed.row.id);
+    if(!entries||entries.size!==ed.row.entries.size||[...entries.keys()].some(id=>!ed.row.entries.has(id))){
+        station_complex_open(ed.row.id,ed.stationOnly);
+        $('#station-complex-status').text('Services at this station changed. Review the refreshed groups before applying.');return;
+    }
+    ed.row.entries=entries;ed.groups=suspended.draft;station_complex_editor=ed;
+    station_complex_render();
+    const dialog=document.getElementById('station-complex-dialog');
+    if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+    dialog.querySelector('.complex-scroll').scrollTop=suspended.scroll;
+    $('#station-complex-status').text(saved?'Alignment saved. Review and apply your station groups.':'Returned to your station draft. Unapplied waypoints were discarded.');
+    // Recheck the geometry, not the station save. More than one approach
+    // may need adjustment, so make the next correction available immediately.
+    for(const group of ed.groups.filter(g=>g.services.length)){
+        const error=station_complex_layout_error(ed.row.id,group);
+        if(error){station_complex_report_layout_error(group,error);break;}
+    }
 }
 
 function initialize_station_complex_editor(){
@@ -652,6 +729,7 @@ function initialize_station_complex_editor(){
     $('#station-complex-station').on('change',station_complex_select);
     $('#station-complex-close').on('click',station_complex_close);
     $('#station-complex-dialog').on('cancel',function(e){e.preventDefault();station_complex_close();});
+    $('#station-complex-dialog .complex-scroll').on('input change',station_complex_hide_approach_tools);
     $('#station-complex-add').on('click',()=>{
         var ed=station_complex_editor;if(!ed?.row||ed.groups.length>=32)return;
         var draft=station_complex_read_draft();
@@ -675,7 +753,7 @@ function initialize_station_complex_editor(){
         if(placement){$('#station-complex-status').text(placement);return;}
         for(var g of groups){
             var error=station_complex_layout_error(ed.row.id,g);
-            if(error){$('#station-complex-status').text(g.name+': '+error);return;}
+            if(error){station_complex_report_layout_error(g,error);return;}
         }
         N_stations[ed.row.id].platform_groups=groups;
         N_stations[ed.row.id].generate_popup();

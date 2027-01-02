@@ -564,6 +564,34 @@ function alignment_anchor_name(id) {
     var station = N_stations[id];
     return station ? station.name : 'Deleted station #' + id;
 }
+// Find the smallest editable station approach on the automatic route. Never
+// replace an existing follow/shared section, or part of a larger saved lock.
+function track_alignment_station_approach(line, station, side) {
+    if (!line || line.loop_path) return {error:'Use Loop / Travel Path for this service.'};
+    const base=track_alignment_base_maps[line.id]||line.draw_map, path=line.draw_map;
+    const i=base.indexOf(station),j=i+side;
+    if(i<0||base.lastIndexOf(station)!==i||j<0||j>=base.length||!Number.isInteger(base[j])||!N_stations[base[j]]?.active)
+        return {error:'No adjacent automatic route anchor on this side.'};
+    const from=base[Math.min(i,j)],to=base[Math.max(i,j)], span=alignment_span(base,from,to);
+    const live=alignment_span(path,from,to);
+    if(!live||path.indexOf(from)!==path.lastIndexOf(from)||path.indexOf(to)!==path.lastIndexOf(to)||live.points.slice(1,-1).some(Number.isInteger))
+        return {error:'This approach is not an independent station-to-station segment.'};
+    const locks=(line.track_alignments||[]).filter(lock=>{
+        const other=alignment_span(base,lock.from,lock.to);
+        return other&&alignment_overlaps(span,other);
+    });
+    if(locks.length){
+        const lock=locks[0];
+        if(locks.length!==1||lock.mode!=='custom'||!(lock.from===from&&lock.to===to||lock.from===to&&lock.to===from)||!healthy_saved_alignment(line,lock))
+            return {error:'Part of a saved alignment. Edit that section in Follow Existing Tracks instead.'};
+        return {line,from:lock.from,to:lock.to,lock};
+    }
+    // If automatic sharing has inserted geometry-only points, start with
+    // those points rather than replacing the existing curve with a chord.
+    const points=(live.reverse?live.points.slice().reverse():live.points).slice(1,-1).map(id=>get_track_point(id)?.marker.getLatLng());
+    if(points.some(p=>!valid_alignment_coordinate(p)))return {error:'The approach has unavailable geometry.'};
+    return {line,from,to,lock:{from,to,mode:'custom',waypoints:points.map(p=>({lat:p.lat,lng:p.lng}))}};
+}
 function track_alignment_message(text) { $('#alignment-message').text(text); }
 function track_alignment_clear_preview() {
     if (track_alignment_editor.preview) {
@@ -808,7 +836,7 @@ function track_alignment_picker_state(key) {
     $('#track-alignment-panel button[id^="alignment-pick-"]').each(function(){
         var field=this.id.replace('alignment-pick-',''),select=$('#alignment-'+field);
         var line=track_alignment_line();
-        var enabled=!!line && !line.loop_path && select.find('option').filter(function(){
+        var enabled=!!line && !track_alignment_editor.station_approach && !line.loop_path && select.find('option').filter(function(){
             return this.value!=='' && !this.disabled;
         }).length>0;
         $(this).prop('disabled',!enabled).attr('aria-pressed',String(enabled && track_alignment_editor.picking===field));
@@ -1110,12 +1138,41 @@ function open_track_alignment_panel() {
     $('#alignment-maintenance').prop('open',entries.length>0);
 }
 
+// Reuse the normal geometry editor in a focused, station-to-station mode.
+// The station editor owns the suspended draft, not the route or save data.
+function open_station_approach_alignment(target) {
+    open_track_alignment_panel();
+    if(!track_alignment_is_open())return false;
+    track_alignment_editor.station_approach={target:capture_route_target(target.line),saved:false};
+    $('#alignment-line').val(String(target.line.id)).trigger('change');
+    track_alignment_load_lock(target.lock,false);
+    $('#alignment-line,#alignment-from,#alignment-to,#alignment-mode').prop('disabled',true);
+    $('#alignment-maintenance,#alignment-saved-heading,#alignment-list').hide();
+    $('#alignment-close').text('Return to station');
+    track_alignment_picker_state(null);
+    track_alignment_message('Shape '+target.line.name+' from '+alignment_anchor_name(target.from)+' to '+alignment_anchor_name(target.to)+'. Click empty map space in that order. Undo or clear points as needed, then Apply alignment and return to the station.');
+    if(!HEADLESS_MODE)map.fitBounds(L.latLngBounds([N_stations[target.from].marker.getLatLng(),N_stations[target.to].marker.getLatLng()]),{padding:[55,55],maxZoom:17,animate:false});
+    return true;
+}
+
 function close_track_alignment_panel() {
+    if(track_alignment_editor.station_approach){
+        track_alignment_editor.station_approach=null;
+        station_complex_abandon_approach();
+        $('#alignment-line,#alignment-from,#alignment-to,#alignment-mode').prop('disabled',false);
+        $('#alignment-maintenance,#alignment-saved-heading,#alignment-list').show();
+        $('#alignment-close').text('Close');
+    }
     track_alignment_editor.open=false; track_alignment_editor.picking=null; track_alignment_reset_points();
     track_alignment_clear_preview();
     track_alignment_cancel_stale();
     $('#alignment-maintenance').prop('open',false);
     $('#track-alignment-panel').hide(); $('#track-alignment-btn').attr('aria-expanded','false');
+}
+
+function track_alignment_user_close() {
+    if(track_alignment_editor.station_approach)station_complex_return_from_approach(track_alignment_editor.station_approach.saved);
+    else close_track_alignment_panel();
 }
 
 function track_alignment_pick_station(id) {
@@ -1163,9 +1220,9 @@ function track_alignment_map_click(e) {
 $(function () {
     $('#track-alignment-btn').on('click keydown',function(e) {
         if(e.type==='keydown' && e.key!=='Enter' && e.key!==' ')return;
-        e.preventDefault(); track_alignment_is_open()?close_track_alignment_panel():open_track_alignment_panel();
+        e.preventDefault(); track_alignment_is_open()?track_alignment_user_close():open_track_alignment_panel();
     });
-    $('#alignment-close').on('click',close_track_alignment_panel);
+    $('#alignment-close').on('click',track_alignment_user_close);
     $('#alignment-remove-stale').on('click',function(){
         if(!track_alignment_is_open())return;
         if(track_alignment_editor.stale_pending) {
@@ -1182,7 +1239,7 @@ $(function () {
     });
     $('#alignment-cancel-stale').on('click',track_alignment_cancel_stale);
 
-    $('#track-alignment-panel').on('keydown',function(e) {if(e.key==='Escape'){e.stopPropagation();close_track_alignment_panel();}});
+    $('#track-alignment-panel').on('keydown',function(e) {if(e.key==='Escape'){e.stopPropagation();track_alignment_user_close();}});
     $('#alignment-line').on('change',function () {
         track_alignment_reset_points(); track_alignment_editor.picking=null;
         $('#alignment-reference').val('');
@@ -1245,6 +1302,8 @@ $(function () {
     $('#alignment-apply').on('click',function () {
         var line=track_alignment_line(),lock=track_alignment_draft();
         if(!lock)return;
+        var approach=track_alignment_editor.station_approach;
+        if(approach&&!route_target_matches(approach.target,line)){track_alignment_message('This service changed. Return to the station and choose again.');return;}
         var error=set_track_alignment(line,lock);
         if(error){track_alignment_message(error);return;}
         // Keep the saved draft/waypoint lists available for further edits.
@@ -1252,7 +1311,8 @@ $(function () {
         track_alignment_clear_preview();track_alignment_picker_state(null);
         track_alignment_fill_references();track_alignment_chain_refresh();track_alignment_list();
         track_alignment_reference_feedback();
-        track_alignment_message(lock.running_tracks==='shared'?'Same running tracks saved. Service stops unchanged.':'Alignment saved. Service stops unchanged.');
+        if(approach)approach.saved=true;
+        track_alignment_message(approach?'Alignment saved. Service stops unchanged. Return to station to check the approach and apply your groups.':lock.running_tracks==='shared'?'Same running tracks saved. Service stops unchanged.':'Alignment saved. Service stops unchanged.');
         $('#alignment-apply').prop('disabled',true);
     });
 });

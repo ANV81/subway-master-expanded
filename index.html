@@ -188,6 +188,7 @@
         <div id="station-complex-approach-tools" hidden>
             <label for="station-complex-approach-choice">Approach to reshape</label>
             <select id="station-complex-approach-choice"></select>
+            <button id="station-complex-auto-approach" type="button">Auto-shape approach</button>
             <button id="station-complex-shape-approach" type="button">Shape approach on map</button>
             <small id="station-complex-approach-help"></small>
         </div>
@@ -432,6 +433,10 @@
                 <div id="alignment-custom-row" style="display:none">
                     <small>Click the map in order to add geometry-only waypoints. No station is created. Zero points draws a direct curve.</small>
                     <div class="alignment-actions"><span id="alignment-count">0 via points</span><button type="button" id="alignment-undo">Undo point</button><button type="button" id="alignment-clear">Clear points</button></div>
+                </div>
+                <div id="alignment-approach-tools" style="display:none">
+                    <div class="alignment-actions"><button type="button" id="alignment-auto-approach">Generate curve</button><button type="button" id="alignment-flip-approach">Flip approach side</button><button type="button" id="alignment-restore-approach">Restore original points</button></div>
+                    <small id="alignment-approach-summary" aria-live="polite"></small>
                 </div>
                 <div id="alignment-message" role="status"></div>
                 <div class="alignment-actions"><button type="button" id="alignment-apply">Apply alignment</button><button type="button" id="alignment-close">Close</button></div>

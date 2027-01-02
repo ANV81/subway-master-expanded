@@ -1219,7 +1219,9 @@ textarea.station-name-edit {
 #station-complex-approach-tools:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;}
 #station-complex-approach-tools label,#station-complex-approach-help {flex-basis:100%;}
 #station-complex-approach-choice {flex:1 1 220px;min-width:0;max-width:100%;}
-#station-complex-dialog #station-complex-shape-approach {background:#b5dfce;color:#10241e;font-weight:bold;}
+#station-complex-dialog #station-complex-auto-approach {background:#b5dfce;color:#10241e;font-weight:bold;}
+#track-alignment-panel #alignment-auto-approach {background:#276342;}
+#alignment-approach-summary {display:block;color:#c7e6d8;line-height:1.35;}
 #station-complex-toggle {background: transparent; font: inherit;}
 
 #station-complex-search {width:100%; box-sizing:border-box; margin:4px 0;}

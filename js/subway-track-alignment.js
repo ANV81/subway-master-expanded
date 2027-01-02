@@ -1140,18 +1140,47 @@ function open_track_alignment_panel() {
 
 // Reuse the normal geometry editor in a focused, station-to-station mode.
 // The station editor owns the suspended draft, not the route or save data.
-function open_station_approach_alignment(target) {
+function open_station_approach_alignment(target,automatic=false) {
     open_track_alignment_panel();
     if(!track_alignment_is_open())return false;
-    track_alignment_editor.station_approach={target:capture_route_target(target.line),saved:false};
+    track_alignment_editor.station_approach={target:capture_route_target(target.line),saved:false,
+        shape:target.shape,from:target.from,to:target.to,original:target.lock.waypoints.map(p=>({...p})),automatic:false};
     $('#alignment-line').val(String(target.line.id)).trigger('change');
     track_alignment_load_lock(target.lock,false);
     $('#alignment-line,#alignment-from,#alignment-to,#alignment-mode').prop('disabled',true);
     $('#alignment-maintenance,#alignment-saved-heading,#alignment-list').hide();
     $('#alignment-close').text('Return to station');
     track_alignment_picker_state(null);
+    $('#alignment-approach-tools').toggle(!!target.shape);
+    $('#alignment-flip-approach').prop('disabled',!target.shape||target.shape.guided);
+    $('#alignment-approach-summary').text(target.shape?.guided?'Direction matched to this service’s other platform approach.':'Generate a suggested curve or use the manual waypoints.');
     track_alignment_message('Shape '+target.line.name+' from '+alignment_anchor_name(target.from)+' to '+alignment_anchor_name(target.to)+'. Click empty map space in that order. Undo or clear points as needed, then Apply alignment and return to the station.');
     if(!HEADLESS_MODE)map.fitBounds(L.latLngBounds([N_stations[target.from].marker.getLatLng(),N_stations[target.to].marker.getLatLng()]),{padding:[55,55],maxZoom:17,animate:false});
+    if(automatic)track_alignment_generate_approach();
+    return true;
+}
+
+function track_alignment_generate_approach(flip=false) {
+    const a=track_alignment_editor.station_approach,line=track_alignment_line(),shape=a?.shape;
+    if(!shape||!route_target_matches(a.target,line))return false;
+    if(flip&&shape.guided)return false;
+    const outward=flip?(shape.outward+180)%360:shape.outward;
+    const station=N_stations[shape.station]?.marker.getLatLng(),neighbor=N_stations[shape.other]?.marker.getLatLng();
+    const proposal=BNSTrackStandard.fitStationApproach(station,neighbor,outward,get_route_category(line),shape.platformLength,BEZIER_SHARPNESS,shape.minimumFirst);
+    if(!proposal){
+        $('#alignment-approach-summary').text('No curve fits the category radius and straight station lead in this section. Existing points are unchanged. '+(shape.guided?'Use manual shaping or separate the physical groups.':'Try Flip approach side, manual shaping or separate groups.'));
+        return false;
+    }
+    shape.outward=outward;a.automatic=true;
+    track_alignment_editor.points=a.from===shape.station?proposal.waypoints:proposal.waypoints.slice().reverse();
+    $('#alignment-apply').text('Apply & return');
+    track_alignment_preview();
+    $('#alignment-approach-summary').text('Suggested '+Math.round(proposal.radius)+' m arc · '+Math.round(proposal.straight)+' m straight platform approach. '+(shape.guided?'Direction matched to the other side of this service.':'Flip the approach side if the curve enters the wrong end.'));
+    track_alignment_message('Review the proposed curve on the map. Apply & return saves this section only. To adjust it manually, use Undo or Clear points first.');
+    if(!HEADLESS_MODE){
+        const bounds=L.latLngBounds([station,neighbor,...proposal.waypoints.map(p=>L.latLng(p.lat,p.lng))]);
+        map.fitBounds(bounds,{padding:[55,55],maxZoom:17,animate:false});
+    }
     return true;
 }
 
@@ -1162,6 +1191,8 @@ function close_track_alignment_panel() {
         $('#alignment-line,#alignment-from,#alignment-to,#alignment-mode').prop('disabled',false);
         $('#alignment-maintenance,#alignment-saved-heading,#alignment-list').show();
         $('#alignment-close').text('Close');
+        $('#alignment-approach-tools').hide();
+        $('#alignment-apply').text('Apply alignment');
     }
     track_alignment_editor.open=false; track_alignment_editor.picking=null; track_alignment_reset_points();
     track_alignment_clear_preview();
@@ -1299,6 +1330,15 @@ $(function () {
     });
     $('#alignment-undo,#alignment-branch-undo,#alignment-chain-undo').on('click',function () {track_alignment_active_points().pop();track_alignment_preview();});
     $('#alignment-clear,#alignment-branch-clear,#alignment-chain-clear').on('click',function () {track_alignment_active_points().length=0;track_alignment_preview();});
+    $('#alignment-auto-approach').on('click',()=>track_alignment_generate_approach());
+    $('#alignment-flip-approach').on('click',()=>track_alignment_generate_approach(true));
+    $('#alignment-restore-approach').on('click',()=>{
+        const a=track_alignment_editor.station_approach;if(!a)return;
+        track_alignment_editor.points=a.original.map(p=>({...p}));a.automatic=false;
+        $('#alignment-apply').text('Apply alignment');
+        $('#alignment-approach-summary').text('Original points restored in the draft. Generate curve to try again.');
+        track_alignment_preview();
+    });
     $('#alignment-apply').on('click',function () {
         var line=track_alignment_line(),lock=track_alignment_draft();
         if(!lock)return;
@@ -1314,5 +1354,6 @@ $(function () {
         if(approach)approach.saved=true;
         track_alignment_message(approach?'Alignment saved. Service stops unchanged. Return to station to check the approach and apply your groups.':lock.running_tracks==='shared'?'Same running tracks saved. Service stops unchanged.':'Alignment saved. Service stops unchanged.');
         $('#alignment-apply').prop('disabled',true);
+        if(approach?.automatic)track_alignment_user_close();
     });
 });

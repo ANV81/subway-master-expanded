@@ -27,6 +27,7 @@ import geopandas as gpd
 import requests
 import shapely
 from shapely.geometry import mapping
+from census_population import normalize_population_rows
 
 # Print safely on Windows consoles that don't use UTF-8
 for _s in (sys.stdout, sys.stderr):
@@ -123,33 +124,33 @@ def tract_population(fips):
     rows = None
     if path.exists():
         try:
-            rows = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            rows = normalize_population_rows(json.loads(path.read_text(encoding="utf-8")), fips)
+        except (UnicodeError, ValueError):
             print("    cached population file is broken - downloading again")
             path.unlink()
     if rows is None:
-        url = ("https://api.census.gov/data/2020/dec/pl"
-               f"?get=P1_001N&for=tract:*&in=state:{fips}&in=county:*"
-               f"&key={census_key()}")
+        url = "https://api.census.gov/data/2020/dec/pl"
+        params = [("get", "P1_001N"), ("for", "tract:*"),
+                  ("in", f"state:{fips}"), ("in", "county:*"), ("key", census_key())]
         print("    downloading population for", STATES[fips])
         try:
-            r = requests.get(url, timeout=600)
+            # Never log the authenticated URL or persist the raw response.
+            r = requests.get(url, params=params, timeout=600, allow_redirects=False)
             r.raise_for_status()
+            if r.status_code != 200:
+                raise requests.RequestException("Unexpected Census status")
         except requests.RequestException:
             sys.exit(f"Census population download failed for {STATES[fips]}. Check your connection and API key.")
         try:
-            rows = r.json()
+            rows = normalize_population_rows(r.json(), fips)
         except ValueError:
-            if "Missing Key" in r.text or "Invalid Key" in r.text:
-                sys.exit("The Census site didn't accept your API key. Check that "
-                         "tools/census_key.txt has only the key in it, and that you "
-                         "clicked the activation link in the Census email.")
-            sys.exit(f"The Census site did not send population data for {STATES[fips]}.")
+            sys.exit(f"The Census site did not send valid population data for {STATES[fips]}. "
+                     "Check that your API key is activated and correct.")
         CACHE.mkdir(parents=True, exist_ok=True)
-        path.write_text(r.text, encoding="utf-8")
-    h = rows[0]
-    ip, ist, ico, itr = (h.index(k) for k in ("P1_001N", "state", "county", "tract"))
-    return {r[ist] + r[ico] + r[itr]: float(r[ip]) for r in rows[1:]}
+        # Only canonical public population counts and geographic IDs reach disk.
+        # Error messages, arbitrary columns, request metadata and keys do not.
+        path.write_text(json.dumps(rows), encoding="utf-8")
+    return {state + county + tract: float(pop) for pop, state, county, tract in rows[1:]}
 
 
 def tract_jobs(st):

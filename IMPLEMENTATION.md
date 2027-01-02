@@ -1575,3 +1575,26 @@ On reversing itineraries, the existing player/lead-train dispatcher can
 select either free alternate berth and preserve the chosen track through a
 cab reversal. This does not add three simultaneous trains, unrestricted
 yard interlockings, or multi-approach three-track terminal fans.
+
+
+## Security alert follow-up (2027-01-02)
+
+- The eight reported Dependabot alerts affect three transitive dependencies
+  in the optional Node HTTP server. The npm manifest pins patched versions
+  of lodash (4.18.1), follow-redirects (1.16.3), and qs (6.17.2) through
+  overrides; the lockfile is regenerated from the npm registry.
+- A separate npm audit finding in the test-only jsdom/parse5 chain was
+  addressed by upgrading jsdom to 29.1.1 (parse5 8.1.1). The supported Node
+  versions for the full npm install now match jsdom's engine requirements.
+- The Census population builder no longer persists raw HTTP responses.
+  It validates the expected public table schema and reconstructs rows solely
+  from population counts and fixed-width geographic IDs. Invalid caches are
+  rejected, and redirects from authenticated population requests are rejected.
+  An offline regression test exercises this normalization in CI.
+- The historical Google Places credential is absent from the current tracked
+  files. Its cloud project belongs to an upstream owner; do not dismiss the
+  secret scanning alert as revoked until revocation is confirmed. No history
+  rewrite or credential change is part of this follow-up.
+
+GitHub Dependabot and CodeQL must re-scan the merged revision before closure
+of the corresponding alerts can be confirmed.

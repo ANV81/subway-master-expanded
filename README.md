@@ -13,7 +13,7 @@ connectors. New games can begin with a blank network or either of the bundled 20
   prefers `py -3`, falls back to `python`, binds only to localhost, automatically
   finds a free port if 8001 is occupied, and opens your browser after HTTP responds.
   Leave the server window running; press Ctrl+C to stop it.
-- **Node.js 20 or newer:** Run `npm ci` and `npm start`, then open
+- **Node.js 20.19+, 22.13+, or 24+:** Run `npm ci` and `npm start`, then open
   http://127.0.0.1:8001/.
 - **Python 3:** Run `python3 -m http.server 8001 --bind 127.0.0.1` from the
   repository root (on Windows, substitute `py -3`). Open that same URL.
@@ -478,7 +478,10 @@ network access for any uncached Census inputs.
 3. Run `python3 tools/build_metro_data.py` from the repository root. Downloaded
    Census geometry, population and LODES employment inputs are cached in the
    ignored `tools/metro_cache/` directory. Subsequent runs reuse valid cached
-   files. An entirely cached run does not need a Census key.
+   files. An entirely cached run with valid inputs does not need a Census key.
+   Population caches contain only validated population counts and geographic
+   identifiers; raw authenticated responses are never written to disk. Invalid
+   cached population tables are discarded and downloaded again.
 4. Run `npm run validate` and `npm test`. The generator creates:
    - `json/demand.json`: canonical 1,625 × 1,700 decimal demand grid.
    - `json/demand.u32.gz`: lossless gzip-compressed, little-endian UInt32
